@@ -1,0 +1,24 @@
+▸  │┌─ 1 · rtr-core-01 · l╭─  Theme                         Esc puts it back  ─╮
+▦  ││ rtr-core-01#show clo│ Chrome       rail · sidebar · status row · dialogs │
+◆  ││ *14:02:07.311 ICT Sa│ ▸ ✓ tsb                  ●◆▲a     dark             │
+!0 ││ rtr-core-01#show ver│     contrast             ●◆▲a     dark             │
+≡  ││ rtr-core-01 uptime i│     dracula              ●◆▲a     dark             │
+┄┄┄││ rtr-core-01#        │     nord                 ●◆▲a     dark             │
+1◂ ││                     │     paper                ●◆▲a     light            │
++  ││                     │     terracotta           ●◆▲a     dark · default   │
+   ││                     │ ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄ │
+   ││                     │ Terminal colours         / filter   dark│light│all │
+   ││                     │ ▸ ✓ TSB Default          ●●●●●●a  dark · TSB       │
+   ││                     │     Catppuccin Frappe    ●●●●●●a  dark · MIT       │
+   ││                     │     Catppuccin Macchiato ●●●●●●a  dark · MIT       │
+   ││                     │     Catppuccin Mocha     ●●●●●●a  dark · MIT       │
+   ││                     │     Dracula              ●●●●●●a  dark · MIT       │
+   ││                     │     Kanagawa Dragon      ●●●●●●a  dark · MIT    ▁▁ │
+   ││                     │     Kanagawa Wave        ●●●●●●a  dark · MIT       │
+   ││                     │     Nord                 ●●●●●●a  dark · MIT       │
+   ││                     │     One Half Dark        ●●●●●●a  dark · MIT       │
+   ││                     │ TSB Default · TSB                                  │
+   ││                     │ text 15.86:1 on its bg · lowest colour 5.35:1      │
+   ││                     │  [ Use ]  [ Save as my default ]  [ Cancel ]       │
+   │└─────────────────────╰────────────────────────────────────────────────────╯
+keys → theme      ↑↓ choose   Tab chrome│colours   ⏎ Use   s Save   Esc put back

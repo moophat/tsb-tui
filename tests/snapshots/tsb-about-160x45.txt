@@ -1,0 +1,45 @@
+▸ Sessions │┌─ 1 · rtr-core-01 · live · yours · you type · recorded ───────────────────────────────────────────────────────────────────────────────────────────┐
+▦ Targets  ││ rtr-core-01#show clock                                                                                                                           │
+◆ Vault    ││ *14:02:07.311 ICT Sat Oct 10 2026                                                                                                                │
+! Alerts 0 ││ rtr-core-01#show version | include uptime                                                                                                        │
+≡ Menu     ││ rtr-core-01 uptime is 41 weeks, 3 days, 7 hours, 12 minutes                                                                                      │
+┄┄┄┄┄┄┄┄┄┄┄││ rtr-core-01#                                                                                                                                     │
+1 rtr-cor…◂││                                                                                                                                                  │
++ New      ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                 ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮                             │
+           ││                 │ About tsb-tui                                                                                    │                             │
+           ││                 │ tsb-tui 0.0.0                                                                                    │                             │
+           ││                 │ contract client v0.26.1 (tsb_contract_client)                                                    │                             │
+           ││                 │ engine libghostty-vt 0.1.0-dev, pinned to ghostty 34f3900 (the library itself reports no commit) │                             │
+           ││                 │ engine library vendor/libghostty-vt/libghostty-vt.so                                             │                             │
+           ││                 │ configuration profile default                                                                    │                             │
+           ││                 │ [ Close ]                                                                                        │                             │
+           ││                 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯                             │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           ││                                                                                                                                                  │
+           │└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+keys → dialog                                                                                                                              ↑↓ scroll   Esc close

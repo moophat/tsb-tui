@@ -1,0 +1,42 @@
+# Chrome theme "tsb" — the operator's sigil sheet and concept (2026-11-28).
+# Palette and provenance: tsb-program brand/tokens.md and brand/PROVENANCE.md
+# (brand adoption #157, operator's rulings 2026-12-02). Defaults stay unchanged.
+# Derived roles use linear interpolation of sRGB byte channels, rounded to nearest, halves to even (Python's round):
+# surface     = CHARCOAL → SLATE at 41 %, giving #282E33
+# surface_2   = CHARCOAL → SLATE at 25 %, giving #23282D
+# surface_3   = CHARCOAL → SLATE at 40 %, giving #272D33
+# text_faint  = STEEL → CHARCOAL at 5 %, giving #969CA8
+# accent_soft = CHARCOAL → AMBER at 8 %, giving #2D2D27
+# accent_hot  = AMBER → BONE at 15 %, giving #FCCC6B
+# warn        = PHOSPHOR → AMBER at 75 %, giving #DED467
+# danger      = AMBER → BONE at 25 %, giving #F9D079
+# rec         = AMBER → BONE at 25 %, giving #F9D079
+# steel       = SLATE BLUE → BONE at 13 %, giving #879EBB
+# Config computes surface from bg; the recorded surface matches that computation.
+# SLATE BLUE itself reaches only 4.35:1 there; the smallest whole-percent mix toward
+# BONE reaching 4.5:1 on both the surface and the sessions tint (#2E353A) is 13 %
+# (5.00:1 on #282E33 and 4.53:1 on #2E353A), as ruled for the steel role.
+[theme]
+name = "tsb"
+variant = "dark"
+scheme = "tsb-default"
+bg          = "#1B1F23"
+surface     = "#282E33"
+surface_2   = "#23282D"
+surface_3   = "#272D33"
+border      = "#9CA3AF"
+border_on_surface = "#9CA3AF"
+text        = "#E8E6DF"
+text_muted  = "#9CA3AF"
+text_faint  = "#969CA8"
+accent      = "#FFC857"
+accent_hot  = "#FCCC6B"
+accent_soft = "#2D2D27"
+on_accent   = "#1B1F23"
+steel       = "#879EBB"
+ok          = "#7CF798"
+warn        = "#DED467"
+danger      = "#F9D079"
+frame       = "#9CA3AF"
+rec         = "#F9D079"
+rec_list    = "#9CA3AF"

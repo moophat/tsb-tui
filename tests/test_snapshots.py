@@ -337,9 +337,9 @@ def test_t1c_scheme_colours_reach_the_canvas_and_leave_the_chrome(slug, size, mo
         f"the rail lost terracotta's surface ({TERRACOTTA_SURFACE}) with {slug}")
 
 
-# The five packaged chrome themes, each shot with the scheme its own file suggests (the `scheme` key).
-# ansi16 is not shipped yet, so the gallery is these five.
-GALLERY_THEMES = ("terracotta", "paper", "contrast", "nord", "dracula")
+# The packaged chrome themes, each shot with the scheme its own file suggests (the `scheme` key).
+# ansi16 is not shipped yet.
+GALLERY_THEMES = ("terracotta", "paper", "contrast", "nord", "dracula", "tsb")
 _THEMES_DIR = Path(__file__).resolve().parents[1] / "tsb_tui" / "themes"
 
 
@@ -1102,5 +1102,62 @@ def test_the_picker_on_the_phone_over_T1c(serve, monkeypatch, wait_until, shoot,
                 assert "Chrome │ Terminal colours" in tab_line and "Tab switches" in tab_line, tab_line
                 assert any("▸" in line and "Solarized Dark" in line for line in lines), "no ▸ on Solarized Dark"
                 assert "keys → theme" in lines[-1], f"the last line: {lines[-1]!r}"
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("size", ((80, 24), (160, 45)), ids=lambda s: f"{s[0]}x{s[1]}")
+def test_tsb_gallery_main_picker_and_about(size, monkeypatch, serve, wait_until, shoot, snapshot_dir) -> None:
+    """The brand theme renders real session chrome, the picker and About at both adoption sizes.
+
+    Select the look inside the test; each captured screen must carry charcoal background and bone
+    text, so a fallback look or an empty colour sample cannot stand in for the shipped theme.
+    """
+    from tsb_tui.screens.chrome_dialogs import TextScreen
+
+    monkeypatch.setenv("TSB_TUI_THEME_NAME", "tsb")
+    monkeypatch.setenv("TSB_TUI_THEME_TERM_SCHEME", "tsb-default")
+    monkeypatch.setenv("TSB_TUI_MOTION_LEVEL", "none")
+    monkeypatch.setattr("tsb_tui.app.library_path", lambda cfg: Path("vendor/libghostty-vt/libghostty-vt.so"))
+    monkeypatch.setattr("tsb_tui.screens.chrome_dialogs._package_version", lambda: "0.0.0")
+
+    async def check() -> None:
+        serve_app, url = serve(InputRecordingApp())
+        (sid,) = named_sessions(url, serve_app, "rtr-core-01", cols=132, rows=40)
+        record_output(serve_app, sid, ROUTER)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=size) as pilot:
+            screen = await fixture_login(app, pilot)
+            await _open_in_order(app, pilot, wait_until, screen, sid)
+            screen.close_sidebar()
+            await wait_until(
+                pilot,
+                lambda: not screen.sidebar_open and screen.canvas is not None
+                and screen.canvas.size.width == size[0] - screen.rail.size.width - 4,
+                "the canvas to take the width the closed sidebar gave back")
+            await wait_until(pilot, lambda: screen.canvas.painted and "rtr-core-01#" in "".join(
+                strip.text for strip in app.screen._compositor.render_strips()), "the router screen")
+            await wait_until(pilot, lambda: screen.status._inputs.range_label == screen.canvas.view_range.label,
+                             "the row to draw the range")
+            assert app.cfg["theme.name"] == "tsb"
+            assert "rtr-core-01#" in shoot(app, "tsb-main", size)
+
+            await screen.run_action_id("theme")
+            await wait_until(pilot, lambda: isinstance(app.screen, ThemePicker)
+                             and any("tsb" in strip.text and "✓" in strip.text
+                                     for strip in app.screen._compositor.render_strips()), "the tsb picker row")
+            assert "tsb" in shoot(app, "tsb-picker", size)
+            app.screen.action_cancel()
+            await wait_until(pilot, lambda: app.screen is screen, "the picker to close")
+
+            screen.do_about()
+            await wait_until(pilot, lambda: isinstance(app.screen, TextScreen)
+                             and any("contract client" in strip.text
+                                     for strip in app.screen._compositor.render_strips()), "About to render")
+            assert "About tsb-tui" in shoot(app, "tsb-about", size)
+            for state in ("main", "picker", "about"):
+                svg = (snapshot_dir / f"tsb-{state}-{size[0]}x{size[1]}.svg").read_text(encoding="utf-8")
+                assert '<rect fill="#1b1f23"' in svg, f"{state}: no charcoal background"
+                assert "fill: #e8e6df" in svg, f"{state}: no bone text"
 
     asyncio.run(check())

@@ -1,0 +1,24 @@
+▸  │┏━ 1 · rtr-core-01 · live · yours · you type · recorded ━━━━━━━━━━━━━━━━━━━┓
+▦  │┃ rtr-core-01#show clock                                                   ┃
+◆  │┃ *14:02:07.311 ICT Sat Oct 10 2026                                        ┃
+!0 │┃ rtr-core-01#show version | include uptime                                ┃
+≡  │┃ rtr-core-01 uptime is 41 weeks, 3 days, 7 hours, 12 minutes              ┃
+┄┄┄│┃ rtr-core-01#                                                             ┃
+1◂ │┃                                                                          ┃
++  │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+cols 1-72 of 132 ▸     Ctrl+] detach   Ctrl+\ [ Scroll   Ctrl+\ ? keys   F1 Menu

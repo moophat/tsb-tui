@@ -1,0 +1,45 @@
+▸ Sessions │┏━ 1 · rtr-core-01 · live · yours · you type · recorded ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+▦ Targets  │┃ rtr-core-01#show clock                                                                                                                           ┃
+◆ Vault    │┃ *14:02:07.311 ICT Sat Oct 10 2026                                                                                                                ┃
+! Alerts 0 │┃ rtr-core-01#show version | include uptime                                                                                                        ┃
+≡ Menu     │┃ rtr-core-01 uptime is 41 weeks, 3 days, 7 hours, 12 minutes                                                                                      ┃
+┄┄┄┄┄┄┄┄┄┄┄│┃ rtr-core-01#                                                                                                                                     ┃
+1 rtr-cor…◂│┃                                                                                                                                                  ┃
++ New      │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┃                                                                                                                                                  ┃
+           │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+                            Ctrl+] detach   Ctrl+\ w Who's here   Ctrl+\ r Size   Ctrl+\ [ Scroll   Ctrl+\ x End…   Ctrl+\ ? keys   F1 Menu   ▦ Targets Ctrl+\ f
