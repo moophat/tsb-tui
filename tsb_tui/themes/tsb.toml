@@ -11,10 +11,11 @@
 # warn        = PHOSPHOR → AMBER at 75 %, giving #DED467
 # danger      = AMBER → BONE at 25 %, giving #F9D079
 # rec         = AMBER → BONE at 25 %, giving #F9D079
-# steel       = SLATE BLUE → BONE at 4 %, giving #7C96B8
+# steel       = SLATE BLUE → BONE at 13 %, giving #879EBB
 # Config computes surface from bg; the recorded surface matches that computation.
 # SLATE BLUE itself reaches only 4.35:1 there; the smallest whole-percent mix toward
-# BONE reaching 4.5:1 is 4 % (4.52:1), as ruled for the steel role.
+# BONE reaching 4.5:1 on both the surface and the sessions tint (#2E353A) is 13 %
+# (5.00:1 on #282E33 and 4.53:1 on #2E353A), as ruled for the steel role.
 [theme]
 name = "tsb"
 variant = "dark"
@@ -32,7 +33,7 @@ accent      = "#FFC857"
 accent_hot  = "#FCCC6B"
 accent_soft = "#2D2D27"
 on_accent   = "#1B1F23"
-steel       = "#7C96B8"
+steel       = "#879EBB"
 ok          = "#7CF798"
 warn        = "#DED467"
 danger      = "#F9D079"

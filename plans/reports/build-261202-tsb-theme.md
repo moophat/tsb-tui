@@ -161,3 +161,83 @@ First three lines of `tests/snapshots/tsb-main-80x24.txt` — the rail, then the
 - `make lint`: exit 0 — `All checks passed!`, `123 passed`, `import-lint: clean (./ 218 files)`, engine check `object matches PIN`.
 
 No existing test or gate was weakened. Nothing outside the allowed paths changed.
+
+## Round 3 (verify the steel fix round on PR #141)
+
+CI on head `b6de3bcb` failed six tests: `tests/test_redesign_rail_tint_keys.py:155` (the `tsb` theme's
+`steel` below 4.5 on the sessions tint), the snapshot tests behind `redesign-p6/theme-picker-{80x24,160x45}.svg`,
+and the credential captures (`credentials-80x24.svg` / `credentials-160x45.svg`). A prior lane (DeepSeek, model
+stalled before its report) left uncommitted changes to `tsb_tui/themes/tsb.toml` and four picker SVGs. This round
+verifies that fix without regenerating anything. **AI-Model:** strata.
+
+### Steel change (`git diff tsb_tui/themes/tsb.toml`)
+
+- Mix: `steel = SLATE BLUE → BONE`, **old 4 % → `#7C96B8`**, **new 13 % → `#879EBB`**.
+- Header line, old: `# steel       = SLATE BLUE → BONE at 4 %, giving #7C96B8`.
+- Header line, new: `# steel       = SLATE BLUE → BONE at 13 %, giving #879EBB`, plus the note
+  `... reaching 4.5:1 on both the surface and the sessions tint (#2E353A) is 13 % (5.00:1 on #282E33 and
+  4.53:1 on #2E353A), as ruled for the steel role.`
+- Interpolation check (`round(A + (B - A) * pct / 100)` per sRGB byte, `A = SLATE BLUE #7893B6`, `B = BONE #E8E6DF`):
+  at 13 % R `120+112·0.13=134.56→135 (0x87)`, G `147+83·0.13=157.79→158 (0x9E)`,
+  B `182+41·0.13=187.33→187 (0xBB)` = `#879EBB`; at 4 % R/G/B → `#7C96B8`. The recorded value matches the formula.
+
+### Steel contrast, from the test's own formula (`tsb_tui/theme.py:contrast_ratio`, `_walk` in
+`test_redesign_rail_tint_keys.py`)
+
+The sessions tint is `_walk(surface #282E33, dark, 1.1) = #2e353a` (tint/bg 1.3312, tint/surface 1.1031).
+Surface and tint ratios for `steel`:
+
+| steel | on surface #282E33 | on sessions tint #2e353a | verdict |
+|---|---:|---:|---|
+| OLD `#7C96B8` (4 %) | 4.5209 | **4.0982** | fails the tint (< 4.5) — the CI failure at line 155 |
+| NEW `#879EBB` (13 %) | 4.9963 | 4.5292 | passes both |
+
+Whole-percent scan toward BONE (first passing mix is 13 %): p=12 tint 4.4694 (fail), **p=13 tint 4.5292
+(first pass)**, p=14 4.5848, p=15 4.5948. So 13 % is the smallest whole percent that reaches 4.5 on both the
+surface and the sessions tint. The header's rounded figures (5.00 / 4.53) match these.
+
+### Commands and results (`$PYTHON` = the project test environment's Python 3.12.3, as in Rounds 1–2)
+
+- `env -u NO_COLOR "$PYTHON" -m pytest "tests/test_redesign_rail_tint_keys.py::test_targets_keep_the_surface_and_sessions_walk_one_step_further" -p no:cacheprovider` — **12 passed in 41.46s** (all six themes × two sizes; the `tsb` steel/tint case now passes). The whole file is covered by the full suite below (a foreground run of the full file exceeded a 120 s cap).
+- `env -u NO_COLOR "$PYTHON" -m pytest tests/test_redesign_contrast.py tests/test_packaged_looks.py tests/test_chrome_themes.py -p no:cacheprovider` — **54 passed in 57.98s**, no skips.
+- `env -u NO_COLOR "$PYTHON" -m pytest tests/test_redesign_gallery.py -k theme-picker -p no:cacheprovider` — **2 passed, 74 deselected in 8.52s**.
+- `env -u NO_COLOR "$PYTHON" -m pytest tests/test_redesign_gallery.py -k credentials -p no:cacheprovider` — **2 passed, 74 deselected in 7.95s** (the credential captures, entry `credentials`).
+- `env -u NO_COLOR "$PYTHON" -m pytest tests/test_snapshots.py -k tsb -p no:cacheprovider` — **4 passed, 89 deselected in 7.37s**.
+- `make test PYTHON="$PYTHON"` (whole suite) — exit 0: **2843 passed, 3 skipped in 1:08:30**. The 3 skips are
+  `tests/test_installers.py` (`run in the CI image for the hash-pinned pwsh and Pester inputs`), documented and
+  unrelated to this change. No test failed.
+- `make lint PYTHON="$PYTHON"` — exit 0: `SKIP: ruff — not installed` (allowed outside CI), `123 passed in 84.68s`,
+  `import-lint: clean (./ 218 files)`, `docs_branch_guard: no event, not pull_request — no-op`, leak-check ran,
+  `engine-check: shared object and all headers verified; object matches PIN`.
+
+No test was run with `TSB_TUI_SNAPSHOT_DIR` set, so nothing was regenerated; the snapshot tests compared the live
+render against the four already-changed SVGs on disk.
+
+### Why each changed SVG changed (HEAD vs working tree, occurrence counts)
+
+- `tests/snapshots/redesign-p6/theme-picker-80x24.svg` and `-160x45.svg`: the picker's theme list now includes
+  the `tsb` theme. Added lines carry the new row `tsb` / `TSB Default` / `dark · TSB` and tsb's steel as a preview
+  swatch. Counts (`'tsb'`, old steel `#7c96b8`, new steel `#879ebb`): `'tsb'` **4 → 5**; `#7c96b8` **0 → 0**;
+  `#879ebb` **0 → 1**. Cause: the theme's existence in the picker list.
+- `tests/snapshots/tsb-picker-80x24.svg` and `-160x45.svg`: rendered in the `tsb` theme, so only steel's hex
+  moved. Counts: `#7c96b8` **1 → 0** (removed), `#879ebb` **0 → 1** (added); `'tsb'` unchanged at 6. Cause:
+  steel's new hex.
+
+The credential captures (`credentials-80x24.svg` / `credentials-160x45.svg`) did **not** change and were not
+regenerated: the redesign-p6 gallery renders in the default `terracotta` theme, so tsb's steel does not touch them;
+per the brief rule the lane correctly STOPped on them. They pass in this tree.
+
+### `_regen_check/`
+
+`tests/snapshots/_regen_check/` (credential / probe-credential / probe-update-credential / theme-picker scratch
+SVGs) is untracked, referenced by no test, code, config or manifest (`grep -rIl "_regen_check"` → no hits). It is
+scratch left by the prior lane. Deleted. `git diff --name-only` now lists only the allowed paths:
+`tsb_tui/themes/tsb.toml`, `tests/snapshots/redesign-p6/theme-picker-{80x24,160x45}.svg`,
+`tests/snapshots/tsb-picker-{80x24,160x45}.svg`.
+
+### Round 3 result
+
+Every named test, the whole suite, and lint pass on the working tree with the lane's uncommitted fix. The steel
+13 % mix is the smallest whole percent that clears 4.5 on both the surface and the sessions tint; the four picker
+SVGs changed for the recorded reasons; the credential captures are correctly untouched; the scratch dir is removed.
+Nothing outside the allowed paths changed, and nothing was committed. No process remains running.
