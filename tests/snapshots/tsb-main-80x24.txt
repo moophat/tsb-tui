@@ -1,24 +1,24 @@
-▸  │┌─ ▦ Targets · 1/8 ────────┐┏━ 1 · rtr-core… · live · you type · recorded ━┓
-▦  ││  [bold red]rich[/bold…   │┃ rtr-core-01#show clock                       ┃
-◆  ││  192.0.2.40 · lab        │┃ *14:02:07.311 ICT Sat Oct 10 2026            ┃
-!0 ││  alt screen              │┃ rtr-core-01#show version | include uptime    ┃
-≡  ││  192.0.2.21 · scenario   │┃ rtr-core-01 uptime is 41 weeks, 3 days, 7 ho ┃
-┄┄┄││  fixture target          │┃ rtr-core-01#                                 ┃
-1◂ ││  192.0.2.10 · lab        │┃                                              ┃
-+  ││  no credential           │┃                                              ┃
-   ││  192.0.2.11 · lab        │┃                                              ┃
-   ││  normal                  │┃                                              ┃
-   ││  192.0.2.20 · scenario   │┃                                              ┃
-   ││  stale pending           │┃                                              ┃
-   ││  192.0.2.22 · scenario   │┃                                              ┃
-   ││  telnet scenario         │┃                                              ┃
-   ││  192.0.2.30 · scenario   │┃                                              ┃
-   ││  two client              │┃                                              ┃
-   ││  192.0.2.23 · scenario   │┃                                              ┃
-   │└──────────────────────────┘┃                                              ┃
-   │┌─ ▸ Sessions · 1/1 ───────┐┃                                              ┃
-   ││ ▸1 rtr-core-01           │┃                                              ┃
-   ││   ● detached · yours     │┃                                              ┃
-   ││   you type               │┃                                              ┃
-   │└──────────────────────────┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
-cols 1-44 of 132 ▸     Ctrl+] detach   Ctrl+\ [ Scroll   Ctrl+\ ? keys   F1 Menu
+▸  │┏━ 1 · rtr-core-01 · live · yours · you type · recorded ━━━━━━━━━━━━━━━━━━━┓
+▦  │┃ rtr-core-01#show clock                                                   ┃
+◆  │┃ *14:02:07.311 ICT Sat Oct 10 2026                                        ┃
+!0 │┃ rtr-core-01#show version | include uptime                                ┃
+≡  │┃ rtr-core-01 uptime is 41 weeks, 3 days, 7 hours, 12 minutes              ┃
+┄┄┄│┃ rtr-core-01#                                                             ┃
+1◂ │┃                                                                          ┃
++  │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┃                                                                          ┃
+   │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+cols 1-72 of 132 ▸     Ctrl+] detach   Ctrl+\ [ Scroll   Ctrl+\ ? keys   F1 Menu

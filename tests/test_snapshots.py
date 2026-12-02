@@ -1130,6 +1130,11 @@ def test_tsb_gallery_main_picker_and_about(size, monkeypatch, serve, wait_until,
             screen = await fixture_login(app, pilot)
             await _open_in_order(app, pilot, wait_until, screen, sid)
             screen.close_sidebar()
+            await wait_until(
+                pilot,
+                lambda: not screen.sidebar_open and screen.canvas is not None
+                and screen.canvas.size.width == size[0] - screen.rail.size.width - 4,
+                "the canvas to take the width the closed sidebar gave back")
             await wait_until(pilot, lambda: screen.canvas.painted and "rtr-core-01#" in "".join(
                 strip.text for strip in app.screen._compositor.render_strips()), "the router screen")
             await wait_until(pilot, lambda: screen.status._inputs.range_label == screen.canvas.view_range.label,

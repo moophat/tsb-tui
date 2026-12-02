@@ -1,7 +1,7 @@
 # Chrome theme "tsb" — the operator's sigil sheet and concept (2026-11-28).
 # Palette and provenance: tsb-program brand/tokens.md and brand/PROVENANCE.md
 # (brand adoption #157, operator's rulings 2026-12-02). Defaults stay unchanged.
-# Derived roles use linear interpolation of sRGB byte channels, rounded to nearest:
+# Derived roles use linear interpolation of sRGB byte channels, rounded to nearest, halves to even (Python's round):
 # surface     = CHARCOAL → SLATE at 41 %, giving #282E33
 # surface_2   = CHARCOAL → SLATE at 25 %, giving #23282D
 # surface_3   = CHARCOAL → SLATE at 40 %, giving #272D33
