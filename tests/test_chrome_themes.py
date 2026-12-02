@@ -141,7 +141,7 @@ def test_an_unknown_theme_names_the_themes_found_and_both_folders(tmp_path: Path
     with pytest.raises(config.ConfigError) as exc:
         _load_home(tmp_path, "nosuch")
     message = str(exc.value)
-    for theme_id in ("terracotta", "paper", "contrast", "nord", "dracula"):
+    for theme_id in ("terracotta", "paper", "contrast", "nord", "dracula", "tsb"):
         assert theme_id in message, f"{theme_id} is not listed in {message}"
     assert message.count("themes") >= 2, f"both folders are not named in {message}"
 
@@ -296,7 +296,7 @@ def test_a_name_that_is_not_an_id_is_refused_before_any_lookup(tmp_path: Path) -
     with pytest.raises(ThemeFileError) as exc:
         find_theme("../outside", config_dir)
     message = str(exc.value)
-    for theme_id in ("terracotta", "paper", "contrast", "nord", "dracula"):
+    for theme_id in ("terracotta", "paper", "contrast", "nord", "dracula", "tsb"):
         assert theme_id in message, f"{theme_id} is not listed in {message}"
     assert message.count("themes") >= 2, f"both folders are not named in {message}"
 

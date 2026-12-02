@@ -1,0 +1,45 @@
+▸ Sessions │┌─ 1 · rtr-core-01 · live · yours · you type · recorded ──────────────────────────────────────╭─  Theme                         Esc puts it back  ─╮
+▦ Targets  ││ rtr-core-01#show clock                                                                      │ Chrome       rail · sidebar · status row · dialogs │
+◆ Vault    ││ *14:02:07.311 ICT Sat Oct 10 2026                                                           │ ▸ ✓ tsb                  ●◆▲a     dark             │
+! Alerts 0 ││ rtr-core-01#show version | include uptime                                                   │     contrast             ●◆▲a     dark             │
+≡ Menu     ││ rtr-core-01 uptime is 41 weeks, 3 days, 7 hours, 12 minutes                                 │     dracula              ●◆▲a     dark             │
+┄┄┄┄┄┄┄┄┄┄┄││ rtr-core-01#                                                                                │     nord                 ●◆▲a     dark             │
+1 rtr-cor…◂││                                                                                             │     paper                ●◆▲a     light            │
++ New      ││                                                                                             │     terracotta           ●◆▲a     dark · default   │
+           ││                                                                                             │ ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄ │
+           ││                                                                                             │ Terminal colours         / filter   dark│light│all │
+           ││                                                                                             │ ▸ ✓ TSB Default          ●●●●●●a  dark · TSB       │
+           ││                                                                                             │     Catppuccin Frappe    ●●●●●●a  dark · MIT       │
+           ││                                                                                             │     Catppuccin Macchiato ●●●●●●a  dark · MIT       │
+           ││                                                                                             │     Catppuccin Mocha     ●●●●●●a  dark · MIT       │
+           ││                                                                                             │     Dracula              ●●●●●●a  dark · MIT       │
+           ││                                                                                             │     Kanagawa Dragon      ●●●●●●a  dark · MIT       │
+           ││                                                                                             │     Kanagawa Wave        ●●●●●●a  dark · MIT       │
+           ││                                                                                             │     Nord                 ●●●●●●a  dark · MIT       │
+           ││                                                                                             │     One Half Dark        ●●●●●●a  dark · MIT       │
+           ││                                                                                             │     Rosé Pine            ●●●●●●a  dark · MIT       │
+           ││                                                                                             │     Rosé Pine Moon       ●●●●●●a  dark · MIT       │
+           ││                                                                                             │     Solarized Dark       ●●●●●●a  dark · MIT       │
+           ││                                                                                             │     Tokyo Night          ●●●●●●a  dark · MIT       │
+           ││                                                                                             │     Tomorrow Night       ●●●●●●a  dark · MIT       │
+           ││                                                                                             │                                                    │
+           ││                                                                                             │                                                    │
+           ││                                                                                             │                                                    │
+           ││                                                                                             │                                                    │
+           ││                                                                                             │                                                    │
+           ││                                                                                             │                                                    │
+           ││                                                                                             │                                                    │
+           ││                                                                                             │                                                    │
+           ││                                                                                             │                                                    │
+           ││                                                                                             │                                                    │
+           ││                                                                                             │                                                    │
+           ││                                                                                             │                                                    │
+           ││                                                                                             │                                                    │
+           ││                                                                                             │                                                    │
+           ││                                                                                             │                                                    │
+           ││                                                                                             │                                                    │
+           ││                                                                                             │ TSB Default · TSB                                  │
+           ││                                                                                             │ text 15.86:1 on its bg · lowest colour 5.35:1      │
+           ││                                                                                             │  [ Use ]  [ Save as my default ]  [ Cancel ]       │
+           │└─────────────────────────────────────────────────────────────────────────────────────────────╰────────────────────────────────────────────────────╯
+keys → theme                                                                                      ↑↓ choose   Tab chrome│colours   ⏎ Use   s Save   Esc put back
