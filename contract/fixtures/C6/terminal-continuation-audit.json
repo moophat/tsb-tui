@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: recording_continuation_terminal_continuation_audit_u2: validates continuation link and generation-specific quarantine semantics"
+      "test": "core/internal/session/continuation-readers_test.go, core/internal/session/continuation-validation_test.go, core/internal/audit/terminal-accounting_test.go, core/internal/session/recording-continuation_test.go — Validates link and generation-specific quarantine semantics, unique content, first observation, conflicting chains, held ends and repaired recovery."
     }
   ],
   "description": "A continuation link and generation-specific quarantine have closed audit shapes; unknown fields and other quarantine reasons are refused.",

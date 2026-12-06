@@ -10,11 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U11 `volatile_seal_close_unknown`: receive valid result, hold accounting before sync, close connection, then resume core processing; unknown after C, no new exact extent from cached result/no release on closed peer."
-    },
-    {
-      "unit": "U11",
-      "test": "owed: U2/U11 `volatile_seal_close_unknown`: receive valid result, hold accounting before sync, close connection, then resume core processing; unknown after C, no new exact extent from cached result/no release on closed peer."
+      "test": "core/internal/session/terminal-close_test.go — receive valid result, hold accounting before sync, close connection, then resume core processing; unknown after C, no new exact extent from cached result/no release on closed peer."
     }
   ],
   "description": "U2/U11 `volatile_seal_close_unknown`: receive valid result, hold accounting before sync, close connection, then resume core processing; unknown after C, no new exact extent from cached result/no release on closed peer.",

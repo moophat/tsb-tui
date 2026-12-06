@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U3 `hello_during_seal_or_core_end`: terminal_busy for both cases, only attempted peer closed, fresh peer after proper event barrier."
+      "test": "core/internal/session/reattach_test.go — terminal_busy for both cases, only attempted peer closed, fresh peer after proper event barrier."
     },
     {
       "unit": "U3",
-      "test": "owed: U2/U3 `hello_during_seal_or_core_end`: terminal_busy for both cases, only attempted peer closed, fresh peer after proper event barrier."
+      "test": "worker/tests/test_terminal_accounting.py — terminal_busy for both cases, only attempted peer closed, fresh peer after proper event barrier."
     }
   ],
   "description": "U2/U3 `hello_during_seal_or_core_end`: terminal_busy for both cases, only attempted peer closed, fresh peer after proper event barrier.",

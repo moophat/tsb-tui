@@ -3,15 +3,22 @@
 import base64
 import hashlib
 import hmac
+import http.client
 import json
 import secrets
 import unittest
+import urllib.parse
 from unittest.mock import patch
 
-from tsbc._serve import PASSWORD, PEER, USER, ServeApp
+from tsbc._serve import PASSWORD, PEER, USER, ServeApp, StubServer
 from tsbc.schema import Registry
 
 from . import CONTRACT
+
+# The protocol's body bound (target-import.md § Limits): the base64 length of the 4 MiB
+# `import.max_bytes` default plus a fixed 64 KiB envelope. Written out here, not imported from
+# the server, so this test fails if the server keeps a smaller allowance.
+PROTOCOL_IMPORT_BODY = ((4 * 1024 * 1024 + 2) // 3) * 4 + 64 * 1024
 
 
 class ServeImport(unittest.TestCase):
@@ -385,6 +392,50 @@ class ServeImport(unittest.TestCase):
         self.assertEqual(preview["targets"][0]["definition"]["options"]["port"], 22)
         bad = [issue for issue in preview["not_carried"] if issue["kind"] == "row"]
         self.assertEqual([(issue["locator"]["index"], issue["reason"]) for issue in bad], [(1, "invalid_entry")])
+
+    def test_import_body_bound_follows_the_protocol(self):
+        # Qodo #156: the protocol bounds the body at the base64 length of `import.max_bytes` plus a
+        # 64 KiB envelope. A valid import whose share list is over 8 KiB of JSON, with an export at
+        # the 4 MiB decoded default, must pass body read; one byte over is refused there.
+        export = base64.b64encode(b"\x00" * (4 * 1024 * 1024)).decode("ascii")
+        shares = [USER, PEER] + [f"share-{i:05d}" for i in range(800)]
+        draft = json.dumps({"action": "preview", "format": "yaml", "share": shares + [""],
+                            "export_bytes": export}, separators=(",", ":"))
+        pad = PROTOCOL_IMPORT_BODY - len(draft)
+        self.assertGreater(pad, 0)
+        shares.append("a" * pad)
+        body = json.dumps({"action": "preview", "format": "yaml", "share": shares,
+                           "export_bytes": export}, separators=(",", ":"))
+        self.assertEqual(len(body), PROTOCOL_IMPORT_BODY)
+        self.assertGreater(len(json.dumps(shares)), 8192)
+        with StubServer(self.app) as url:
+            host = urllib.parse.urlsplit(url).netloc
+            before = len(self.app.requests)
+            conn = http.client.HTTPConnection(host, timeout=60)
+            try:
+                conn.request("POST", "/target-imports", body=body.encode("ascii"),
+                             headers={"cookie": self.headers["cookie"]})
+                response = conn.getresponse()
+                reply = json.loads(response.read())
+            finally:
+                conn.close()
+            # Reaching the app proves the body was read; a body-bound refusal happens before it.
+            self.assertEqual(len(self.app.requests), before + 1)
+            self.assertNotEqual(reply.get("error", {}).get("message", ""),
+                                f"Content-Length must be a number of bytes, at most {PROTOCOL_IMPORT_BODY}")
+            before = len(self.app.requests)
+            conn = http.client.HTTPConnection(host, timeout=60)
+            try:
+                conn.request("POST", "/target-imports", body=b"{}",
+                             headers={"cookie": self.headers["cookie"],
+                                      "Content-Length": str(PROTOCOL_IMPORT_BODY + 1)})
+                response = conn.getresponse()
+                status, reply = response.status, json.loads(response.read())
+            finally:
+                conn.close()
+            self.assertEqual((status, reply["error"]["code"]), (422, "invalid_request"))
+            self.assertIn("Content-Length must be a number of bytes", reply["error"]["message"])
+            self.assertEqual(len(self.app.requests), before)
 
     def test_duplicate_reference_detection_is_linear_in_entries(self):
         # refs.count(ref) per row scans the whole list, so duplicate detection is quadratic in the

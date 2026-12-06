@@ -4237,399 +4237,893 @@
   "C3/control-message-shape-v0.8": [
     {
       "unit": "U1",
-      "owed": "U1/U5 `terminal_control_shapes`: new exact messages/summary/error and version metadata, optional old fields still valid."
+      "file": "tests/test_terminal_output_accounting.py",
+      "test_id": "TerminalControlShapeV08::test_fixture_instances_and_terminal_busy"
     },
     {
-      "unit": "U5",
-      "owed": "U1/U5 `terminal_control_shapes`: new exact messages/summary/error and version metadata, optional old fields still valid."
+      "unit": "U1",
+      "file": "tests/test_terminal_output_accounting.py",
+      "test_id": "TerminalControlShapeV08::test_version_metadata_states_0_8"
+    },
+    {
+      "unit": "U1",
+      "file": "tests/test_additivity.py",
+      "test_id": "V019ValidShapesRemainValid::test_all_v0191_valid_instances_and_control_messages_still_validate"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/worker/control_test.go",
+      "test_id": "TestTerminalControlShapes"
     }
   ],
   "C3/reattach-ended-audited-sealed": [
     {
       "unit": "U2",
-      "owed": "U2/U3 `audited_closed_hello_seal_replay`: hello first, no close/live, two replay barriers, durable accounting before release; empty ring still needs seal."
+      "file": "core/internal/session/reattach_test.go",
+      "test_id": "TestAuditedClosedHelloSealReplay"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-coverage_test.go",
+      "test_id": "TestTerminalReplayBarriers"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-disposal_test.go",
+      "test_id": "TestRecordingSidecarImmutable"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/reattach_test.go",
+      "test_id": "TestAuditedSealedEmptyRingStillSeals"
     },
     {
       "unit": "U3",
-      "owed": "U2/U3 `audited_closed_hello_seal_replay`: hello first, no close/live, two replay barriers, durable accounting before release; empty ring still needs seal."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_audited_closed_hello_seal_replay"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_audited_sealed_empty_ring_recovery"
     }
   ],
   "C3/reattach-ended-audited-open-unread": [
     {
       "unit": "U2",
-      "owed": "U2/U3 `audited_open_queued_output`: ended:false then one close; queued/in-flight data included or unknown; sibling survives."
+      "file": "core/internal/session/reattach_test.go",
+      "test_id": "TestAuditedOpenQueuedOutput"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/reattach_test.go",
+      "test_id": "TestAuditedClosedHelloSealReplay"
     },
     {
       "unit": "U3",
-      "owed": "U2/U3 `audited_open_queued_output`: ended:false then one close; queued/in-flight data included or unknown; sibling survives."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_audited_open_queued_output"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_terminal_reconnect_preserves_core_close_barrier"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_audited_open_recovery_one_close"
     }
   ],
   "C3/terminal-drain-timeout": [
     {
       "unit": "U2",
-      "owed": "U2/U3/U11 `terminal_deadline_tie`: configured bound, stop/join and timeout suffix; drive core deadline exactly with worker result, reject equal-counter false completeness."
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestTerminalDeadlineTie"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestTerminalDeadlineExactTie"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-config_test.go",
+      "test_id": "TestDrainDeadlineSnapshotOnReload"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestTimeoutSealDecidesAtOnce"
     },
     {
       "unit": "U3",
-      "owed": "U2/U3/U11 `terminal_deadline_tie`: configured bound, stop/join and timeout suffix; drive core deadline exactly with worker result, reject equal-counter false completeness."
-    },
-    {
-      "unit": "U11",
-      "owed": "U2/U3/U11 `terminal_deadline_tie`: configured bound, stop/join and timeout suffix; drive core deadline exactly with worker result, reject equal-counter false completeness."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_terminal_deadline_tie"
     }
   ],
   "C3/terminal-drain-read-error": [
     {
       "unit": "U3",
-      "owed": "U3 `terminal_error_not_eof`: old finally/read_drained cannot map read error to EOF."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_terminal_error_not_eof"
     }
   ],
   "C3/terminal-seal-idempotent": [
     {
       "unit": "U3",
-      "owed": "U3 `seal_stable_across_peers`: duplicate seals coalesce/reuse final result, no new deadline, no output after seal."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_seal_stable_across_peers"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_terminal_reconnect_preserves_seal_barrier"
     }
   ],
   "C3/terminal-hello-busy": [
     {
       "unit": "U2",
-      "owed": "U2/U3 `hello_during_seal_or_core_end`: terminal_busy for both cases, only attempted peer closed, fresh peer after proper event barrier."
+      "file": "core/internal/session/reattach_test.go",
+      "test_id": "TestHelloDuringSealOrCoreEnd"
     },
     {
       "unit": "U3",
-      "owed": "U2/U3 `hello_during_seal_or_core_end`: terminal_busy for both cases, only attempted peer closed, fresh peer after proper event barrier."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_terminal_reconnect_preserves_core_close_barrier"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_terminal_reconnect_preserves_seal_barrier"
     }
   ],
   "C3/terminal-disposal-version-gate": [
     {
       "unit": "U2",
-      "owed": "U2/U3 `terminal_old_peer_unchanged`: old tags receive old messages/keys, live/unsealed new disposal refuses, absent duplicate succeeds without ack."
+      "file": "core/internal/session/terminal-close_test.go",
+      "test_id": "TestTerminalOldPeerUnchanged"
     },
     {
       "unit": "U3",
-      "owed": "U2/U3 `terminal_old_peer_unchanged`: old tags receive old messages/keys, live/unsealed new disposal refuses, absent duplicate succeeds without ack."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_terminal_old_peer_unchanged"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_legacy_origin_never_upgrades"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_terminal_disposal_worker_exit"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_control.py",
+      "test_id": "test_terminal_commands_for_absent_session_keep_connection"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_terminal_control_peer_requires_own_negotiation"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_capable_unsealed_release_accounted_refused"
     }
   ],
   "C3/channel-closed-after-data-eof": [
     {
       "unit": "U3",
-      "owed": "U3/U2 `channel_event_data_order`: enqueue/close old data before event; core waits for independent data barrier."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_channel_event_data_order"
     },
     {
       "unit": "U2",
-      "owed": "U3/U2 `channel_event_data_order`: enqueue/close old data before event; core waits for independent data barrier."
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestChannelEventDataOrder"
     }
   ],
   "C3/terminal-close-raced-target": [
     {
       "unit": "U2",
-      "owed": "U2/U3 `target_close_race`: bad_request is rediscovery, not blanket release success."
+      "file": "core/internal/session/reattach_test.go",
+      "test_id": "TestTargetCloseRace"
     },
     {
       "unit": "U3",
-      "owed": "U2/U3 `target_close_race`: bad_request is rediscovery, not blanket release success."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_target_close_race"
     }
   ],
   "C3/terminal-input-refused-mid-seal": [
     {
       "unit": "U3",
-      "owed": "U3 `ended_input_during_seal_replay`: input/resize never reaches driver while sealing/replaying ended session, no deferred delivery/live."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_ended_input_during_seal_replay"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_terminal_reconnect_preserves_core_close_barrier"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_terminal_reconnect_preserves_seal_barrier"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_ended_input_never_reaches_driver"
     }
   ],
   "C3/terminal-linger-not-reset": [
     {
       "unit": "U3",
-      "owed": "U3/U11 `terminal_recovery_preserves_linger`: repeated hello/replay/seal never resets original last-live-session linger; sibling live connection unaffected."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_terminal_recovery_preserves_linger"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_repeated_recovery_preserves_linger_and_sibling"
     },
     {
       "unit": "U11",
-      "owed": "U3/U11 `terminal_recovery_preserves_linger`: repeated hello/replay/seal never resets original last-live-session linger; sibling live connection unaffected."
+      "file": "harness/rigs/terminal-linger-window.sh",
+      "test_id": "rig-terminal-linger-window"
     }
   ],
   "C3/terminal-worker-exits-last-connection": [
     {
       "unit": "U3",
-      "owed": "U3 `terminal_disposal_worker_exit`: no remaining connection permits exit; another connection forbids it."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_terminal_disposal_worker_exit"
     }
   ],
   "C3/terminal-disposal-crash-after-drop": [
     {
       "unit": "U2",
-      "owed": "U2/U11 `release_applied_before_core_persistence`: next manifest/no-such-session observes absence, no second release requirement/end or resurrection."
-    },
-    {
-      "unit": "U11",
-      "owed": "U2/U11 `release_applied_before_core_persistence`: next manifest/no-such-session observes absence, no second release requirement/end or resurrection."
+      "file": "core/internal/session/terminal-disposal_test.go",
+      "test_id": "TestReleaseAppliedBeforeCorePersistence"
     }
   ],
   "C5/config-output-drain-timeout": [
     {
       "unit": "U5",
-      "owed": "U5/U2/U3 `drain_config_exact_ms`: required runtime key, additive schema optionality, exact bounds/conversion/reload, V7 scope exception, old wire excludes key, no schema default."
+      "file": "schema/config/drain-timeout_test.go",
+      "test_id": "TestDrainConfigExactMs"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/config/drain-timeout_test.go",
+      "test_id": "TestDrainConfigFixture"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/config/drain-timeout_test.go",
+      "test_id": "TestDrainConfigYAMLSources"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/inventory/file_test.go",
+      "test_id": "TestOutputDrainTimeoutIsNotAPerTargetOverride"
     },
     {
       "unit": "U2",
-      "owed": "U5/U2/U3 `drain_config_exact_ms`: required runtime key, additive schema optionality, exact bounds/conversion/reload, V7 scope exception, old wire excludes key, no schema default."
+      "file": "core/internal/config/config_test.go",
+      "test_id": "TestDrainConfigExactMs"
+    },
+    {
+      "unit": "U2",
+      "file": "core/cmd/tsb/serve_drain_test.go",
+      "test_id": "TestServeRefusesToStartWithoutAUsableOutputDrainTimeout"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-config_test.go",
+      "test_id": "TestDrainWireNegotiationAndReload"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-config_test.go",
+      "test_id": "TestDrainDeadlineSnapshotOnReload"
     },
     {
       "unit": "U3",
-      "owed": "U5/U2/U3 `drain_config_exact_ms`: required runtime key, additive schema optionality, exact bounds/conversion/reload, V7 scope exception, old wire excludes key, no schema default."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_drain_config_exact_ms"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_control.py",
+      "test_id": "test_output_drain_timeout_is_a_positive_whole_wire_duration"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_control.py",
+      "test_id": "test_output_drain_timeout_is_optional_and_preserves_exact_ms"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_protocol_activation.py",
+      "test_id": "test_production_worker_without_drain_runs_fully_legacy"
     }
   ],
   "C6/recording-integrity-event-shape": [
     {
       "unit": "U1",
-      "owed": "U1/U5 `integrity_event_variants`: the original five variants and the two continuation variants, keys/enums/required/forbidden fields; examples valid, unknown fails closed. Includes the ruled explicit unrecorded kind with null baselines and no path/finality."
+      "file": "tests/test_terminal_output_accounting.py",
+      "test_id": "TerminalFormats::test_unrecorded_never_fabricates_recording_or_finality"
+    },
+    {
+      "unit": "U1",
+      "file": "tests/test_terminal_output_accounting.py",
+      "test_id": "IntegrityVariantMatrix::test_seven_variants_required_forbidden_and_unknown"
     },
     {
       "unit": "U5",
-      "owed": "U1/U5 `integrity_event_variants`: the original five variants and the two continuation variants, keys/enums/required/forbidden fields; examples valid, unknown fails closed. Includes the ruled explicit unrecorded kind with null baselines and no path/finality."
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityEventVariants"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityClosedShapes"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityRefusals"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityContinuationVariants"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityContinuationClosedShapes"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityRefusalsEveryVariant"
     }
   ],
   "C6/recording-integrity-exact-once": [
     {
       "unit": "U2",
-      "owed": "U2/U11 `integrity_contiguous_identity`: stable extent keys, disjoint boundary coverage, holes/overlap/conflicts/malformed evidence refuse, no max-only scan or second disconnect."
+      "file": "core/internal/session/terminal-coverage_test.go",
+      "test_id": "TestIntegrityContiguousIdentity"
     },
     {
-      "unit": "U11",
-      "owed": "U2/U11 `integrity_contiguous_identity`: stable extent keys, disjoint boundary coverage, holes/overlap/conflicts/malformed evidence refuse, no max-only scan or second disconnect."
+      "unit": "U2",
+      "file": "core/internal/session/terminal-coverage_test.go",
+      "test_id": "TestIntegrityAppendSyncCuts"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-coverage_test.go",
+      "test_id": "TestTerminalReplayBarriers"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/reattach_test.go",
+      "test_id": "TestAuditedClosedHelloSealReplay"
     }
   ],
   "C6/recording-integrity-unknown-suffix": [
     {
       "unit": "U2",
-      "owed": "U2/U5 `unknown_never_zero_or_eof`: empty/equal counters not proof, timeout stays unknown, EOF settles only complete coverage."
+      "file": "core/internal/session/terminal-coverage_test.go",
+      "test_id": "TestUnknownNeverZeroOrEOF"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-coverage_test.go",
+      "test_id": "TestTerminalReplayBarriers"
     },
     {
       "unit": "U5",
-      "owed": "U2/U5 `unknown_never_zero_or_eof`: empty/equal counters not proof, timeout stays unknown, EOF settles only complete coverage."
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestUnknownNeverZeroOrEOF"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityRefusals"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityUnknownSuffixEveryKind"
     }
   ],
   "C6/terminal-accounting-write-failed": [
     {
       "unit": "U2",
-      "owed": "U2 `integrity_append_sync_cuts`: no core release on failure, torn suffix startup rule, valid synced identity reused on retry."
+      "file": "core/internal/session/terminal-coverage_test.go",
+      "test_id": "TestIntegrityAppendSyncCuts"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/audit/initialize_test.go",
+      "test_id": "TestAuditNonLFTail"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/audit/terminal-accounting_test.go",
+      "test_id": "TestAuditStrictAccountingSyncAndValidation"
     }
   ],
   "C6/terminal-audit-single-file-coverage": [
     {
       "unit": "U2",
-      "owed": "U2/U11 `history_three_restarts_one_file`: original end, extents and later seal from three restarts in one audit_path all scanned/deduped."
+      "file": "core/internal/session/terminal-coverage_test.go",
+      "test_id": "TestHistoryThreeRestartsOneFile"
     },
     {
-      "unit": "U11",
-      "owed": "U2/U11 `history_three_restarts_one_file`: original end, extents and later seal from three restarts in one audit_path all scanned/deduped."
+      "unit": "U2",
+      "file": "core/internal/session/terminal-coverage_test.go",
+      "test_id": "TestHistoryDistributedAcrossThreeRuns"
     }
   ],
   "C6/terminal-audit-tail-reopen": [
     {
       "unit": "U2",
-      "owed": "U2/U11 `audit_non_lf_tail`: cut only unterminated suffix, including complete JSON without LF; no-LF file cuts to zero; sync before writer exposed."
+      "file": "core/internal/audit/initialize_test.go",
+      "test_id": "TestAuditNonLFTail"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/audit/initialize_test.go",
+      "test_id": "TestAuditInitializationOrder"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/audit/initialize_test.go",
+      "test_id": "TestAuditExclusiveInitializationBarriers"
     },
     {
       "unit": "U11",
-      "owed": "U2/U11 `audit_non_lf_tail`: cut only unterminated suffix, including complete JSON without LF; no-LF file cuts to zero; sync before writer exposed."
+      "file": "harness/rigs/terminal-audit-faults.sh",
+      "test_id": "rig-terminal-audit-faults"
     }
   ],
   "C6/terminal-audit-complete-malformed": [
     {
       "unit": "U2",
-      "owed": "U2/U5 `audit_complete_bad_line_preserved`: malformed middle/final LF line never cut, scan uncertain, no release."
+      "file": "core/internal/audit/initialize_test.go",
+      "test_id": "TestAuditRepairProcessCrashCuts"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/audit/terminal-accounting_test.go",
+      "test_id": "TestAuditStrictAccountingRefusals"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-coverage_test.go",
+      "test_id": "TestAuditCompleteMalformedLineWithholdsRelease"
     },
     {
       "unit": "U5",
-      "owed": "U2/U5 `audit_complete_bad_line_preserved`: malformed middle/final LF line never cut, scan uncertain, no release."
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityRefusals"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityRefusalsEveryVariant"
     }
   ],
   "C6/terminal-audit-repair-order": [
     {
       "unit": "U2",
-      "owed": "U2 `audit_exclusive_repair`: existing ownership before repair/writer exposure, inspect/truncate/sync failure stops initialization, crashes retry without cutting full lines."
+      "file": "core/internal/audit/initialize_test.go",
+      "test_id": "TestAuditExclusiveInitializationBarriers"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/audit/initialize_test.go",
+      "test_id": "TestAuditInitializationFailures"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/audit/initialize_test.go",
+      "test_id": "TestAuditRepairProcessCrashCuts"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/audit/initialize_test.go",
+      "test_id": "TestAuditCompetingDatabaseOwner"
     }
   ],
   "C8/terminal-incomplete-before-end": [
     {
       "unit": "U2",
-      "owed": "U2/U11 `marker_original_end`: code 9 before original end, counted gap separate, stamp/reason precedence correct; never after end."
+      "file": "core/internal/session/terminal-disposal_test.go",
+      "test_id": "TestMarkerOriginalEnd"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/record/terminal-incomplete_test.go",
+      "test_id": "TestTerminalIncompleteReopen"
     },
     {
       "unit": "U11",
-      "owed": "U2/U11 `marker_original_end`: code 9 before original end, counted gap separate, stamp/reason precedence correct; never after end."
+      "file": "harness/rigs/terminal-stopped-worker.sh",
+      "test_id": "rig-terminal-stopped-worker"
     }
   ],
   "C8/terminal-incomplete-reader-refusal": [
     {
-      "unit": "U5",
-      "owed": "U5/U11 `marker_strict_codec`: exact tag/def/grammar, 100..167 and actual payload length, old reader refuses 9, overflow/unknown reason rejected."
+      "unit": "U2",
+      "file": "core/internal/record/terminal-incomplete_test.go",
+      "test_id": "TestTerminalIncompleteCodec"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/record/terminal-incomplete_test.go",
+      "test_id": "TestTerminalReaderRefusesMalformedObservation"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/record/terminal-incomplete_test.go",
+      "test_id": "TestTerminalBaselineRefusesOverflow"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/record/terminal-incomplete_test.go",
+      "test_id": "TestTerminalUnknownCodePreservedAndRefused"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/record/terminal-incomplete_test.go",
+      "test_id": "TestTerminalIncompleteReaderRefusalFixture"
     },
     {
       "unit": "U11",
-      "owed": "U5/U11 `marker_strict_codec`: exact tag/def/grammar, 100..167 and actual payload length, old reader refuses 9, overflow/unknown reason rejected."
+      "file": "harness/rigs/terminal-marker-reader.sh",
+      "test_id": "rig-terminal-marker-reader"
     }
   ],
   "C8/terminal-incomplete-payload-identical": [
     {
       "unit": "U11",
-      "owed": "U11 `marker_compare_out`: list equality only under out, no payload concatenation, absent/different marker unequal, in unchanged."
+      "file": "harness/rigs/terminal-marker-reader.sh",
+      "test_id": "rig-terminal-marker-reader"
     }
   ],
   "C8/terminal-incomplete-clock": [
     {
-      "unit": "U5",
-      "owed": "U5/U11 `marker_clock_none`: code 9 exempt/no accumulator reset, normal decreasing data clock still fails."
+      "unit": "U1",
+      "file": "tests/test_terminal_output_accounting.py",
+      "test_id": "TerminalFormats::test_marker_bounds_and_clock_exemption_do_not_mask_data_regression"
     },
     {
       "unit": "U11",
-      "owed": "U5/U11 `marker_clock_none`: code 9 exempt/no accumulator reset, normal decreasing data clock still fails."
+      "file": "harness/rigs/terminal-marker-reader.sh",
+      "test_id": "rig-terminal-marker-reader"
     }
   ],
   "C8/terminal-incomplete-crash-reopen": [
     {
       "unit": "U2",
-      "owed": "U2/U11 `marker_complete_preserved`: paired torn cut only, complete marker/end immutable, original missing audit repaired."
+      "file": "core/internal/record/terminal-incomplete_test.go",
+      "test_id": "TestTerminalIncompleteReopen"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-disposal_test.go",
+      "test_id": "TestMarkerCompletePreserved"
     },
     {
       "unit": "U11",
-      "owed": "U2/U11 `marker_complete_preserved`: paired torn cut only, complete marker/end immutable, original missing audit repaired."
+      "file": "harness/rigs/terminal-marker-reader.sh",
+      "test_id": "rig-terminal-marker-reader"
     }
   ],
   "C8/audited-end-recording-unchanged": [
     {
       "unit": "U2",
-      "owed": "U2/U11 `recording_sidecar_immutable`: full byte identity of ttyrec AND dir through exact-tail/unknown recovery; linked integrity facts accompany export/comparison."
+      "file": "core/internal/session/terminal-disposal_test.go",
+      "test_id": "TestRecordingSidecarImmutable"
     },
     {
       "unit": "U11",
-      "owed": "U2/U11 `recording_sidecar_immutable`: full byte identity of ttyrec AND dir through exact-tail/unknown recovery; linked integrity facts accompany export/comparison."
+      "file": "harness/rigs/terminal-stopped-worker.sh",
+      "test_id": "rig-terminal-stopped-worker"
     }
   ],
   "C3/core-stop-during-end-drain": [
     {
       "unit": "U2",
-      "owed": "U2/U3 `close_admission_and_end_stop`: #680 no new action after Close, interrupted not EOF, no stop seal/release/disconnect, live sibling survives."
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestCloseAdmissionAndEndStop"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestCoreStopDuringEndDrain"
     },
     {
       "unit": "U3",
-      "owed": "U2/U3 `close_admission_and_end_stop`: #680 no new action after Close, interrupted not EOF, no stop seal/release/disconnect, live sibling survives."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_close_admission_and_end_stop"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_terminal_reconnect_preserves_core_close_barrier"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_core_stop_mid_end_drain_publishes_nothing"
     }
   ],
   "C6/terminal-unrecorded-and-partial": [
     {
       "unit": "U2",
-      "owed": "U2/U5 `unrecorded_not_partial`: disabled gets no fabricated missing extent, partial remains integrity path, original unaudited marker/end repaired. Includes the ruled unrecorded close notice; never a fabricated recording baseline."
+      "file": "core/internal/session/terminal-disposal_test.go",
+      "test_id": "TestUnrecordedNotPartial"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-disposal_test.go",
+      "test_id": "TestMarkerCompletePreserved"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-close_test.go",
+      "test_id": "TestIntegrityUnrecordedShape"
     },
     {
       "unit": "U5",
-      "owed": "U2/U5 `unrecorded_not_partial`: disabled gets no fabricated missing extent, partial remains integrity path, original unaudited marker/end repaired. Includes the ruled unrecorded close notice; never a fabricated recording baseline."
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityUnrecordedNotPartial"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityUnrecordedShape"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityClosedShapes"
     }
   ],
   "C6/terminal-close-before-seal": [
     {
       "unit": "U2",
-      "owed": "U2/U3/U11 `close_before_result_unknown`: linger-zero/connection loss/worker death before seal result disposes without wait; running core writes unknown at durable C, no exact or zero suffix/no second end."
+      "file": "core/internal/session/terminal-close_test.go",
+      "test_id": "TestCloseBeforeResultUnknown"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-close_test.go",
+      "test_id": "TestCloseBeforeResultEachTrigger"
     },
     {
       "unit": "U3",
-      "owed": "U2/U3/U11 `close_before_result_unknown`: linger-zero/connection loss/worker death before seal result disposes without wait; running core writes unknown at durable C, no exact or zero suffix/no second end."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_close_before_result_unknown"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_connection_loss_before_seal_disposes_without_core_wait"
     },
     {
       "unit": "U11",
-      "owed": "U2/U3/U11 `close_before_result_unknown`: linger-zero/connection loss/worker death before seal result disposes without wait; running core writes unknown at durable C, no exact or zero suffix/no second end."
+      "file": "harness/rigs/terminal-stopped-worker.sh",
+      "test_id": "rig-terminal-stopped-worker"
     }
   ],
   "C6/terminal-close-after-result-before-sync": [
     {
       "unit": "U2",
-      "owed": "U2/U11 `volatile_seal_close_unknown`: receive valid result, hold accounting before sync, close connection, then resume core processing; unknown after C, no new exact extent from cached result/no release on closed peer."
-    },
-    {
-      "unit": "U11",
-      "owed": "U2/U11 `volatile_seal_close_unknown`: receive valid result, hold accounting before sync, close connection, then resume core processing; unknown after C, no new exact extent from cached result/no release on closed peer."
+      "file": "core/internal/session/terminal-close_test.go",
+      "test_id": "TestVolatileSealCloseUnknown"
     }
   ],
   "C6/terminal-close-partial-durable-coverage": [
     {
       "unit": "U2",
-      "owed": "U2/U11 `close_after_extent_before_seal`: fsynced exact prefix retained, notice starts at its frontier, not recording A or highest unvalidated seq; no repeated count."
-    },
-    {
-      "unit": "U11",
-      "owed": "U2/U11 `close_after_extent_before_seal`: fsynced exact prefix retained, notice starts at its frontier, not recording A or highest unvalidated seq; no repeated count."
+      "file": "core/internal/session/terminal-close_test.go",
+      "test_id": "TestCloseAfterExtentBeforeSeal"
     }
   ],
   "C6/terminal-close-core-restart": [
     {
       "unit": "U2",
-      "owed": "U2/U11 `close_restart_each_cut`: for each before-result, after-result/pre-sync, partial-sync, full-sync and notice-sync/pre-bookkeeping cut, restart observes absence, reconstructs correct durable facts/unknown, no double event/end or live publication."
+      "file": "core/internal/session/terminal-close_test.go",
+      "test_id": "TestCloseRestartEachCut"
     },
     {
-      "unit": "U11",
-      "owed": "U2/U11 `close_restart_each_cut`: for each before-result, after-result/pre-sync, partial-sync, full-sync and notice-sync/pre-bookkeeping cut, restart observes absence, reconstructs correct durable facts/unknown, no double event/end or live publication."
+      "unit": "U2",
+      "file": "core/internal/session/terminal-close_test.go",
+      "test_id": "TestCloseRestartEachDrivenCut"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-close_test.go",
+      "test_id": "TestAnchorNarrowedOnlyAfterDurableNotice"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-accounting_test.go",
+      "test_id": "TestFinishAccountingStopIsNotAClosure"
     }
   ],
   "C6/terminal-close-audit-write-failed": [
     {
       "unit": "U2",
-      "owed": "U2/U3/U11 `close_does_not_wait_for_audit`: pause/fail audit append/sync, expire original linger, observe connection closed; later unblock and retry, preserve uncertainty/recovery anchor, never claim completed accounting. No worker disk publication occurs before or after unblock."
+      "file": "core/internal/session/terminal-close_test.go",
+      "test_id": "TestCloseDoesNotWaitForAudit"
     },
     {
       "unit": "U3",
-      "owed": "U2/U3/U11 `close_does_not_wait_for_audit`: pause/fail audit append/sync, expire original linger, observe connection closed; later unblock and retry, preserve uncertainty/recovery anchor, never claim completed accounting. No worker disk publication occurs before or after unblock."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_linger_expiry_writes_no_terminal_record"
     },
     {
       "unit": "U11",
-      "owed": "U2/U3/U11 `close_does_not_wait_for_audit`: pause/fail audit append/sync, expire original linger, observe connection closed; later unblock and retry, preserve uncertainty/recovery anchor, never claim completed accounting. No worker disk publication occurs before or after unblock."
+      "file": "harness/rigs/terminal-audit-faults.sh",
+      "test_id": "rig-terminal-audit-faults"
     }
   ],
   "C6/recording-integrity-unrecorded": [
     {
       "unit": "U2",
-      "owed": "U2/U5 integrity_unrecorded_shape: ruled unrecorded close notice has recording_enabled false, null baselines, no path or final counters/outcome; refuses fabricated path or zero baseline; durable retry key ri1:<session_id>:u:null:null."
+      "file": "core/internal/session/terminal-close_test.go",
+      "test_id": "TestIntegrityUnrecordedShape"
     },
     {
       "unit": "U5",
-      "owed": "U2/U5 integrity_unrecorded_shape: ruled unrecorded close notice has recording_enabled false, null baselines, no path or final counters/outcome; refuses fabricated path or zero baseline; durable retry key ri1:<session_id>:u:null:null."
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityUnrecordedShape"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityClosedShapes"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityRefusals"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/audit/integrity_test.go",
+      "test_id": "TestIntegrityUnrecordedKey"
     }
   ],
   "C3/terminal-non-pty-retained": [
     {
       "unit": "U2",
-      "owed": "non_pty_retained_excludes_terminal_accounting: retain a non-PTY session across data-peer loss/end; capture the existing handshake with no ring/replayed output; assert no seal_output or release_accounted and no terminal_incomplete/code-9 marker in any recording, including on timeout/core stop. Preserve the published non-PTY loss rule."
+      "file": "core/internal/session/terminal-disposal_test.go",
+      "test_id": "TestNonPTYRetainedEndTakesTheLegacyRelease"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-disposal_test.go",
+      "test_id": "TestNonPTYRetainedExcludesTerminalAccounting"
     },
     {
       "unit": "U3",
-      "owed": "non_pty_retained_excludes_terminal_accounting: retain a non-PTY session across data-peer loss/end; capture the existing handshake with no ring/replayed output; assert no seal_output or release_accounted and no terminal_incomplete/code-9 marker in any recording, including on timeout/core stop. Preserve the published non-PTY loss rule."
-    },
-    {
-      "unit": "U5",
-      "owed": "non_pty_retained_excludes_terminal_accounting: retain a non-PTY session across data-peer loss/end; capture the existing handshake with no ring/replayed output; assert no seal_output or release_accounted and no terminal_incomplete/code-9 marker in any recording, including on timeout/core stop. Preserve the published non-PTY loss rule."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_non_pty_retained_excludes_terminal_accounting"
     }
   ],
   "C6/terminal-recording-sync-quarantine": [
     {
       "unit": "U2",
-      "owed": "U2 `recording_sync_failure_quarantine`: a failed recording fsync appends unconfirmed recording_unsynced at bbolt's commit point P, below A; no exact fact above P and no release_accounted, in the running core and after a restart; a restart keeps the commit point at P, so its hello carries P's seq, and no realign or later successful fsync lifts the quarantine; the \u00a78 notice reuses the key at P; a failed quarantine append leaves only the in-process rule."
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestRecordingSyncFailureQuarantine"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-close_test.go",
+      "test_id": "TestRecordingSyncFailureQuarantineRestart"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-hold_test.go",
+      "test_id": "TestRecordingHoldPersistsBeforeNotice"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationNoticeRepair"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationSuccessorFailure"
     }
   ],
   "C3/terminal-legacy-offer-mid-seal": [
     {
       "unit": "U2",
-      "owed": "U2/U3 `legacy_offer_mid_seal`: a hello stating a version below 0.8 while the session is sealing or its core-requested end is in flight is answered unsupported_proto naming the session, never terminal_busy; output_sealed and terminal_busy reach only a peer that stated 0.8 on that control connection by a parsed hello (refused hellos included) or seal_output; after sealing that peer gets the ordinary legacy handshake and legacy release, at the legacy core's next start (it sets no retry timer); a core at an effective version below 0.8 stays the legacy core."
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestLegacyOfferMidSeal"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestCapableRecoveryAfterLegacyInterlude"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-close_test.go",
+      "test_id": "TestLegacyEffectiveCloseUnchanged"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestLegacyCoreNextStartClosesSealedSession"
     },
     {
       "unit": "U3",
-      "owed": "U2/U3 `legacy_offer_mid_seal`: a hello stating a version below 0.8 while the session is sealing or its core-requested end is in flight is answered unsupported_proto naming the session, never terminal_busy; output_sealed and terminal_busy reach only a peer that stated 0.8 on that control connection by a parsed hello (refused hellos included) or seal_output; after sealing that peer gets the ordinary legacy handshake and legacy release, at the legacy core's next start (it sets no retry timer); a core at an effective version below 0.8 stays the legacy core."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_legacy_offer_meets_carried_close"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_legacy_offer_meets_carried_seal"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_legacy_offer_after_sealing"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_refused_later_hello_keeps_08_statement_for_inflight_seal"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_protocol_activation.py",
+      "test_id": "test_production_worker_legacy_offer_survives_control_replacement"
     }
   ],
   "C6/terminal-close-late-exact-fact": [
     {
       "unit": "U2",
-      "owed": "U2/U11 `worker_absent_freezes_accounting`: an exact fact whose write or fsync straddles the closure is not durable before closure; the notice is worker_absent at F; in the running core and after a restart no sealed or not_recorded fact and no extent with lower boundary at or above F counts, wherever it lies in the file; such lines are reported post-closure and non-authoritative; nothing settles the notice and no later C follows it."
+      "file": "core/internal/session/terminal-close_test.go",
+      "test_id": "TestWorkerAbsentFreezesAccounting"
     },
     {
-      "unit": "U11",
-      "owed": "U2/U11 `worker_absent_freezes_accounting`: an exact fact whose write or fsync straddles the closure is not durable before closure; the notice is worker_absent at F; in the running core and after a restart no sealed or not_recorded fact and no extent with lower boundary at or above F counts, wherever it lies in the file; such lines are reported post-closure and non-authoritative; nothing settles the notice and no later C follows it."
+      "unit": "U2",
+      "file": "core/internal/session/terminal-close_test.go",
+      "test_id": "TestWorkerAbsentFreezesAccountingRestart"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-coverage_test.go",
+      "test_id": "TestALateExtentNeverCounts"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-coverage_test.go",
+      "test_id": "TestLateLandingsAfterClosureNeverSettle"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-accounting_test.go",
+      "test_id": "TestWorkerAbsentFreezeFilter"
     }
   ],
   "C1/session-list-paged": [
@@ -4829,37 +5323,206 @@
   "C3/terminal-seal-output-states-version": [
     {
       "unit": "U2",
-      "owed": "U2/U3 `seal_output_states_version`: a running capable core sends seal_output on its control connection without any hello and receives output_sealed; the worker records that command as the control peer stating 0.8; a replacement control peer starts with no statement and receives neither output_sealed nor terminal_busy until it states 0.8 itself by seal_output or a parsed hello, refused hellos included."
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestSealOutputWithoutHelloAfterControlRedial"
     },
     {
       "unit": "U3",
-      "owed": "U2/U3 `seal_output_states_version`: a running capable core sends seal_output on its control connection without any hello and receives output_sealed; the worker records that command as the control peer stating 0.8; a replacement control peer starts with no statement and receives neither output_sealed nor terminal_busy until it states 0.8 itself by seal_output or a parsed hello, refused hellos included."
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_seal_output_states_version"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_replacement_peer_gets_08_events_only_after_stating"
+    },
+    {
+      "unit": "U3",
+      "file": "worker/tests/test_terminal_accounting.py",
+      "test_id": "test_refused_later_hello_keeps_08_statement_for_inflight_seal"
+    }
+  ],
+  "C3/terminal-live-end-accounted": [
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestCapableLiveEndSyncsDirectoryBeforeReliance"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestCapableLiveEndSubMicrosecondRemainderReleases"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestCapableLiveEndSealDisagreementWithholds"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestCapableLiveEndTimestampMismatchWithholds"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestCapableEndSyncFailureStaysPending"
     }
   ],
   "C6/terminal-continuation-audit": [
     {
       "unit": "U2",
-      "owed": "recording_continuation_terminal_continuation_audit_u2: validates continuation link and generation-specific quarantine semantics"
+      "file": "core/internal/session/continuation-readers_test.go",
+      "test_id": "TestRecordingContinuationAuditFixtureThroughTheReader"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-readers_test.go",
+      "test_id": "TestRecordingContinuationHistoryKeepsTheFirstLine"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-readers_test.go",
+      "test_id": "TestRecordingContinuationLinkRevalidatedNeedsTheUniqueContent"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-readers_test.go",
+      "test_id": "TestRecordingContinuationNoticeAtPFirstObservation"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-readers_test.go",
+      "test_id": "TestRecordingContinuationSuccessorNoticeAgainstLinkAndP"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-readers_test.go",
+      "test_id": "TestRecordingContinuationChainConflict"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-readers_test.go",
+      "test_id": "TestPredecessorChainRefusesAConflictingChain"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-validation_test.go",
+      "test_id": "TestRecordingContinuationMalformedOrConflictingLinkHolds"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-validation_test.go",
+      "test_id": "TestRecordingContinuationLinkContentRevalidated"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-validation_test.go",
+      "test_id": "TestRecordingContinuationStaleAllocationHolds"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-validation_test.go",
+      "test_id": "TestRecordingContinuationSuccessorNoticeMismatchHolds"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-validation_test.go",
+      "test_id": "TestRecordingContinuationNoticeFirstObservationStands"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-validation_test.go",
+      "test_id": "TestRecordingContinuationSwitchedChainConflictHolds"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-validation_test.go",
+      "test_id": "TestRecordingContinuationAncestorFrontierBeforePrefixRead"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-validation_test.go",
+      "test_id": "TestRecordingContinuationUnreadableHistoryHoldsSwitchedSessions"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-validation_test.go",
+      "test_id": "TestRecordingContinuationLinkHeldEndsWhenResourcesGo"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-validation_test.go",
+      "test_id": "TestRecordingContinuationRepairedStartWritesTheSuccessorEnd"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-validation_test.go",
+      "test_id": "TestRecordingContinuationLiveEndPlacesTheActivePair"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-validation_test.go",
+      "test_id": "TestLostEndWithoutSpoolPersistsReasonAndTime"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/audit/terminal-accounting_test.go",
+      "test_id": "TestRecordingContinuationTerminalContinuationAuditU2"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationNoticeRepair"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationSuccessorFailure"
     }
   ],
   "C3/terminal-continuation-input-seq": [
     {
       "unit": "U3",
-      "owed": "recording_continuation_terminal_continuation_input_seq_u3: worker accepts the input sequence jump across a continuation switch"
+      "file": "worker/tests/test_recording_hold.py",
+      "test_id": "test_recording_continuation_terminal_continuation_input_seq_u3"
     },
     {
       "unit": "U2",
-      "owed": "recording_continuation_terminal_continuation_input_seq_u2: reserve the input high-water before use and jump only on continuation switch"
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationTerminalContinuationInputSeqU2"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/input-reservation_test.go",
+      "test_id": "TestInputSeqReservedBeforeAssignment"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/input-reservation_test.go",
+      "test_id": "TestInputSeqOrdinaryRestartKeepsWalk"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/input-reservation_test.go",
+      "test_id": "TestInputSeqReservationFailureRefuses"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationFirstInputAboveReservation"
     }
   ],
   "C3/terminal-continuation-hold": [
     {
       "unit": "U3",
-      "owed": "recording_continuation_terminal_continuation_hold_u3: held-session ring proof with control and heartbeats connected"
+      "file": "worker/tests/test_recording_hold.py",
+      "test_id": "test_recording_continuation_terminal_continuation_hold_u3"
     },
     {
       "unit": "U2",
-      "owed": "recording_continuation_terminal_continuation_hold_u2: suppress redial and isolate the held session"
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationTerminalContinuationHoldU2"
     }
   ],
   "C8/terminal-continuation-chain": [
@@ -4870,7 +5533,7 @@
     {
       "unit": "U1",
       "file": "tests/test_terminal_output_accounting.py",
-      "test_id": "RecordingChainTests::test_chain_reference_cases"
+      "test_id": "RecordingChainTests::test_chain_input_segments_decide_unconfirmed_or_different"
     },
     {
       "unit": "U1",
@@ -4878,40 +5541,153 @@
       "test_id": "ChainCollection::test_complete_chain_and_legacy_refusal"
     }
   ],
+  "C8/recording-chain-collection": [
+    {
+      "unit": "U11",
+      "file": "harness/rigs/pylib/tests/test_collector_chains.py",
+      "test_id": "test_raw_chain_reaches_contract_loader"
+    },
+    {
+      "unit": "U11",
+      "file": "harness/rigs/pylib/tests/test_collector_chains.py",
+      "test_id": "test_chain_state_fails_closed"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/terminal-stop_test.go",
+      "test_id": "TestRecordingSyncFailureQuarantine"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationNoticeRepair"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationSuccessorFailure"
+    }
+  ],
   "C6/terminal-continuation-recovery": [
     {
       "unit": "U2",
-      "owed": "recording_continuation_terminal_continuation_recovery_u2: recover generation allocation, link and bbolt crash cuts without adopting an orphan"
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationTerminalContinuationRecoveryU2"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationRecoveryCrashCuts"
+    },
+    {
+      "unit": "U5",
+      "file": "schema/session/session_test.go",
+      "test_id": "TestStoredContinuationFieldsValidate"
     }
   ],
   "C6/terminal-continuation-failures": [
     {
       "unit": "U2",
-      "owed": "recording_continuation_terminal_continuation_failures_u2: fault-injection tests for every listed continuation scenario"
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationTerminalContinuationFailuresU2"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationLiveReplay"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationGrid"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationMissingPlacement"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationEndInPrefix"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationChainedNeverReleased"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationTerminalContinuationRecoveryU2"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-validation_test.go",
+      "test_id": "TestRecordingContinuationMalformedOrConflictingLinkHolds"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/continuation-validation_test.go",
+      "test_id": "TestRecordingContinuationLinkSyncFailure"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/audit/audit_test.go",
+      "test_id": "TestAppendSyncFaultLeavesTheLineWrittenUnsynced"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/input-reservation_test.go",
+      "test_id": "TestInputSeqReservationFailureRefuses"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-hold_test.go",
+      "test_id": "TestRecordingHoldNoCommitWhileHeld"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-continuation_test.go",
+      "test_id": "TestRecordingContinuationFirstInputAboveReservation"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/workertest/fake_replay_bounded_test.go",
+      "test_id": "TestFakeReplayBoundedThroughSendsOnlyThroughTheBound"
     }
   ],
   "C5/config-recording-input-seq-reservation": [
     {
       "unit": "U2",
-      "owed": "recording_input_seq_reservation_config"
+      "file": "core/internal/config/input-seq-reservation_test.go",
+      "test_id": "TestRecordingInputSeqReservationConfig"
     }
   ],
   "C2/recording-hold-input-refused": [
     {
       "unit": "U2",
-      "owed": "recording_hold_input_refused"
+      "file": "core/internal/session/recording-hold_test.go",
+      "test_id": "TestRecordingHoldInputRefused"
     }
   ],
   "C2/recording-hold-data-path": [
     {
       "unit": "U2",
-      "owed": "recording_hold_data_path"
+      "file": "core/internal/session/recording-hold_test.go",
+      "test_id": "TestRecordingHoldDataPath"
+    },
+    {
+      "unit": "U2",
+      "file": "core/internal/session/recording-hold_test.go",
+      "test_id": "TestHeldAttachOneLossNotice"
     }
   ],
   "C6/recording-hold-alert": [
     {
       "unit": "U2",
-      "owed": "recording_hold_alert_identity"
+      "file": "core/internal/session/recording-hold_test.go",
+      "test_id": "TestRecordingHoldAlertIdentity"
     }
   ],
   "C6/event-import-credential-stores": [

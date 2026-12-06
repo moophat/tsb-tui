@@ -1,0 +1,27 @@
+{
+  "seam": "C8",
+  "name": "recording-chain-collection-lab",
+  "mark": {
+    "published": "e4"
+  },
+  "kind": "instance",
+  "grade": "artifacts:recording-chains-complete",
+  "description": "A chain the lab collected: every pair through the captured generation bound and its linked audit notices; incomplete evidence fails closed. Not yet required green (ruling 3B): no lab route fails a recording's fsync, so no lab step can make a chain. It is required once such a route exists; until then C8/recording-chain-collection grades the collector and the core.",
+  "corpus": [
+    "terminal-output-accounting \u00a75.3"
+  ],
+  "case": {
+    "schema": "schemas/artifacts-collected.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "collected_at": "2026-11-15T02:15:00Z",
+          "node_role": "lab",
+          "items": []
+        },
+        "note": "The additive manifest leaves old collections valid."
+      }
+    ]
+  }
+}

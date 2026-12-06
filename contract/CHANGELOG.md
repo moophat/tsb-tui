@@ -3,6 +3,22 @@
 Consumers pin one tag (`CONTRACT_VERSION`). Field names are in the schemas and fixtures at that
 tag, never in this file.
 
+## v0.27.0 — 2026-12-06
+
+`decide(contract)`: terminal output accounting rulings 2C and 3B (tsb-core #645), and the unconfirmed notice of a live end whose connection closes during its drain (tsb-program #158). **2C:** a running C3 0.8 core may release its own clean end of a session it holds live by the live route (terminal-output-accounting §9 F): after the data EOF and the channel_closed, seal_output with no hello, an output_sealed with read_outcome eof that agrees with the end commit's walk of the core's own durable recording, the sealed fact durable, then release_accounted, with no fresh hello and no replay. The rest of §3.3, §9 A and B (recovery after a restart), §9 C and the older peers of §9 E are unchanged. The grader accepts that route and only it (new fixture C3/terminal-live-end-accounted, U2 tests cited); every other accounted release still needs the sealed ended replay. **3B:** until a lab route fails a recording's fsync, C8/recording-chain-collection is graded by reference: the collector on a constructed chain (U11) and the core's own quarantine and continuation tests (U2). The lab-collected chain moves to C8/recording-chain-collection-lab, published e4 and not yet required green. **#158:** the text now says what a running core does when a live end's connection closes during its drain. The drain wait is the end's own bound, which that closure does not shorten; §1's teardown that never waits is the worker's (§9 C step 1). The notice of a code-9 marker's observation carries that marker's reason (§6, §9 C step 3). §8's closure paragraph covers retained sessions, and its `worker_absent` notice is written only where no marker observation already holds the key. No schema or message changes; a release the grader passed before still passes. Ruling 1B (the telnet end) is not in this release: its text needs the corpus's telnet clauses amended first.
+
+## v0.26.4 — 2026-12-06
+
+`fix(contract)`: target-import bounds the request body (the base64 length of `import.max_bytes` plus a 64 KiB envelope allowance, a DEFAULT; refused 422 `invalid_request` at body read, after Origin and before the envelope) and states that no mapping row is `ambiguous` in this release; screen-lock adds a client with a screen whose login came from a file, which a signal from outside makes read its password again for the re-check. The corpus export carries Frontend §2.3, §3.2, §8 and §10.4 and Storage §3.6, §7.4 and §10.2 (the operator's "Go on all", 2026-12-02). No schema or fixture change.
+
+## v0.26.3 — 2026-12-02
+
+`fix(contract)`: the terminal output accounting family is graded. `graded-by.json` cites a provider test for every entry of the family's 52 reference fixtures but one (C8/terminal-continuation-chain's U2 comparison, owed until a collected chain's continuation references are accepted); eight entries move from U11 to U2, U5 leaves C3/control-message-shape-v0.8, C3/terminal-non-pty-retained, C8/terminal-incomplete-reader-refusal and C8/terminal-incomplete-clock, and joins C6/terminal-continuation-recovery. terminal-output-accounting §3.1 states what a shipped core below 0.8 does at its next start with a session sealed during the window: `close_channel` only; core-restart step 18 gains that audited-end case and reattach-handshake's C3 0.8 branch follows. C3/terminal-non-pty-retained admits injected retained non-PTY state as provider evidence. No schema changes; C3/terminal-legacy-offer-mid-seal gains one valid instance.
+
+## v0.26.2 — 2026-12-02
+
+`fix(contract)`: legacy recording and audit checks exclude chain sessions per session, allowing one mixed artefact collection to grade inherited legacy fixtures and `recording-chains-complete` together. Chain pairs still refuse ordinary recording grading; no schema structure or CLI changes.
+
 ## v0.26.1 — 2026-11-26
 
 `fix(contract)`: the two fixture generators' usage lines (`tests/make_c4_fixtures.py`, `tests/make_v03_fixtures.py`) name `python3` instead of a machine interpreter path, and `tools/build-tarball.sh`'s comment says every published code repo also carries the same `contract/` tree. No schema, fixture, protocol or tool behaviour changes. With it, open_decisions §6 drops the two items once listed as open before publishing (Tu, 2026-11-25). The contract now ships its Apache-2.0 licence in its tree and in its tarball.
@@ -26,7 +42,7 @@ Release dependency: amend and re-export the vault corpus together with this cont
 
 ## v0.25.0 — 2026-11-23
 
-Recording continuations after a sync failure (tsb-program #141): a failed pair remains quarantined at P, with its suffix preserved as unconfirmed evidence. An audit-linked successor carries worker replay, with the ordinary counted gap when needed. Added generation and input-sequence reservations, end-placement and hold state, chain-aware reader results, the recording_unavailable input refusal and alert, and reference fixtures. Chain collections carry ordered pairs, captured session state and audit facts; incomplete evidence and legacy graders fail closed. U2 and U3 provider tests remain owed; the held-ring rule must not be relied on before the worker-provider proof.
+Recording continuations after a sync failure (tsb-program #141): a failed pair remains quarantined at P, with its suffix preserved as unconfirmed evidence. An audit-linked successor carries worker replay, with the ordinary counted gap when needed. Added generation and input-sequence reservations, end-placement and hold state, chain-aware reader results, the recording_unavailable input refusal and alert, and reference fixtures. Chain collections carry ordered pairs, captured session state and audit facts; incomplete evidence fails closed. Legacy recording and audit checks grade only sessions without a recording chain; a legacy reader handed a chain session's pairs still refuses them. U2 and U3 provider tests remain owed; the held-ring rule must not be relied on before the worker-provider proof.
 
 ## v0.24.1 — 2026-11-23
 

@@ -18,7 +18,7 @@ import json
 import os
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +64,7 @@ class Collected:
     chains: dict[str, _binfmt.RecordingChainResult] = field(default_factory=dict)
     items: dict[str, list[tuple[str, Path]]] = field(default_factory=dict)  # kind -> [(id, path)]
     orphans: list[str] = field(default_factory=list)  # continuation pairs present with no link to them
+    legacy_only: bool = False  # legacy checks exclude every chain session
 
     def need(self, kind: str) -> list[tuple[str, Path]]:
         found = self.items.get(kind, [])
@@ -299,7 +300,7 @@ def grade(name: str, run: Run) -> tuple[bool, str]:
     if isinstance(col, str):
         return False, col
     if col.chains and (name.startswith("recordings-") or name in ("audit-session-connect", "audit-orphan-end")):
-        return False, "legacy artefact grader refuses a chain collection"
+        col = replace(col, legacy_only=True)
     if name not in CHECKS:
         return False, f"no artefact check named {name!r}"
     if name not in cache:
@@ -355,6 +356,8 @@ def _taps(col: Collected) -> tuple[Taps, list[str]]:
     taps: Taps = {}
     problems: list[str] = []
     for ident, path in plain:
+        if col.legacy_only and ident in col.chains:
+            continue
         try:
             taps[ident] = [(None, _binfmt.load_frames(path))]
         except _binfmt.FormatError as exc:
@@ -364,6 +367,8 @@ def _taps(col: Collected) -> tuple[Taps, list[str]]:
     by_session: dict[str, list[tuple[str, Path]]] = {}
     for ident, path in per_run:
         core_run, sid = ident.split("/", 1)
+        if col.legacy_only and sid in col.chains:
+            continue
         by_session.setdefault(sid, []).append((core_run, path))
     for sid, items in sorted(by_session.items()):
         if sid in taps:
@@ -510,6 +515,10 @@ def _recordings(col: Collected) -> tuple[dict[str, list[_binfmt.RecFrame]], list
     sidecars = dict(col.items.get("recording-direction", []))
     decoded, problems = {}, []
     for ident, path in col.need("recording"):
+        if ident in col.chains or ".chain/" in ident:
+            if col.legacy_only:
+                continue
+            raise Missing("legacy artefact grader refuses a chain session's recording pairs")
         if ident not in sidecars:
             problems.append(f"recordings/{ident}.dir, the sidecar of recordings/{ident}.ttyrec, "
                             "is not collected")
@@ -518,6 +527,8 @@ def _recordings(col: Collected) -> tuple[dict[str, list[_binfmt.RecFrame]], list
             decoded[ident] = _binfmt.load_recording(path, sidecars[ident])
         except _binfmt.FormatError as exc:
             problems.append(f"recordings/{ident}: {exc}")
+    if col.legacy_only and not decoded and not problems:
+        raise Missing("legacy artefact grader refuses chain sessions; input missing: no ordinary recording")
     return decoded, problems
 
 
@@ -1449,6 +1460,9 @@ def _audit(run: Run, col: Collected) -> tuple[list[dict], list[str]]:
         if error:
             problems.append(error)
             continue
+        sid = row.get("session_id") if isinstance(row, dict) else None
+        if col.legacy_only and isinstance(sid, str) and sid in col.chains:
+            continue
         errs = run.registry.validate(row, AUDIT_SCHEMA)
         if errs:
             problems.append(f"line {n}: {errs[0]}")
@@ -1480,7 +1494,8 @@ def audit_session_connect(run: Run, col: Collected) -> tuple[bool, str]:
     connected = {e["session_id"] for e in events if e["action"] == "session.connect"}
     if not connected:
         return False, "no session.connect event in the audit log"
-    recorded = {ident for ident, _ in col.items.get("recording", [])}
+    recorded = {ident for ident, _ in col.items.get("recording", [])
+                if not col.legacy_only or (ident not in col.chains and ".chain/" not in ident)}
     unaudited = sorted(recorded - connected)
     if unaudited:
         return False, f"recorded sessions with no session.connect event: {', '.join(unaudited[:MAX_PROBLEMS])}"

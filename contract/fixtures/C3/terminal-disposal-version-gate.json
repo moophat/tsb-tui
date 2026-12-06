@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U3 `terminal_old_peer_unchanged`: old tags receive old messages/keys, live/unsealed new disposal refuses, absent duplicate succeeds without ack."
+      "test": "core/internal/session/terminal-close_test.go — old tags receive old messages/keys, live/unsealed new disposal refuses, absent duplicate succeeds without ack."
     },
     {
       "unit": "U3",
-      "test": "owed: U2/U3 `terminal_old_peer_unchanged`: old tags receive old messages/keys, live/unsealed new disposal refuses, absent duplicate succeeds without ack."
+      "test": "worker/tests/test_terminal_accounting.py, worker/tests/test_control.py — old tags receive old messages/keys, live/unsealed new disposal refuses, absent duplicate succeeds without ack."
     }
   ],
   "description": "U2/U3 `terminal_old_peer_unchanged`: old tags receive old messages/keys, live/unsealed new disposal refuses, absent duplicate succeeds without ack.",

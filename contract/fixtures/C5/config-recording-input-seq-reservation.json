@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: recording_input_seq_reservation_config"
+      "test": "core/internal/config/input-seq-reservation_test.go — Recording input sequence reservation configuration validates and preserves its bounds."
     }
   ],
   "description": "The loader requires a positive bounded reservation size and rejects overflow; its deployment default is not a schema default.",

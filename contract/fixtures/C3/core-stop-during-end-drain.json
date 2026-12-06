@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U3 `close_admission_and_end_stop`: #680 no new action after Close, interrupted not EOF, no stop seal/release/disconnect, live sibling survives."
+      "test": "core/internal/session/terminal-stop_test.go — #680 no new action after Close, interrupted not EOF, no stop seal/release/disconnect, live sibling survives."
     },
     {
       "unit": "U3",
-      "test": "owed: U2/U3 `close_admission_and_end_stop`: #680 no new action after Close, interrupted not EOF, no stop seal/release/disconnect, live sibling survives."
+      "test": "worker/tests/test_terminal_accounting.py — #680 no new action after Close, interrupted not EOF, no stop seal/release/disconnect, live sibling survives."
     }
   ],
   "description": "U2/U3 `close_admission_and_end_stop`: #680 no new action after Close, interrupted not EOF, no stop seal/release/disconnect, live sibling survives.",

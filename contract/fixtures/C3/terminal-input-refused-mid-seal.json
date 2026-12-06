@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U3",
-      "test": "owed: U3 `ended_input_during_seal_replay`: input/resize never reaches driver while sealing/replaying ended session, no deferred delivery/live."
+      "test": "worker/tests/test_terminal_accounting.py — input/resize never reaches driver while sealing/replaying ended session, no deferred delivery/live."
     }
   ],
   "description": "U3 `ended_input_during_seal_replay`: input/resize never reaches driver while sealing/replaying ended session, no deferred delivery/live.",

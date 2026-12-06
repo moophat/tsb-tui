@@ -10,11 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U11 `close_restart_each_cut`: for each before-result, after-result/pre-sync, partial-sync, full-sync and notice-sync/pre-bookkeeping cut, restart observes absence, reconstructs correct durable facts/unknown, no double event/end or live publication."
-    },
-    {
-      "unit": "U11",
-      "test": "owed: U2/U11 `close_restart_each_cut`: for each before-result, after-result/pre-sync, partial-sync, full-sync and notice-sync/pre-bookkeeping cut, restart observes absence, reconstructs correct durable facts/unknown, no double event/end or live publication."
+      "test": "core/internal/session/terminal-close_test.go, core/internal/session/terminal-accounting_test.go — for each before-result, after-result/pre-sync, partial-sync, full-sync and notice-sync/pre-bookkeeping cut, restart observes absence, reconstructs correct durable facts/unknown, no double event/end or live publication."
     }
   ],
   "description": "U2/U11 `close_restart_each_cut`: for each before-result, after-result/pre-sync, partial-sync, full-sync and notice-sync/pre-bookkeeping cut, restart observes absence, reconstructs correct durable facts/unknown, no double event/end or live publication.",

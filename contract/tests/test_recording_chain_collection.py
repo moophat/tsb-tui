@@ -1,16 +1,19 @@
-"""Chain collections validate linked evidence and fail legacy checks closed."""
+"""Chain collections validate linked evidence; legacy checks grade ordinary sessions only."""
 import copy
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from tsbc import artifacts
+from tsbc import _binfmt as bf
+from tsbc import artifacts, profiles, verify
 from tsbc._run import Run
+from tsbc.fixtures import load_fixtures
 from tsbc.schema import Registry
 
 from . import CONTRACT
-from .test_artifacts import build
+from .test_artifacts import SID, build, frames, jsonl, recording_bytes, tap_bytes
+from .test_artifacts_v02 import RS, build_e1, e1_files
 
 
 class ChainCollection(unittest.TestCase):
@@ -41,6 +44,189 @@ class ChainCollection(unittest.TestCase):
     def load(self):
         (self.root / "collected.json").write_text(json.dumps(self.manifest))
         return artifacts.load_collected(Run(CONTRACT, Registry.from_tree(CONTRACT), "e4", None, self.root, None, 1))
+
+    def add_ordinary(self):
+        ttyrec, sidecar = recording_bytes(frames())
+        content = {f"recordings/{SID}.ttyrec": ttyrec, f"recordings/{SID}.dir": sidecar,
+                   f"frames/{SID}.bin": tap_bytes(frames())}
+        with tempfile.TemporaryDirectory() as tmp:
+            build(Path(tmp), content)
+            self.manifest["items"] += json.loads((Path(tmp) / "collected.json").read_text())["items"]
+        build(self.root, content, collected=False)
+        with (self.root / "audit.jsonl").open("ab") as audit:
+            audit.write(jsonl([{"ts": "2026-09-23T12:00:00Z", "user": "u", "action": "session.connect",
+                                "target": "t1", "session_id": SID, "session_type": "shell"}]))
+
+    def test_mixed_collection_grades_ordinary_session_and_chain(self):
+        self.add_ordinary()
+        self.assertIsInstance(self.load(), artifacts.Collected)
+        run = Run(CONTRACT, Registry.from_tree(CONTRACT), "e4", None, self.root, None, 1)
+        for check in ("recordings-parse", "recordings-both-directions", "recordings-match-frames-in",
+                      "recordings-match-frames-out", "recordings-monotonic", "audit-session-connect",
+                      "recording-chains-complete"):
+            with self.subTest(check=check):
+                ok, message = artifacts.grade(check, run)
+                self.assertTrue(ok, message)
+
+    def test_mixed_collection_grades_every_inherited_legacy_fixture(self):
+        chain_manifest = copy.deepcopy(self.manifest)
+        chain_audit = (self.root / "audit.jsonl").read_bytes()
+        content = e1_files()
+        # Add the inherited stale-choice evidence to the restart collection.
+        path = f"recordings/{RS}.ttyrec"
+        codes = f"recordings/{RS}.dir"
+        recorded = bf.decode_recording(content[path], content[codes])
+        recorded[-1:-1] = [bf.RecFrame(1789000102, 0, bf.BROKER, bf.broker_line("ctrl_l")),
+                           bf.RecFrame(1789000102, 0, bf.IN, b"\x0c")]
+        content[path], content[codes] = bf.encode_recording(recorded)
+        content["audit.jsonl"] += chain_audit + jsonl([
+            {"ts": "2026-09-10T00:28:22Z", "action": "session.stale_choice", "user": "u",
+             "target": "t1", "session_id": RS, "session_type": "shell", "client_id": "client-ordinary",
+             "choice": "ctrl_l", "cause": "gap", "gap_seq": 5}])
+        build_e1(self.root, content)
+        self.manifest = json.loads((self.root / "collected.json").read_text())
+        self.manifest["recording_chains"] = chain_manifest["recording_chains"]
+        self.manifest["items"] += [item for item in chain_manifest["items"] if item["kind"] != "audit"]
+        self.assertIsInstance(self.load(), artifacts.Collected)
+        fixtures, _ = load_fixtures(CONTRACT)
+        run = Run(CONTRACT, Registry.from_tree(CONTRACT), "e4", None, self.root, None, 1)
+        results, _ = verify._grade_all(fixtures, run, {"C6", "C8"})
+        selected = [r for r in results if r.fixture.grade.startswith("artifacts:recordings-")
+                    or r.fixture.grade in ("artifacts:audit-session-connect", "artifacts:audit-orphan-end",
+                                          "artifacts:recording-chains-complete")
+                    or r.fixture.grade == "with:recordings-broker-marker"]
+        self.assertGreaterEqual(len(selected), 16)
+        for result in selected:
+            # A fixture published but not yet required green is SKIP by its mark alone (ruling 3B's
+            # C8/recording-chain-collection-lab); every required one must pass.
+            published = profiles.status(result.fixture.mark, "e4") == profiles.PUBLISHED
+            with self.subTest(fixture=result.fixture.name):
+                self.assertEqual(result.outcome, verify.SKIP if published else verify.PASS, result.detail)
+
+    def test_legacy_reader_refuses_chain_pairs_even_beside_an_ordinary_recording(self):
+        self.add_ordinary()
+        col = self.load()
+        self.assertIsInstance(col, artifacts.Collected)
+        run = Run(CONTRACT, Registry.from_tree(CONTRACT), "e4", None, self.root, None, 1)
+        with self.assertRaisesRegex(artifacts.Missing, "refuses a chain session's recording pairs"):
+            artifacts.CHECKS["recordings-parse"](run, col)
+
+    def test_chain_session_is_never_counted_as_an_ordinary_recording(self):
+        self.add_ordinary()
+        self.load()
+        run = Run(CONTRACT, Registry.from_tree(CONTRACT), "e4", None, self.root, None, 1)
+        ok, message = artifacts.grade("recordings-parse", run)
+        self.assertTrue(ok, message)
+        self.assertTrue(message.startswith("1 recordings and their sidecars"), message)
+        ok, message = artifacts.grade("recordings-both-directions", run)
+        self.assertTrue(ok, message)
+        self.assertEqual(message, "1 of 1 recordings hold both directions")
+        self.assertEqual(set(run.state["artifacts"]["collected"].chains), {"s1"})
+        self.assertTrue(artifacts.grade("recording-chains-complete", run)[0])
+
+    def test_generation_zero_chain_stays_excluded(self):
+        spec = self.manifest["recording_chains"][0]
+        for pair in spec["pairs"][1:]:
+            for path in pair.values():
+                (self.root / path).unlink()
+                self.manifest["items"] = [item for item in self.manifest["items"] if item["path"] != path]
+        spec["pairs"] = spec["pairs"][:1]
+        spec["audit"] = spec["audit"][:1]
+        spec["session_record"]["recording_next_generation"] = 1
+        spec["session_record"]["recording_held"] = True
+        pair = spec["pairs"][0]
+        original = bf.load_recording(self.root / pair["ttyrec"], self.root / pair["sidecar"])
+        spec["session_record"]["recording_committed_offset"] = len(bf.encode_recording(original[:1])[0])
+        (self.root / "audit.jsonl").write_bytes(jsonl(spec["audit"]))
+        self.assertIsInstance(self.load(), artifacts.Collected)
+        run = Run(CONTRACT, Registry.from_tree(CONTRACT), "e4", None, self.root, None, 1)
+        self.assertTrue(artifacts.grade("recording-chains-complete", run)[0])
+        ok, message = artifacts.grade("recordings-parse", run)
+        self.assertFalse(ok)
+        self.assertIn("refuses chain sessions", message)
+        self.add_ordinary()
+        self.load()
+        run = Run(CONTRACT, Registry.from_tree(CONTRACT), "e4", None, self.root, None, 1)
+        ok, message = artifacts.grade("recordings-parse", run)
+        self.assertTrue(ok, message)
+        self.assertTrue(message.startswith("1 recordings and their sidecars"), message)
+
+    def test_unlinked_continuation_is_not_an_ordinary_recording(self):
+        self.add_ordinary()
+        source = self.manifest["recording_chains"][0]["pairs"][1]
+        for kind, suffix, key in (("recording", "ttyrec", "ttyrec"),
+                                  ("recording-direction", "dir", "sidecar")):
+            path = f"recordings/unused.chain/continuation-1.{suffix}"
+            target = self.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((self.root / source[key]).read_bytes())
+            self.manifest["items"].append({"seam": "C8", "kind": kind, "path": path})
+        col = self.load()
+        self.assertIsInstance(col, artifacts.Collected)
+        self.assertIn("recordings/unused.chain/continuation-1.ttyrec", col.orphans)
+        run = Run(CONTRACT, Registry.from_tree(CONTRACT), "e4", None, self.root, None, 1)
+        ok, message = artifacts.grade("recordings-parse", run)
+        self.assertTrue(ok, message)
+        self.assertTrue(message.startswith("1 recordings and their sidecars"), message)
+        self.assertTrue(artifacts.grade("audit-session-connect", run)[0])
+        self.assertTrue(artifacts.grade("recording-chains-complete", run)[0])
+
+    def test_chain_audit_cannot_supply_legacy_session_evidence(self):
+        with (self.root / "audit.jsonl").open("ab") as audit:
+            audit.write(jsonl([
+                {"ts": "2026-09-23T12:00:00Z", "user": "u", "action": "session.connect",
+                 "target": "t1", "session_id": "s1", "session_type": "shell"},
+                {"ts": "2026-09-23T12:01:00Z", "action": "session.disconnect", "session_id": "s1",
+                 "session_type": "shell", "end_state": "killed", "end_reason": "orphan"}]))
+        self.load()
+        run = Run(CONTRACT, Registry.from_tree(CONTRACT), "e4", None, self.root, None, 1)
+        for check in ("audit-session-connect", "audit-orphan-end", "recordings-end-marker-killed"):
+            with self.subTest(check=check):
+                self.assertFalse(artifacts.grade(check, run)[0])
+        self.assertTrue(artifacts.grade("recording-chains-complete", run)[0])
+
+    def test_chain_taps_are_excluded_only_from_legacy_checks(self):
+        self.add_ordinary()
+        for kind, path in (("frames", "frames/s1.bin"),
+                           ("run-frames", "frames/00000000000000000001/s1.bin")):
+            target = self.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"torn")
+            self.manifest["items"].append({"seam": "C3", "kind": kind, "path": path})
+        self.load()
+        run = Run(CONTRACT, Registry.from_tree(CONTRACT), "e4", None, self.root, None, 1)
+        for check in ("recordings-match-frames-out", "recordings-match-frames-in"):
+            ok, message = artifacts.grade(check, run)
+            self.assertTrue(ok, message)
+        self.assertFalse(artifacts.grade("frames-envelope", run)[0])
+
+    def test_malformed_audit_session_id_fails_without_stopping_mixed_grading(self):
+        self.add_ordinary()
+        with (self.root / "audit.jsonl").open("ab") as audit:
+            audit.write(jsonl([{"action": "session.connect", "session_id": []}]))
+        self.assertIsInstance(self.load(), artifacts.Collected)
+        run = Run(CONTRACT, Registry.from_tree(CONTRACT), "e4", None, self.root, None, 1)
+        for check in ("recordings-broker-marker", "audit-valid"):
+            ok, message = artifacts.grade(check, run)
+            self.assertFalse(ok)
+            self.assertIn("line 4", message)
+
+    def test_mixed_collection_still_rejects_bad_ordinary_evidence(self):
+        self.add_ordinary()
+        self.load()
+        path = self.root / f"recordings/{SID}.dir"
+        original = path.read_bytes()
+        path.write_bytes(original[:-1])
+        run = Run(CONTRACT, Registry.from_tree(CONTRACT), "e4", None, self.root, None, 1)
+        self.assertFalse(artifacts.grade("recordings-parse", run)[0])
+        self.assertTrue(artifacts.grade("recording-chains-complete", run)[0])
+        path.write_bytes(original)
+        (self.root / f"frames/{SID}.bin").write_bytes(tap_bytes(frames()).replace(b"notes.txt", b"wrong.txt"))
+        run = Run(CONTRACT, Registry.from_tree(CONTRACT), "e4", None, self.root, None, 1)
+        self.assertFalse(artifacts.grade("recordings-match-frames-out", run)[0])
+        (self.root / "audit.jsonl").write_bytes(jsonl(self.manifest["recording_chains"][0]["audit"]))
+        run = Run(CONTRACT, Registry.from_tree(CONTRACT), "e4", None, self.root, None, 1)
+        self.assertFalse(artifacts.grade("audit-session-connect", run)[0])
 
     def test_chain_requires_audit_log_and_matching_link(self):
         self.manifest["items"] = [item for item in self.manifest["items"] if item["kind"] != "audit"]

@@ -9,12 +9,12 @@
   "grade": "reference",
   "graded_by": [
     {
-      "unit": "U5",
-      "test": "owed: U5/U11 `marker_strict_codec`: exact tag/def/grammar, 100..167 and actual payload length, old reader refuses 9, overflow/unknown reason rejected."
+      "unit": "U2",
+      "test": "core/internal/record/terminal-incomplete_test.go — Strict code-9 codec and fixture refusal, bounds, payload length, overflow and unknown reasons."
     },
     {
       "unit": "U11",
-      "test": "owed: U5/U11 `marker_strict_codec`: exact tag/def/grammar, 100..167 and actual payload length, old reader refuses 9, overflow/unknown reason rejected."
+      "test": "harness/rigs/terminal-marker-reader.sh — exact tag/def/grammar, 100..167 and actual payload length, old reader refuses 9, overflow/unknown reason rejected."
     }
   ],
   "description": "U5/U11 `marker_strict_codec`: exact tag/def/grammar, 100..167 and actual payload length, old reader refuses 9, overflow/unknown reason rejected.",

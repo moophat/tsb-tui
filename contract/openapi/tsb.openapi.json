@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "TSB northbound API (C1)",
-    "version": "v0.26.1",
+    "version": "v0.27.0",
     "description": "The Terminal Session Broker's northbound REST surface: TSB's own login (a session cookie), a one-time WebSocket attach ticket, the session lifecycle with each session's countdown, attached-client removal, output paging, and the operator alert stream behind broker.health. Every surface — TSB's own and a stranger's — uses exactly this; there is no privileged path (Contract §2). Responses are closed shapes: a field not declared here does not reach a consumer, and no response reveals anything about the broker host (Contract §4). Consumers ignore fields a later tag adds. Request bodies are application/json, and so is every response but GET /alerts' event stream (text/event-stream) and GET /sessions/{id}/output's page body (application/octet-stream). The attach stream itself is GET /ws/attach, framed per schemas/ws-frames.schema.json. A surface lists the targets its principal may see with GET /targets and reads one with GET /targets/{id}, and renders their strings as text. From the vault release (E4) it also carries C7, the vault and device operations (/vault/…, /devices…), and C1's E4 auth and lock operations (/auth/bind, /auth/activity, /auth/lock, /auth/screen-unlock) and the Layer 2a mapping (/profiles/batch); every byte value they carry is padded base64 (device_id base64url), and free text in them (references, labels, device names) is rendered as text. Target writes add createTarget, getTargetDefinition, replaceTarget and deleteTarget for the tsb source."
   },
   "servers": [{"url": "/", "description": "The core behind its TLS-terminating proxy."}],

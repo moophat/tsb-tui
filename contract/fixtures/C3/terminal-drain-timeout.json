@@ -10,15 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U3/U11 `terminal_deadline_tie`: configured bound, stop/join and timeout suffix; drive core deadline exactly with worker result, reject equal-counter false completeness."
+      "test": "core/internal/session/terminal-stop_test.go, core/internal/session/terminal-config_test.go — configured bound, stop/join and timeout suffix; drive core deadline exactly with worker result, reject equal-counter false completeness."
     },
     {
       "unit": "U3",
-      "test": "owed: U2/U3/U11 `terminal_deadline_tie`: configured bound, stop/join and timeout suffix; drive core deadline exactly with worker result, reject equal-counter false completeness."
-    },
-    {
-      "unit": "U11",
-      "test": "owed: U2/U3/U11 `terminal_deadline_tie`: configured bound, stop/join and timeout suffix; drive core deadline exactly with worker result, reject equal-counter false completeness."
+      "test": "worker/tests/test_terminal_accounting.py — configured bound, stop/join and timeout suffix; drive core deadline exactly with worker result, reject equal-counter false completeness."
     }
   ],
   "description": "U2/U3/U11 `terminal_deadline_tie`: configured bound, stop/join and timeout suffix; drive core deadline exactly with worker result, reject equal-counter false completeness.",

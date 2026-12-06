@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U11 `audit_non_lf_tail`: cut only unterminated suffix, including complete JSON without LF; no-LF file cuts to zero; sync before writer exposed."
+      "test": "core/internal/audit/initialize_test.go — cut only unterminated suffix, including complete JSON without LF; no-LF file cuts to zero; sync before writer exposed."
     },
     {
       "unit": "U11",
-      "test": "owed: U2/U11 `audit_non_lf_tail`: cut only unterminated suffix, including complete JSON without LF; no-LF file cuts to zero; sync before writer exposed."
+      "test": "harness/rigs/terminal-audit-faults.sh — cut only unterminated suffix, including complete JSON without LF; no-LF file cuts to zero; sync before writer exposed."
     }
   ],
   "description": "U2/U11 `audit_non_lf_tail`: cut only unterminated suffix, including complete JSON without LF; no-LF file cuts to zero; sync before writer exposed.",

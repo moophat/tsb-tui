@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U11 `marker_original_end`: code 9 before original end, counted gap separate, stamp/reason precedence correct; never after end."
+      "test": "core/internal/session/terminal-disposal_test.go, core/internal/record/terminal-incomplete_test.go — code 9 before original end, counted gap separate, stamp/reason precedence correct; never after end."
     },
     {
       "unit": "U11",
-      "test": "owed: U2/U11 `marker_original_end`: code 9 before original end, counted gap separate, stamp/reason precedence correct; never after end."
+      "test": "harness/rigs/terminal-stopped-worker.sh — code 9 before original end, counted gap separate, stamp/reason precedence correct; never after end."
     }
   ],
   "description": "U2/U11 `marker_original_end`: code 9 before original end, counted gap separate, stamp/reason precedence correct; never after end.",

@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U11",
-      "test": "owed: U11 `marker_compare_out`: list equality only under out, no payload concatenation, absent/different marker unequal, in unchanged."
+      "test": "harness/rigs/terminal-marker-reader.sh — list equality only under out, no payload concatenation, absent/different marker unequal, in unchanged."
     }
   ],
   "description": "U11 `marker_compare_out`: list equality only under out, no payload concatenation, absent/different marker unequal, in unchanged.",

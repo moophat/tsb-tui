@@ -51,8 +51,8 @@ documents and in [`../conventions.md`](../conventions.md).
 | `hostkey_answer` | device-login 13 | E4 (Release B, 0.7) |
 | `auth_answer` | device-login 16 | E4 (Release B, 0.7) |
 | `ping` | hung-worker 2; orphan-session 2 (its absence) and 9 (its return); core-restart 22 (before the first `hello`) | built (E1) |
-| `seal_output` | terminal-output-accounting 9A 3; 9B 3; 9C 2 (the running core's bounded seal) | published e4 (this release's, C3 0.8); U2/U3 provider tests owed [C3/control-message-shape-v0.8; C3/terminal-seal-idempotent] |
-| `release_accounted` | terminal-output-accounting 9A 5; 9B 3 (as 9A) | published e4 (this release's, C3 0.8); U2/U3 provider tests owed [C3/terminal-disposal-version-gate; C3/terminal-disposal-crash-after-drop] |
+| `seal_output` | terminal-output-accounting 9A 3; 9B 3; 9C 2 (the running core's bounded seal); 9F 1 (the live route: after the data EOF and channel_closed, no hello between) | published e4 (this release's, C3 0.8); U2/U3 provider tests owed [C3/control-message-shape-v0.8; C3/terminal-seal-idempotent; C3/terminal-live-end-accounted] |
+| `release_accounted` | terminal-output-accounting 9A 5; 9B 3 (as 9A); 9F 5 (the running core's own clean end of a session it holds live: an eof seal checked against its durable recording, no fresh hello or replay; ruling 2C) | published e4 (this release's, C3 0.8); U2/U3 provider tests owed [C3/terminal-disposal-version-gate; C3/terminal-disposal-crash-after-drop; C3/terminal-live-end-accounted] |
 
 ## Control events (worker → core): 15 `$defs`
 
@@ -72,7 +72,7 @@ documents and in [`../conventions.md`](../conventions.md).
 | `pong` | hung-worker 3 | built (E1) |
 | `link_state` | link-liveness 8, 9, 10; session-countdown 4, 5, 15; core-restart 14 (via link-liveness 10) | built (E1) |
 | `input_refused` | byte-relay 4 (refusal column: `ended`, `too_large`, `replaying`); session-end-by-tsb 11 (refusal column: `ended`); session-end-from-outside (Refusals: `ended`); stale-screen 14 (refusal column, → byte-relay 4); data-socket-redial 1 (`too_large`); reattach-handshake 9 (`replaying`, a core defect) | built (E1) |
-| `output_sealed` | terminal-output-accounting 9A 4 (the fresh data dial and hello follow it); 9B 3 (as 9A); 9C 2; §3.1 (a peer states 0.8 by a parsed hello, refused hellos included, or by sending seal_output without a hello; a replacement control peer starts with no statement) | published e4 (this release's, C3 0.8); U2/U3 provider tests owed [C3/control-message-shape-v0.8; C3/terminal-seal-idempotent; C3/terminal-seal-output-states-version] |
+| `output_sealed` | terminal-output-accounting 9A 4 (the fresh data dial and hello follow it); 9B 3 (as 9A); 9C 2; 9F 2 (only read_outcome eof takes the live route); §3.1 (a peer states 0.8 by a parsed hello, refused hellos included, or by sending seal_output without a hello; a replacement control peer starts with no statement) | published e4 (this release's, C3 0.8); U2/U3 provider tests owed [C3/control-message-shape-v0.8; C3/terminal-seal-idempotent; C3/terminal-seal-output-states-version] |
 
 ## Data frames and socket events
 
@@ -117,7 +117,7 @@ gap).
 | Message or record | Owner | Contract and grading |
 |---|---|---|
 | `seal_output`, `output_sealed` | terminal-output-accounting §§3/9 | C3 0.8 PTY scope (terminal-output-accounting §1); session-local immutable producer result, terminal_busy hello races, fresh peer replay [C3/control-message-shape-v0.8; C3/terminal-seal-idempotent] |
-| `release_accounted` | terminal-output-accounting §§3/8 | C3 0.8 PTY scope (terminal-output-accounting §1); core asserts durable seal/output accounting, absent duplicate silent success; no ack [C3/terminal-disposal-version-gate] |
+| `release_accounted` | terminal-output-accounting §§3/8/9F | C3 0.8 PTY scope (terminal-output-accounting §1); core asserts durable seal/output accounting, absent duplicate silent success; no ack [C3/terminal-disposal-version-gate; C3/terminal-live-end-accounted] |
 | `hello_ack.output_seal`, `timers.output_drain_timeout` | terminal-output-accounting §§2/3 | optional additive fields, sent only to capable peers [C5/config-output-drain-timeout] |
 
 **Recording hold (tsb-program #141).** Close only the held session's data peer, suppress redial and preserve shared control and heartbeats. U3 must prove continued ring reading before reliance (terminal-output-accounting §5.3). [owed]

@@ -10,7 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: recording_continuation_terminal_continuation_recovery_u2: recover generation allocation, link and bbolt crash cuts without adopting an orphan"
+      "test": "core/internal/session/recording-continuation_test.go — recover generation allocation, link and bbolt crash cuts without adopting an orphan"
+    },
+    {
+      "unit": "U5",
+      "test": "schema/session/session_test.go — Stored continuation fields and per-pair end placement validate against the recovery fixture."
     }
   ],
   "description": "A held session retains a closed pending generation, input reservation and explicit per-pair end placement. Recovery validates allocation and the audit-before-active-switch ordering; incomplete creation stays an orphan.",

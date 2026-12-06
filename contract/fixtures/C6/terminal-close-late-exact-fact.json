@@ -10,11 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U11 `worker_absent_freezes_accounting`: an exact fact whose write or fsync straddles the closure is not durable before closure; the notice is worker_absent at F; in the running core and after a restart no sealed or not_recorded fact and no extent with lower boundary at or above F counts, wherever it lies in the file; such lines are reported post-closure and non-authoritative; nothing settles the notice and no later C follows it."
-    },
-    {
-      "unit": "U11",
-      "test": "owed: U2/U11 `worker_absent_freezes_accounting`: an exact fact whose write or fsync straddles the closure is not durable before closure; the notice is worker_absent at F; in the running core and after a restart no sealed or not_recorded fact and no extent with lower boundary at or above F counts, wherever it lies in the file; such lines are reported post-closure and non-authoritative; nothing settles the notice and no later C follows it."
+      "test": "core/internal/session/terminal-close_test.go, core/internal/session/terminal-coverage_test.go, core/internal/session/terminal-accounting_test.go — an exact fact whose write or fsync straddles the closure is not durable before closure; the notice is worker_absent at F; in the running core and after a restart no sealed or not_recorded fact and no extent with lower boundary at or above F counts, wherever it lies in the file; such lines are reported post-closure and non-authoritative; nothing settles the notice and no later C follows it."
     }
   ],
   "description": "U2/U11 `worker_absent_freezes_accounting`: an exact fact whose write or fsync straddles the closure is not durable before closure; the notice is worker_absent at F; in the running core and after a restart no sealed or not_recorded fact and no extent with lower boundary at or above F counts, wherever it lies in the file; such lines are reported post-closure and non-authoritative; nothing settles the notice and no later C follows it.",

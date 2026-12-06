@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2 `integrity_append_sync_cuts`: no core release on failure, torn suffix startup rule, valid synced identity reused on retry."
+      "test": "core/internal/session/terminal-coverage_test.go, core/internal/audit/initialize_test.go, core/internal/audit/terminal-accounting_test.go — no core release on failure, torn suffix startup rule, valid synced identity reused on retry."
     }
   ],
   "description": "U2 `integrity_append_sync_cuts`: no core release on failure, torn suffix startup rule, valid synced identity reused on retry.",

@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: recording_hold_alert_identity"
+      "test": "core/internal/session/recording-hold_test.go — The recording hold raises and preserves its alert identity."
     }
   ],
   "description": "Exactly one session identifies each held-session alert. This reference case records the held-session contract and requires its named provider test.",

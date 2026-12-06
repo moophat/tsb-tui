@@ -44,8 +44,7 @@ For C3 0.8 PTY terminal recovery within [its §1 scope](terminal-output-accounti
 extends this handshake: ended:true never sends close_channel; seal_output explicitly abandons the
 paused peer, seals producers, then a fresh data peer/hello replays the immutable extent. It is the new
 read-pause exception; ordinary hello never resumes reads. terminal_busy refuses hello during sealing
-or a core-requested end in flight; a hello offering a version below 0.8 then gets unsupported_proto, and
-after sealing the legacy handshake and release, at that legacy core's next start (its §3.1, tsb-program #138). Never live/input/resize
+or a core-requested end in flight; a hello offering a version below 0.8 then gets unsupported_proto; after sealing, the worker answers a legacy peer's hello with the legacy handshake and accepts its legacy release, while a shipped legacy core sends neither for the audited end: at its next start it sends `close_channel` only (core-restart step 18 case (0); its §3.1, tsb-program #138). Never live/input/resize
 for this ended path; use release_accounted only after both replay barriers and durable accounting.
 Legacy release keeps its meaning [C3/terminal-hello-busy; C3/terminal-seal-idempotent;
 C3/terminal-input-refused-mid-seal; C3/terminal-legacy-offer-mid-seal].

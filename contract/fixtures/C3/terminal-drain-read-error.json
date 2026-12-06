@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U3",
-      "test": "owed: U3 `terminal_error_not_eof`: old finally/read_drained cannot map read error to EOF."
+      "test": "worker/tests/test_terminal_accounting.py — old finally/read_drained cannot map read error to EOF."
     }
   ],
   "description": "U3 `terminal_error_not_eof`: old finally/read_drained cannot map read error to EOF.",

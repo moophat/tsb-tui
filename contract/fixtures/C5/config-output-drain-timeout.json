@@ -10,15 +10,15 @@
   "graded_by": [
     {
       "unit": "U5",
-      "test": "owed: U5/U2/U3 `drain_config_exact_ms`: required runtime key, additive schema optionality, exact bounds/conversion/reload, V7 scope exception, old wire excludes key, no schema default."
+      "test": "schema/config/drain-timeout_test.go, schema/inventory/file_test.go — Loader/schema bounds, exact milliseconds, YAML sources and refusal as a per-target override."
     },
     {
       "unit": "U2",
-      "test": "owed: U5/U2/U3 `drain_config_exact_ms`: required runtime key, additive schema optionality, exact bounds/conversion/reload, V7 scope exception, old wire excludes key, no schema default."
+      "test": "core/internal/config/config_test.go, core/cmd/tsb/serve_drain_test.go, core/internal/session/terminal-config_test.go — required runtime key, additive schema optionality, exact bounds/conversion/reload, V7 scope exception, old wire excludes key, no schema default."
     },
     {
       "unit": "U3",
-      "test": "owed: U5/U2/U3 `drain_config_exact_ms`: required runtime key, additive schema optionality, exact bounds/conversion/reload, V7 scope exception, old wire excludes key, no schema default."
+      "test": "worker/tests/test_terminal_accounting.py, worker/tests/test_control.py, worker/tests/test_protocol_activation.py — required runtime key, additive schema optionality, exact bounds/conversion/reload, V7 scope exception, old wire excludes key, no schema default."
     }
   ],
   "description": "U5/U2/U3 `drain_config_exact_ms`: required runtime key, additive schema optionality, exact bounds/conversion/reload, V7 scope exception, old wire excludes key, no schema default.",

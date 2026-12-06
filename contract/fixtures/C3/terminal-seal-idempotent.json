@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U3",
-      "test": "owed: U3 `seal_stable_across_peers`: duplicate seals coalesce/reuse final result, no new deadline, no output after seal."
+      "test": "worker/tests/test_terminal_accounting.py — duplicate seals coalesce/reuse final result, no new deadline, no output after seal."
     }
   ],
   "description": "U3 `seal_stable_across_peers`: duplicate seals coalesce/reuse final result, no new deadline, no output after seal.",

@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: recording_continuation_terminal_continuation_failures_u2: fault-injection tests for every listed continuation scenario"
+      "test": "core/internal/session/recording-continuation_test.go, core/internal/session/continuation-validation_test.go, core/internal/audit/audit_test.go, core/internal/session/input-reservation_test.go, core/internal/session/recording-hold_test.go, core/internal/workertest/fake_replay_bounded_test.go — Exercises every continuation failure scenario, including link fsync failure, input reservation, replay bounds and held-state recovery."
     }
   ],
   "description": "Provider failure cuts and expected durable state for recording continuations.",

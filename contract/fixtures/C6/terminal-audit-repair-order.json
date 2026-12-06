@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2 `audit_exclusive_repair`: existing ownership before repair/writer exposure, inspect/truncate/sync failure stops initialization, crashes retry without cutting full lines."
+      "test": "core/internal/audit/initialize_test.go — existing ownership before repair/writer exposure, inspect/truncate/sync failure stops initialization, crashes retry without cutting full lines."
     }
   ],
   "description": "U2 `audit_exclusive_repair`: existing ownership before repair/writer exposure, inspect/truncate/sync failure stops initialization, crashes retry without cutting full lines.",
