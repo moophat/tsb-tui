@@ -164,6 +164,63 @@ class ScreenLock:
 
         self._app.call_api(client.lock_now, on_done=lambda _r: None, on_error=failed, on_stale_error=failed)
 
+    # -- the outside signal, for a login that came from a file --
+
+    def file_signal(self) -> None:
+        """`SIGUSR1`, sent from outside (never a key or a command), to a TUI started with `--user`/`--password-file`
+        (Frontend §10.4; screen-lock step 2). While the lock of the login the file made is up, it reads the password
+        again from that file and sends it to the re-check, keeping no copy. It does nothing when nothing is locked, for
+        any other login (a typed one after a sign-out or a 401), for a descriptor login (it cannot be read again), once
+        the door is withdrawn, or while a re-check from the file is still in flight. The typed field is unchanged."""
+        app = self._app
+        holder = app.file_login
+        screen = self._screen
+        if holder is None or screen is None or holder.rechecking:
+            return
+        generation = app._login_gen
+        path = holder.door(generation)
+        if path is None:
+            return
+        from .file_login import screen_unlock_from_file
+
+        holder.rechecking = True
+
+        def resumed(_result: object) -> None:
+            holder.rechecking = False
+            if generation == app._login_gen:
+                self.unlock(screen)          # lifts only the lock screen that was up when the signal came
+
+        def refused(exc: ApiError | HttpError | OSError) -> None:
+            holder.rechecking = False
+            self._file_recheck_refused(holder, screen, generation, exc)
+
+        app.call_api(screen_unlock_from_file, app.client, path, on_done=resumed, on_error=refused)
+
+    def _file_recheck_refused(self, holder: Any, screen: Any, generation: int,
+                              exc: ApiError | HttpError | OSError) -> None:
+        """The outcomes of a re-check from the file, as drive's: 401 ends the login (back to Login); a 403 or other
+        refusal, and a file that could not be read, keep the lock and the login and withdraw the door, so the user's
+        failed-login budget is not spent on it again (the MAY of screen-lock step 2); a 429, a 5xx or a transport
+        failure keeps the door for the next signal. Nothing here shows the path or the value."""
+        from .file_login import PasswordFileUnreadable
+
+        if generation != self._app._login_gen:
+            return                            # the answer of a login that has ended: no news to the one now
+        if isinstance(exc, ApiError) and exc.status == 401:
+            self._app.notify_api_error(exc)
+            return
+        if isinstance(exc, PasswordFileUnreadable):
+            holder.withdraw()
+            message = "The password file could not be read."
+        elif isinstance(exc, ApiError) and (exc.status == 429 or 500 <= exc.status < 600):
+            message = exc.message
+        elif isinstance(exc, ApiError):
+            holder.withdraw()
+            message = "The password in the file was refused."
+        else:
+            message = str(exc)
+        screen.show(message)
+
     def _lock_now_failed(self, client: Any, exc: ApiError | HttpError | OSError) -> None:
         """A failure of the request of the login that is now: a 401 ends it, any other says the vault lock was not
         confirmed (this screen stays locked either way). A failure of a request whose login has been replaced is no news

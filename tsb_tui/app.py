@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.metadata
+import signal
 import sys
 import time
 from collections.abc import Callable
@@ -532,6 +533,14 @@ class TsbTuiApp(App):
 
         self.push_screen(LoginScreen())
         self.call_after_refresh(self._start_update_check)
+        if self._file_signal_wanted():
+            # A login from a file: `SIGUSR1` from outside re-checks its lock from the file (Frontend §10.4). It is
+            # handled for every file login, a descriptor one included (there it sends nothing), so the signal never
+            # ends the TUI. POSIX only; in raw mode no key becomes a signal.
+            asyncio.get_running_loop().add_signal_handler(signal.SIGUSR1, self.screen_lock.file_signal)
+
+    def _file_signal_wanted(self) -> bool:
+        return self.file_login is not None and hasattr(signal, "SIGUSR1")
 
     def _start_update_check(self) -> None:
         self._update_worker = self._check_update()
@@ -729,6 +738,8 @@ class TsbTuiApp(App):
 
     def on_unmount(self) -> None:
         self.stop_alerts()
+        if self._file_signal_wanted():
+            asyncio.get_running_loop().remove_signal_handler(signal.SIGUSR1)
 
     async def action_quit(self) -> None:
         """Leave the TUI (D38): `Ctrl-Q` in a full view, Menu ▸ Quit and `^\\ :q`. Nothing is sent to any session and no

@@ -97,7 +97,7 @@ def _read_file_login(args: argparse.Namespace):
     from .file_login import FileLogin
 
     try:
-        return FileLogin(args.user, read_password_file(args.password_file))
+        return FileLogin(args.user, read_password_file(args.password_file), source=args.password_file)
     except DriveError as exc:
         build_parser().error(f"--password-file: {exc.why}")
 
