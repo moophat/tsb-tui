@@ -192,9 +192,12 @@ def rereadable_password_path(path: str | None) -> str | None:
     for the rest of a login after a 403 or an unreadable file (the orchestrator's decisions, 2026-12-06)."""
     if path is None or path == "-":
         return None
-    parts = os.path.abspath(path).split("/")
-    descriptor = (path in ("/dev/stdin", "/dev/stdout", "/dev/stderr")
-                  or path.startswith("/dev/fd/")
+    # The name is classified, normalized (`/dev/./fd/3` is `/dev/fd/3`; Linux reads a leading `//` as `/`), and its
+    # link is never followed: `/dev/fd/N` names a descriptor even when the file behind it is regular.
+    normalized = "/" + os.path.abspath(path).lstrip("/")
+    parts = normalized.split("/")
+    descriptor = (normalized in ("/dev/stdin", "/dev/stdout", "/dev/stderr")
+                  or normalized.startswith("/dev/fd/")
                   or (len(parts) > 3 and parts[1] == "proc" and parts[3] == "fd"))
     if descriptor:
         return None

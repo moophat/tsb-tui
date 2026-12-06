@@ -49,7 +49,11 @@ from tsb_tui import app as app_mod
 from tsb_tui import config
 from tsb_tui._transport import HttpError
 from tsb_tui.app import TsbTuiApp
-from tsb_tui.drive.commands import DriveError, read_password_file
+from tsb_tui.drive.commands import (
+    DriveError,
+    read_password_file,
+    rereadable_password_path,
+)
 from tsb_tui.file_login import FileLogin
 from tsb_tui.screens.lock import LockScreen
 from tsb_tui.screens.login import LoginScreen
@@ -705,9 +709,14 @@ def _file_descriptor(tmp_path: Path, closing: list[int]) -> str:
     return f"/dev/fd/{fd}"
 
 
+def _file_descriptor_unnormalized(tmp_path: Path, closing: list[int]) -> str:
+    """The same descriptor spelled with a `.` in it: still a descriptor, though it does not start with `/dev/fd/`."""
+    return _file_descriptor(tmp_path, closing).replace("/dev/fd/", "/dev/./fd/")
+
+
 @posix_only
-@pytest.mark.parametrize("descriptor", [_pipe_descriptor, _file_descriptor],
-                         ids=["pipe", "regular-file-on-a-descriptor"])
+@pytest.mark.parametrize("descriptor", [_pipe_descriptor, _file_descriptor, _file_descriptor_unnormalized],
+                         ids=["pipe", "regular-file-on-a-descriptor", "regular-file-on-a-descriptor-unnormalized"])
 def test_a_descriptor_login_has_no_file_re_check(descriptor, serve, wait_until, tmp_path, caplog, capsys) -> None:
     """Test 19: a login from a descriptor cannot be read again, so the signal sends nothing for it (the MAY of
     screen-lock step 2; the orchestrator's decision of 2026-12-06), whatever the descriptor names, and the TUI lives on
@@ -734,6 +743,21 @@ def test_a_descriptor_login_has_no_file_re_check(descriptor, serve, wait_until, 
         for fd in closing:
             os.close(fd)
     _traceless(caplog, capsys)
+
+
+@posix_only
+@pytest.mark.parametrize("spelling", ["/dev/fd/{fd}", "/dev/./fd/{fd}", "//dev/fd/{fd}", "/dev/fd/../fd/{fd}",
+                                      "/proc/self/fd/{fd}", "/proc/self/./fd/{fd}"])
+def test_a_descriptor_is_classified_on_its_normalized_path(spelling, tmp_path) -> None:
+    """A descriptor is one however its path is spelled: the rule reads the normalized absolute path and never follows
+    the descriptor's link to the regular file behind it. That file's own path stays eligible."""
+    path = _password_file(tmp_path, _serve.PASSWORD)
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        assert rereadable_password_path(spelling.format(fd=fd)) is None
+        assert rereadable_password_path(str(path)) == str(path)
+    finally:
+        os.close(fd)
 
 
 @posix_only
