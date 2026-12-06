@@ -806,11 +806,12 @@ class TsbTuiApp(App):
         screen's own callbacks never touch Textual state from the worker thread.
 
         The request is bound to the client this app holds *now*, at submission (every caller passes a method of
-        `self.client`, taken on this thread in the same call). A sign-out replaces `self.client`, so a request
-        submitted before it runs on the old client, whose cookie jar logout cleared, and never carries the next
-        login's cookie. Its 401 is the old login's answer and nobody is waiting for it: it is dropped here, with no
-        error toast and no trip back to Login over the new login's screen. A caller whose callback must run even
-        then — a future that settles a sign-out or a drive `end` — passes `on_stale_error`, which runs in the
+        `self.client`, taken on this thread in the same call). A sign-out or a 401 replaces `self.client`
+        (`_to_login`), so a request submitted before it runs on the old client (whose cookie jar logout cleared, or
+        whose cookie the core has ended) and never carries the next login's cookie. Its 401 is the old login's
+        answer and nobody is waiting for it: it is dropped here, with no error toast and no trip back to Login over
+        the new login's screen. A caller whose callback must run even then — a future that settles a sign-out or a
+        drive `end`, the end of a re-check from the password file — passes `on_stale_error`, which runs in the
         dropped 401's place instead of `on_error` (it never toasts or navigates)."""
         client = self.client
         generation = self._login_gen
@@ -910,7 +911,7 @@ class TsbTuiApp(App):
         # `call_api` (a 401 on a replaced client is dropped), as before.
         old = self.client
         self.client = self._new_client()
-        self._to_login()
+        self._to_login(fresh_client=False)  # the fresh client is the one installed just above
         generation = self._login_gen
         answered: asyncio.Future[ApiError | HttpError | OSError | None] = asyncio.get_running_loop().create_future()
 
@@ -936,7 +937,7 @@ class TsbTuiApp(App):
                     f"expires.", title="signed out", severity="warning", markup=False)
         return result
 
-    def _to_login(self) -> None:
+    def _to_login(self, *, fresh_client: bool = True) -> None:
         # Imported here, not at module scope: see on_mount's own comment above.
         from .screens.login import LoginScreen
 
@@ -946,6 +947,12 @@ class TsbTuiApp(App):
         if isinstance(self.screen, LoginScreen):
             return
         self._login_gen += 1
+        if fresh_client:
+            # Every login lives on its own client, after a 401 as after a sign-out (which installs its own): a
+            # request still running on the ended login's client — a re-check from the password file among them —
+            # can never carry the next login's cookie, and `call_api` drops its 401 as stale. Drive has already
+            # noted the ended login's client (`notify_api_error`), so its `login_status` keeps asking that one.
+            self.client = self._new_client()
         self.stop_alerts()
         self.permissions = frozenset()
         self.screen_lock.clear()      # the login ended: no lock, no settings, nothing held

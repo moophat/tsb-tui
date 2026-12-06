@@ -49,6 +49,7 @@ from tsb_tui import app as app_mod
 from tsb_tui import config
 from tsb_tui._transport import HttpError
 from tsb_tui.app import TsbTuiApp
+from tsb_tui.drive import commands
 from tsb_tui.drive.commands import (
     DriveError,
     read_password_file,
@@ -462,17 +463,21 @@ class FileLockServe(LateAnswerServe):
     """The lock half's server. Its account holds the fixture's own password, so its sessions open for the file login.
     `screen_unlock_bodies` keeps the raw bodies of `POST /auth/screen-unlock` (the server redacts the password from
     `requests`); `screen_limited` answers it 429, `unlock_status` with that status, and `hold_route` holds its answer
-    back (`LateAnswerServe`). `login_bodies` as `FileLoginServe`; `rotate` changes the account's password."""
+    back (`LateAnswerServe`). `unlock_cookies` keeps the login cookie each of them came with. `login_bodies` as
+    `FileLoginServe`; `rotate` changes the account's password."""
 
     def __init__(self, *args, **kwargs) -> None:
         kwargs.setdefault("locks", {"screen_lock_after": 30})
         super().__init__(*args, **kwargs)
         self.login_bodies: list[dict] = []
+        self.unlock_cookies: list[str | None] = []
         self.unlock_status: int | None = None
 
     def http(self, method, path, headers, body):
         if (method, path) == ("POST", "/auth/login") and isinstance(body, dict):
             self.login_bodies.append(dict(body))
+        if (method, path) == ("POST", "/auth/screen-unlock"):
+            self.unlock_cookies.append(self._cookie(headers))
         return super().http(method, path, headers, body)
 
     def vault_http(self, method, path, headers, body, query, user):
@@ -808,6 +813,51 @@ def test_a_late_file_re_check_never_unlocks_a_newer_login(serve, wait_until, tmp
 
     with caplog.at_level(logging.DEBUG):
         asyncio.run(check())
+    _traceless(caplog, capsys)
+
+
+@posix_only
+def test_a_file_re_check_never_goes_out_with_the_login_typed_after_a_401(serve, wait_until, tmp_path, monkeypatch,
+                                                                         caplog, capsys) -> None:
+    """The re-check is bound to the login that started it. While its worker reads the file, the core ends that login,
+    a 401 sends the app to Login, and the same user logs in again by typing. The file's password then goes out only
+    with the ended login's cookie, never with the new login's, and the stale answer ends the re-check (a later signal
+    is not shut out) without touching the new login's screen."""
+    reading, release = threading.Event(), threading.Event()
+    read = commands.read_password_file
+
+    def held_read(*args, **kwargs):
+        reading.set()
+        release.wait(10)
+        return read(*args, **kwargs)
+
+    async def check() -> None:
+        serve_app, url = serve(FileLockServe())
+        app, clock = _file_app(url, _password_file(tmp_path, _serve.PASSWORD))
+        async with app.run_test(size=(120, 40)) as pilot:
+            await _file_workspace(app, pilot, wait_until)
+            await _locked(app, pilot, wait_until, clock, 31)
+            ended = set(serve_app.logins)                        # the file login's cookie
+            monkeypatch.setattr(commands, "read_password_file", held_read)
+            _signal()
+            await wait_until(pilot, reading.is_set, "the re-check's worker to read the file")
+            serve_app.logins.clear()                             # the core ends the file's login
+            app.call_api(app.client.me, on_done=lambda _me: None, on_error=app.notify_api_error)
+            await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen) and app.screen.is_mounted, "Login")
+            workspace = await login(app, pilot, _serve.USER, _serve.PASSWORD)
+            typed = set(serve_app.logins)                        # the typed login's cookie
+            release.set()
+            await wait_until(pilot, lambda: serve_app.unlock_cookies, "the re-check's request")
+            assert serve_app.unlock_cookies[0] not in typed, "the file's password went out with the typed login's cookie"
+            assert serve_app.unlock_cookies == [*ended], "the re-check went out on the ended login"
+            await wait_until(pilot, lambda: not app.file_login.rechecking, "the dropped answer to end the re-check")
+            assert app.screen is workspace and not app.screen_lock.locked, "the stale answer touched the new login"
+
+    try:
+        with caplog.at_level(logging.DEBUG):
+            asyncio.run(check())
+    finally:
+        release.set()
     _traceless(caplog, capsys)
 
 

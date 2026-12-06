@@ -194,7 +194,15 @@ class ScreenLock:
             holder.rechecking = False
             self._file_recheck_refused(holder, screen, generation, exc)
 
-        app.call_api(screen_unlock_from_file, app.client, path, on_done=resumed, on_error=refused)
+        def dropped(_exc: ApiError | HttpError | OSError) -> None:
+            # The 401 of a login that has ended (a sign-out or a 401 gave the next login its own client), which
+            # `call_api` drops as stale: no news for the login that is now, but the re-check is over, so the flag is
+            # cleared and a later signal is never shut out by it.
+            holder.rechecking = False
+
+        # Bound to this login's client: the request can never carry a later login's cookie (`App._to_login`).
+        app.call_api(screen_unlock_from_file, app.client, path, on_done=resumed, on_error=refused,
+                     on_stale_error=dropped)
 
     def _file_recheck_refused(self, holder: Any, screen: Any, generation: int,
                               exc: ApiError | HttpError | OSError) -> None:
