@@ -90,8 +90,10 @@ the keyboard. A file that cannot be read exits 2 before the screen opens. A refu
 the user filled in, and does not retry; sign-out or a lapsed login also leaves the ordinary form. `--smoke` refuses the
 pair. The screen lock of that login resumes from its keys only with the typed password. A signal sent from outside,
 `kill -USR1 <pid>` (POSIX; no key sends it), makes the TUI read the password again from the regular file the login came
-from for the core's re-check, keeping no copy. A login from a descriptor has no such door; a refused re-check or an
-unreadable file withdraws it for the rest of that login, and a typed login after sign-out has none.
+from for the core's re-check, keeping no copy. A login from a descriptor has no such door. A 403 (the core refused the
+password), any other error answer except 401, 429 and a 5xx, or a file that can no longer be read withdraws the door for
+the rest of that login; a 429, a 5xx or a transport failure keeps it, so a later signal tries again. A 401 ends the
+login, and a typed login after it or after sign-out has no door.
 
 1. **Log in** on the first screen with your TSB username and password.
 2. **List targets.** The Targets list sits at the top of the side panel, and you land in its filter after login.
