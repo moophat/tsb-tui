@@ -24,6 +24,8 @@ content and sends no typed input until the core re-checks the login password (st
 from the file or descriptor its login came from, never from a command, and keeps no copy. After the re-check its sender
 looks again before a typed send. The core changes nothing.
 
+**A client with a screen whose login came from a file** locks like every client, and its keys resume it only with the typed login password. A signal sent to it from outside, never a key or a command, makes it read the password again from the file or descriptor its login came from and send it to the re-check (steps 3–5), keeping no copy. Which signal is the client's own choice; the TUI's guide names it. Like the headless re-check, it proves the source, not the person (Frontend §10.4).
+
 ## Path
 
 SF → SF → SF-CO → CO-DK
@@ -45,7 +47,10 @@ Requirements, by step:
   block input once it passes; MUST resume only on a 204 from the re-check. A headless client MUST void every look it
   holds when it passes, MUST send no typed input after the 204 until its sender has looked again, MUST read the
   password again from the file or descriptor its login came from, and MUST NOT take it from a command. "Lock now"
-  locks a headless client the same way. The passphrase MUST NOT resume a screen lock, and the screen-lock password MUST NOT unlock the
+  locks a headless client the same way. A client with a screen whose login came from a file MAY resume on a signal sent
+  to it from outside (Frontend §10.4); it MUST then read the password again from the file or descriptor its login came
+  from, keep no copy and never take it from a key or a command, and its keys MUST resume it only with the typed login
+  password. The passphrase MUST NOT resume a screen lock, and the screen-lock password MUST NOT unlock the
   vault (credential §5.5). Device trust exempts nothing. Graded for the TUI by U7's tests and U11's TUI rig
   (owed; phase 16 names them); for headless drive by U7's drive unit tests and the lab rig's drive-gate step 9 (owed).
 - 3–4 — The core MUST answer a wrong password 403 `screen_unlock_failed` and leave the login and its unlock as they
@@ -65,6 +70,7 @@ Requirements, by step:
   screen-locked login is a later item.
 - **A headless re-check proves the source, not the sender**: whoever can read the file or descriptor passes it. The
   login's password and its file are the client's own to protect (credential §1.3).
+- **A signalled re-check proves the source too**: whoever can signal a screen client and read its file or descriptor passes it; its keys still need the typed login password.
 - **The re-check shares the login's guess budget**: one budget per user whichever door, so a screen-lock typo slows the
   user's next login by the backoff (DEFAULT 67).
 - **Two locks, two proofs** (credential §5.5): seeing a session the user is already logged in to is the login's

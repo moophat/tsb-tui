@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U3",
-      "test": "owed: recording_continuation_terminal_continuation_input_seq_u3: worker accepts the input sequence jump across a continuation switch"
+      "test": "worker/tests/test_recording_hold.py — worker accepts the input sequence jump across a continuation switch"
     },
     {
       "unit": "U2",
-      "test": "owed: recording_continuation_terminal_continuation_input_seq_u2: reserve the input high-water before use and jump only on continuation switch"
+      "test": "core/internal/session/recording-continuation_test.go, core/internal/session/input-reservation_test.go — reserve the input high-water before use and jump only on continuation switch"
     }
   ],
   "description": "A successor may jump input sequence above its durable reservation once at continuation switch; ordinary restart retains the existing walk. The worker accepts the input and echoes its seq on any refusal.",

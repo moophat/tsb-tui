@@ -10,15 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U3/U11 `close_does_not_wait_for_audit`: pause/fail audit append/sync, expire original linger, observe connection closed; later unblock and retry, preserve uncertainty/recovery anchor, never claim completed accounting. No worker disk publication occurs before or after unblock."
+      "test": "core/internal/session/terminal-close_test.go — pause/fail audit append/sync, expire original linger, observe connection closed; later unblock and retry, preserve uncertainty/recovery anchor, never claim completed accounting. No worker disk publication occurs before or after unblock."
     },
     {
       "unit": "U3",
-      "test": "owed: U2/U3/U11 `close_does_not_wait_for_audit`: pause/fail audit append/sync, expire original linger, observe connection closed; later unblock and retry, preserve uncertainty/recovery anchor, never claim completed accounting. No worker disk publication occurs before or after unblock."
+      "test": "worker/tests/test_terminal_accounting.py — pause/fail audit append/sync, expire original linger, observe connection closed; later unblock and retry, preserve uncertainty/recovery anchor, never claim completed accounting. No worker disk publication occurs before or after unblock."
     },
     {
       "unit": "U11",
-      "test": "owed: U2/U3/U11 `close_does_not_wait_for_audit`: pause/fail audit append/sync, expire original linger, observe connection closed; later unblock and retry, preserve uncertainty/recovery anchor, never claim completed accounting. No worker disk publication occurs before or after unblock."
+      "test": "harness/rigs/terminal-audit-faults.sh — pause/fail audit append/sync, expire original linger, observe connection closed; later unblock and retry, preserve uncertainty/recovery anchor, never claim completed accounting. No worker disk publication occurs before or after unblock."
     }
   ],
   "description": "U2/U3/U11 `close_does_not_wait_for_audit`: pause/fail audit append/sync, expire original linger, observe connection closed; later unblock and retry, preserve uncertainty/recovery anchor, never claim completed accounting. No worker disk publication occurs before or after unblock.",

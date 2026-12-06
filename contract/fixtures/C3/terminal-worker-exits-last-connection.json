@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U3",
-      "test": "owed: U3 `terminal_disposal_worker_exit`: no remaining connection permits exit; another connection forbids it."
+      "test": "worker/tests/test_terminal_accounting.py — no remaining connection permits exit; another connection forbids it."
     }
   ],
   "description": "U3 `terminal_disposal_worker_exit`: no remaining connection permits exit; another connection forbids it.",

@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U3",
-      "test": "owed: recording_continuation_terminal_continuation_hold_u3: held-session ring proof with control and heartbeats connected"
+      "test": "worker/tests/test_recording_hold.py — held-session ring proof with control and heartbeats connected"
     },
     {
       "unit": "U2",
-      "test": "owed: recording_continuation_terminal_continuation_hold_u2: suppress redial and isolate the held session"
+      "test": "core/internal/session/recording-continuation_test.go — suppress redial and isolate the held session"
     }
   ],
   "description": "A held session closes only its data peer while control and heartbeats remain connected. The worker continues reading into the bounded drop-oldest ring; on restart hello_ack exposes its replay boundary. U3 must prove this before reliance.",

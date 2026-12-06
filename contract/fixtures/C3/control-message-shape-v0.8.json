@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U1",
-      "test": "owed: U1/U5 `terminal_control_shapes`: new exact messages/summary/error and version metadata, optional old fields still valid."
+      "test": "tests/test_terminal_output_accounting.py, tests/test_additivity.py — C3 0.8 fixture instances, terminal_busy session identity, version metadata and legacy additivity."
     },
     {
-      "unit": "U5",
-      "test": "owed: U1/U5 `terminal_control_shapes`: new exact messages/summary/error and version metadata, optional old fields still valid."
+      "unit": "U2",
+      "test": "core/internal/worker/control_test.go — C3 terminal control codec shapes."
     }
   ],
   "description": "U1/U5 `terminal_control_shapes`: new exact messages/summary/error and version metadata, optional old fields still valid.",

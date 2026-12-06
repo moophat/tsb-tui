@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U11 `marker_complete_preserved`: paired torn cut only, complete marker/end immutable, original missing audit repaired."
+      "test": "core/internal/record/terminal-incomplete_test.go, core/internal/session/terminal-disposal_test.go — paired torn cut only, complete marker/end immutable, original missing audit repaired."
     },
     {
       "unit": "U11",
-      "test": "owed: U2/U11 `marker_complete_preserved`: paired torn cut only, complete marker/end immutable, original missing audit repaired."
+      "test": "harness/rigs/terminal-marker-reader.sh — paired torn cut only, complete marker/end immutable, original missing audit repaired."
     }
   ],
   "description": "U2/U11 `marker_complete_preserved`: paired torn cut only, complete marker/end immutable, original missing audit repaired.",

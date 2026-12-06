@@ -6,8 +6,18 @@
     "required-green": "e4"
   },
   "kind": "instance",
-  "grade": "artifacts:recording-chains-complete",
-  "description": "A collected chain carries every pair through the captured generation bound and its linked audit notices; incomplete evidence fails closed.",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U11",
+      "test": "harness/rigs/pylib/tests/test_collector_chains.py \u2014 the collector takes a constructed chain (the C8/terminal-continuation-chain pairs and audit) into a collection that recording-chains-complete accepts, and refuses incomplete chain state."
+    },
+    {
+      "unit": "U2",
+      "test": "core/internal/session/terminal-stop_test.go, recording-continuation_test.go \u2014 the core quarantines a pair at P on a failed recording sync and continues it in linked successors, each with its notice."
+    }
+  ],
+  "description": "A collected chain carries every pair through the captured generation bound and its linked audit notices; incomplete evidence fails closed. Until a lab fault route fails a recording's fsync (ruling 3B), the collector is graded on a constructed chain and the core on its own tests; the lab-collected chain is C8/recording-chain-collection-lab, published and not yet required green.",
   "corpus": [
     "terminal-output-accounting \u00a75.3"
   ],

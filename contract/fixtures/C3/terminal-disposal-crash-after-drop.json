@@ -10,11 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U11 `release_applied_before_core_persistence`: next manifest/no-such-session observes absence, no second release requirement/end or resurrection."
-    },
-    {
-      "unit": "U11",
-      "test": "owed: U2/U11 `release_applied_before_core_persistence`: next manifest/no-such-session observes absence, no second release requirement/end or resurrection."
+      "test": "core/internal/session/terminal-disposal_test.go — next manifest/no-such-session observes absence, no second release requirement/end or resurrection."
     }
   ],
   "description": "U2/U11 `release_applied_before_core_persistence`: next manifest/no-such-session observes absence, no second release requirement/end or resurrection.",

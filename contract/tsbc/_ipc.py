@@ -231,6 +231,14 @@ def conn_order(messages: list[tuple[str, dict]], runs: list | None = None, versi
     worker's first event to the new core is link_state. The sessions an earlier run left open are
     carried unconfirmed until a hello_ack says what they are; a connection_lost may list them.
 
+    An accounted release (release_accounted, 0.8) needs the sealed ended replay: a hello_ack carrying the sealed
+    summary, whose current_seq is the seal's final_last_seq, and its replay_done (terminal-output-accounting §3.3,
+    §9 A/B). The one exception is the live route (§9 F, ruling 2C): a session whose channel_closed reached this
+    run's core while that core held it live — opened, or taken back live by a hello_ack with ended: false, in this
+    run — is released on its output_sealed alone, when that seal's read_outcome is eof and no handshake for it is
+    under way. A timeout or read_error seal never takes the live route (§9 C), and a run boundary ends it: a
+    restarted core recovers the session by §9 A/B.
+
     A telnet connection (its connect names protocol telnet) carries one session: no host key, no
     channel_opened for a second session, and after the one session's end reaches this peer — its
     channel_closed, the error answering the first open_shell, or the core's release for it — the
@@ -245,6 +253,8 @@ def conn_order(messages: list[tuple[str, dict]], runs: list | None = None, versi
     closing: set[str] = set()
     carried: set[str] = set()   # open when an earlier run ended; unconfirmed in this one
     ended: set[str] = set()     # ended sessions the worker retains until release
+    live_ended: set[str] = set()  # sessions whose end reached this run's core while it held them live (§9 F)
+    hello_after_end: set[str] = set()  # a post-end hello forbids the live route even if refused (§9 F)
     crossed_released: set[str] = set()  # crossed handshakes the core released: one late ended ack is owed
     ever_closed: set[str] = set()  # every session the capture has ever shown closed
     current_run: set[str] = set() # sessions opened or helloed in the current run (S5 rule)
@@ -294,6 +304,8 @@ def conn_order(messages: list[tuple[str, dict]], runs: list | None = None, versi
             closing.clear()
             hs.clear()
             sealing.clear()
+            live_ended.clear()  # §9 F is the running core's own route: a restarted core recovers by §9 A/B
+            hello_after_end.clear()
             crossed_released.clear()
             current_run.clear()
             refused_legacy.clear()  # §3.1: the no-further-hello rule is per run; the next start may hello again
@@ -389,6 +401,8 @@ def conn_order(messages: list[tuple[str, dict]], runs: list | None = None, versi
                     problems.append((ORDER, f"{where}: disconnect before connected"))
                 state = "disconnecting"
             elif k == "hello":
+                if sid in live_ended:
+                    hello_after_end.add(sid)
                 if sid in refused_legacy:
                     problems.append((REATTACH, (f"{where}: hello for session {sid} after its below-0.8 hello was "
                                                 "refused during a carried seal: a running legacy core sends no further "
@@ -442,20 +456,30 @@ def conn_order(messages: list[tuple[str, dict]], runs: list | None = None, versi
                 h = hs.get(sid)
                 if sid in ended:
                     ack = h.get("ack", {}) if h else {}
-                    if sid not in seals or not h or "done" not in h:
+                    live_route = sid in live_ended and sid not in hello_after_end and sid in seals and h is None
+                    if live_route and seals[sid].get("read_outcome") != "eof":
+                        # §9 F (ruling 2C): the running core's own clean end releases on an eof seal checked
+                        # against its own recording; a timeout or read_error seal is §9 C, which never
+                        # shortcuts the replay's barriers.
+                        problems.append((REATTACH, (f"{where}: accounted release without a replay for session {sid} "
+                                                    f"whose seal read_outcome is {seals[sid].get('read_outcome')!r}: "
+                                                    "only an eof seal releases on the live route (§9 F)")))
+                    elif not live_route and (sid not in seals or not h or "done" not in h):
                         problems.append((REATTACH, f"{where}: accounted release before sealed ended replay"))
-                    elif ack.get("output_seal", {}).get("sealed") is not True:
+                    elif not live_route and ack.get("output_seal", {}).get("sealed") is not True:
                         # §3.3, §9A step 4-5: disposal needs the seal summary on the replay's hello_ack;
                         # without it the snapshot check never ran and there is no final proof to release on.
                         problems.append((REATTACH, (f"{where}: accounted release for session {sid} whose replay "
                                                     "hello_ack carried no sealed summary")))
-                    elif seals[sid].get("final_last_seq") != ack.get("current_seq"):
+                    elif not live_route and seals[sid].get("final_last_seq") != ack.get("current_seq"):
                         problems.append((REATTACH, (f"{where}: accounted release with seal final_last_seq "
                                                     f"{seals[sid].get('final_last_seq')}, but the replay snapshot "
                                                     f"said current_seq {ack.get('current_seq')}")))
                     else:
                         hs.pop(sid, None)
                         ended.discard(sid)
+                        live_ended.discard(sid)
+                        hello_after_end.discard(sid)
                         seals.pop(sid, None)
                         # Release clears both carried drain sets (2026-11-15 21:0x).
                         carried_seals.discard(sid)
@@ -611,6 +635,8 @@ def conn_order(messages: list[tuple[str, dict]], runs: list | None = None, versi
                 problems.append((ORDER, f"{where}: by core, but the core sent no close_channel for session {sid}"))
             if sid in open_ | carried:
                 ended.add(sid)  # retained until the core releases it
+            if sid in open_:
+                live_ended.add(sid)  # this run's core held it live when its end arrived (§9 F)
             open_.discard(sid)
             carried.discard(sid)
             ever_closed.add(sid)  # the capture has now shown this session closed

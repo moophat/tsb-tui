@@ -10,18 +10,14 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: non_pty_retained_excludes_terminal_accounting: retain a non-PTY session across data-peer loss/end; capture the existing handshake with no ring/replayed output; assert no seal_output or release_accounted and no terminal_incomplete/code-9 marker in any recording, including on timeout/core stop. Preserve the published non-PTY loss rule."
+      "test": "core/internal/session/terminal-disposal_test.go — Injected retained exec/SFTP state uses the no-ring handshake and legacy release, with no terminal accounting or code-9 marker, including timeout and core stop."
     },
     {
       "unit": "U3",
-      "test": "owed: non_pty_retained_excludes_terminal_accounting: retain a non-PTY session across data-peer loss/end; capture the existing handshake with no ring/replayed output; assert no seal_output or release_accounted and no terminal_incomplete/code-9 marker in any recording, including on timeout/core stop. Preserve the published non-PTY loss rule."
-    },
-    {
-      "unit": "U5",
-      "test": "owed: non_pty_retained_excludes_terminal_accounting: retain a non-PTY session across data-peer loss/end; capture the existing handshake with no ring/replayed output; assert no seal_output or release_accounted and no terminal_incomplete/code-9 marker in any recording, including on timeout/core stop. Preserve the published non-PTY loss rule."
+      "test": "worker/tests/test_terminal_accounting.py — Injected retained SFTP state omits output_seal, refuses terminal commands bad_request, keeps legacy producer mode and disposes by legacy release."
     }
   ],
-  "description": "PTY-only terminal recovery (terminal-output-accounting \u00a71; ruling 2026-11-15 03:5x). A retained non-PTY SFTP session uses the existing no-ring handshake, with no replayed frames, no seal_output or release_accounted and no code-9 marker. The final handshake discovers ended:true and uses legacy release. The earlier re-dials retain input gating/output resumption and first_buffered_seq=current_seq+1, including output sent into a dead peer. The existing SFTP loss rule remains; no loss rule is invented for exec, netconf or forward. Reference obligation only: this tag does not open non-PTY sessions.",
+  "description": "PTY-only terminal recovery (terminal-output-accounting §1; ruling 2026-11-15 03:5x). A retained non-PTY SFTP session uses the existing no-ring handshake, with no replayed frames, no seal_output or release_accounted and no code-9 marker. The final handshake discovers ended:true and uses legacy release. The earlier re-dials retain input gating/output resumption and first_buffered_seq=current_seq+1, including output sent into a dead peer. The existing SFTP loss rule remains; no loss rule is invented for exec, netconf or forward. Reference obligation only: this tag does not open non-PTY sessions.\n\nProvider evidence at this tag (U1 clarification, OPEN-8): because no tag yet opens a non-PTY session, a provider test that injects a retained non-PTY session — the core a stored session record of type exec or sftp, the worker a session object of type sftp — is admissible evidence. The core's test proves the existing no-ring handshake against a worker reporting first_buffered_seq = current_seq + 1 with no replayed frame or gap, and no seal_output, release_accounted, integrity fact or code-9 marker, including on drain timeout and on core stop. The worker's test proves that it sends no output_seal summary, refuses seal_output and release_accounted bad_request, keeps the session in the legacy producer mode, and disposes of it by legacy release. The worker's per-type ring rule is graded by the tag that first opens a non-PTY session. No schema unit grades this fixture.",
   "corpus": [
     "Contract \u00a715.1",
     "session model \u00a74",

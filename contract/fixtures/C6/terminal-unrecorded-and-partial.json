@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U5 `unrecorded_not_partial`: disabled gets no fabricated missing extent, partial remains integrity path, original unaudited marker/end repaired. Includes the ruled unrecorded close notice; never a fabricated recording baseline."
+      "test": "core/internal/session/terminal-disposal_test.go, core/internal/session/terminal-close_test.go — disabled gets no fabricated missing extent, partial remains integrity path, original unaudited marker/end repaired. Includes the ruled unrecorded close notice; never a fabricated recording baseline."
     },
     {
       "unit": "U5",
-      "test": "owed: U2/U5 `unrecorded_not_partial`: disabled gets no fabricated missing extent, partial remains integrity path, original unaudited marker/end repaired. Includes the ruled unrecorded close notice; never a fabricated recording baseline."
+      "test": "schema/audit/integrity_test.go — Fixture round-trip and closed integrity shapes, including unrecorded and partial."
     }
   ],
   "description": "U2/U5 `unrecorded_not_partial`: disabled gets no fabricated missing extent, partial remains integrity path, original unaudited marker/end repaired. Includes the ruled unrecorded close notice; never a fabricated recording baseline.",

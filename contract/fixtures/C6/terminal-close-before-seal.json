@@ -10,15 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U3/U11 `close_before_result_unknown`: linger-zero/connection loss/worker death before seal result disposes without wait; running core writes unknown at durable C, no exact or zero suffix/no second end."
+      "test": "core/internal/session/terminal-close_test.go — linger-zero/connection loss/worker death before seal result disposes without wait; running core writes unknown at durable C, no exact or zero suffix/no second end."
     },
     {
       "unit": "U3",
-      "test": "owed: U2/U3/U11 `close_before_result_unknown`: linger-zero/connection loss/worker death before seal result disposes without wait; running core writes unknown at durable C, no exact or zero suffix/no second end."
+      "test": "worker/tests/test_terminal_accounting.py — linger-zero/connection loss/worker death before seal result disposes without wait; running core writes unknown at durable C, no exact or zero suffix/no second end."
     },
     {
       "unit": "U11",
-      "test": "owed: U2/U3/U11 `close_before_result_unknown`: linger-zero/connection loss/worker death before seal result disposes without wait; running core writes unknown at durable C, no exact or zero suffix/no second end."
+      "test": "harness/rigs/terminal-stopped-worker.sh — linger-zero/connection loss/worker death before seal result disposes without wait; running core writes unknown at durable C, no exact or zero suffix/no second end."
     }
   ],
   "description": "U2/U3/U11 `close_before_result_unknown`: linger-zero/connection loss/worker death before seal result disposes without wait; running core writes unknown at durable C, no exact or zero suffix/no second end.",

@@ -10,11 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U11 `integrity_contiguous_identity`: stable extent keys, disjoint boundary coverage, holes/overlap/conflicts/malformed evidence refuse, no max-only scan or second disconnect."
-    },
-    {
-      "unit": "U11",
-      "test": "owed: U2/U11 `integrity_contiguous_identity`: stable extent keys, disjoint boundary coverage, holes/overlap/conflicts/malformed evidence refuse, no max-only scan or second disconnect."
+      "test": "core/internal/session/terminal-coverage_test.go, core/internal/session/reattach_test.go — stable extent keys, disjoint boundary coverage, holes/overlap/conflicts/malformed evidence refuse, no max-only scan or second disconnect."
     }
   ],
   "description": "U2/U11 `integrity_contiguous_identity`: stable extent keys, disjoint boundary coverage, holes/overlap/conflicts/malformed evidence refuse, no max-only scan or second disconnect.",

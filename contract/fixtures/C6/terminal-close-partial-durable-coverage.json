@@ -10,11 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U11 `close_after_extent_before_seal`: fsynced exact prefix retained, notice starts at its frontier, not recording A or highest unvalidated seq; no repeated count."
-    },
-    {
-      "unit": "U11",
-      "test": "owed: U2/U11 `close_after_extent_before_seal`: fsynced exact prefix retained, notice starts at its frontier, not recording A or highest unvalidated seq; no repeated count."
+      "test": "core/internal/session/terminal-close_test.go — fsynced exact prefix retained, notice starts at its frontier, not recording A or highest unvalidated seq; no repeated count."
     }
   ],
   "description": "U2/U11 `close_after_extent_before_seal`: fsynced exact prefix retained, notice starts at its frontier, not recording A or highest unvalidated seq; no repeated count.",

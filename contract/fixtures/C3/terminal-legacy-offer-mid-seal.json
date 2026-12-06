@@ -10,14 +10,14 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U3 `legacy_offer_mid_seal`: a hello stating a version below 0.8 while the session is sealing or its core-requested end is in flight is answered unsupported_proto naming the session, never terminal_busy; output_sealed and terminal_busy reach only a peer that stated 0.8 on that control connection by a parsed hello (refused hellos included) or seal_output; after sealing that peer gets the ordinary legacy handshake and legacy release, at the legacy core's next start (it sets no retry timer); a core at an effective version below 0.8 stays the legacy core."
+      "test": "core/internal/session/terminal-stop_test.go, core/internal/session/terminal-close_test.go — U2/U3 `legacy_offer_mid_seal` (#138): a hello offering a version below 0.8 while the session is sealing or its core-requested end is in flight is answered `unsupported_proto` naming the session, never terminal_busy; output_sealed and terminal_busy reach only a peer that stated 0.8 on that control connection by a parsed hello (refused hellos included) or seal_output; after sealing, the worker answers a legacy peer's hello with the ordinary legacy handshake and accepts legacy release, while a shipped legacy core sends neither for the audited end: at its next start it sends `close_channel` only, and the session goes with linger, loss or a later 0.8 core; a core at an effective version below 0.8 stays the legacy core."
     },
     {
       "unit": "U3",
-      "test": "owed: U2/U3 `legacy_offer_mid_seal`: a hello stating a version below 0.8 while the session is sealing or its core-requested end is in flight is answered unsupported_proto naming the session, never terminal_busy; output_sealed and terminal_busy reach only a peer that stated 0.8 on that control connection by a parsed hello (refused hellos included) or seal_output; after sealing that peer gets the ordinary legacy handshake and legacy release, at the legacy core's next start (it sets no retry timer); a core at an effective version below 0.8 stays the legacy core."
+      "test": "worker/tests/test_terminal_accounting.py, worker/tests/test_protocol_activation.py — U2/U3 `legacy_offer_mid_seal` (#138): a hello offering a version below 0.8 while the session is sealing or its core-requested end is in flight is answered `unsupported_proto` naming the session, never terminal_busy; output_sealed and terminal_busy reach only a peer that stated 0.8 on that control connection by a parsed hello (refused hellos included) or seal_output; after sealing, the worker answers a legacy peer's hello with the ordinary legacy handshake and accepts legacy release, while a shipped legacy core sends neither for the audited end: at its next start it sends `close_channel` only, and the session goes with linger, loss or a later 0.8 core; a core at an effective version below 0.8 stays the legacy core."
     }
   ],
-  "description": "U2/U3 `legacy_offer_mid_seal`: a hello stating a version below 0.8 while the session is sealing or its core-requested end is in flight is answered unsupported_proto naming the session, never terminal_busy; output_sealed and terminal_busy reach only a peer that stated 0.8 on that control connection by a parsed hello (refused hellos included) or seal_output; after sealing that peer gets the ordinary legacy handshake and legacy release, at the legacy core's next start (it sets no retry timer); a core at an effective version below 0.8 stays the legacy core.",
+  "description": "U2/U3 `legacy_offer_mid_seal` (#138): a hello offering a version below 0.8 while the session is sealing or its core-requested end is in flight is answered `unsupported_proto` naming the session, never terminal_busy; output_sealed and terminal_busy reach only a peer that stated 0.8 on that control connection by a parsed hello (refused hellos included) or seal_output; after sealing, the worker answers a legacy peer's hello with the ordinary legacy handshake and accepts legacy release, while a shipped legacy core sends neither for the audited end: at its next start it sends `close_channel` only, and the session goes with linger, loss or a later 0.8 core; a core at an effective version below 0.8 stays the legacy core.",
   "corpus": [
     "immortality §4.1–4.3, §6.4",
     "session model §12–15",
@@ -66,7 +66,7 @@
           "current_seq": 44,
           "ended": true
         },
-        "note": "Once the operation has sealed, at the legacy core's next start: the ordinary legacy handshake toward that peer, with no output_seal summary."
+        "note": "Once the operation has sealed, the worker's answer to a peer below 0.8 that sends hello: the ordinary legacy handshake, with no output_seal summary. A shipped legacy core sends no such hello for this audited end (instance 5)."
       },
       {
         "valid": true,
@@ -74,7 +74,15 @@
           "cmd": "release",
           "session_id": "fixture-session-a"
         },
-        "note": "The legacy release, unchanged, disposes of the sealed session for the peer below 0.8."
+        "note": "The legacy release, unchanged, which the worker accepts from a peer below 0.8; a shipped legacy core does not send it for this audited end (instance 5)."
+      },
+      {
+        "valid": true,
+        "doc": {
+          "cmd": "close_channel",
+          "session_id": "fixture-session-a"
+        },
+        "note": "At the legacy core's next start the audited end takes the aborting branch: close_channel and nothing else; the sealed session goes with linger, loss or a later C3 0.8 core (§3.1, §8, §9 A)."
       }
     ]
   }

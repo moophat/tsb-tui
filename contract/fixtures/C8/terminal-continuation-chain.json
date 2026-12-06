@@ -14,7 +14,7 @@
     },
     {
       "unit": "U1",
-      "test": "tests/test_terminal_output_accounting.py::RecordingChainTests::test_chain_reference_cases"
+      "test": "tests/test_terminal_output_accounting.py::RecordingChainTests::test_chain_input_segments_decide_unconfirmed_or_different"
     },
     {
       "unit": "U1",

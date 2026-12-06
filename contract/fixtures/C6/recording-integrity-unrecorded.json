@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U5 integrity_unrecorded_shape: ruled unrecorded close notice has recording_enabled false, null baselines, no path or final counters/outcome; refuses fabricated path or zero baseline; durable retry key ri1:<session_id>:u:null:null."
+      "test": "core/internal/session/terminal-close_test.go — ruled unrecorded close notice has recording_enabled false, null baselines, no path or final counters/outcome; refuses fabricated path or zero baseline; durable retry key ri1:<session_id>:u:null:null."
     },
     {
       "unit": "U5",
-      "test": "owed: U2/U5 integrity_unrecorded_shape: ruled unrecorded close notice has recording_enabled false, null baselines, no path or final counters/outcome; refuses fabricated path or zero baseline; durable retry key ri1:<session_id>:u:null:null."
+      "test": "schema/audit/integrity_test.go — Closed unrecorded shape, null baselines, absent path/finality and stable key."
     }
   ],
   "description": "U2/U5 integrity_unrecorded_shape: ruled unrecorded close notice has recording_enabled false, null baselines, no path or final counters/outcome; refuses fabricated path or zero baseline; durable retry key ri1:<session_id>:u:null:null.",

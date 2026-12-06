@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U3 `seal_output_states_version`: a running capable core sends seal_output on its control connection without any hello and receives output_sealed; the worker records that command as the control peer stating 0.8; a replacement control peer starts with no statement and receives neither output_sealed nor terminal_busy until it states 0.8 itself by seal_output or a parsed hello, refused hellos included."
+      "test": "core/internal/session/terminal-stop_test.go — a running capable core sends seal_output on its control connection without any hello and receives output_sealed; the worker records that command as the control peer stating 0.8; a replacement control peer starts with no statement and receives neither output_sealed nor terminal_busy until it states 0.8 itself by seal_output or a parsed hello, refused hellos included."
     },
     {
       "unit": "U3",
-      "test": "owed: U2/U3 `seal_output_states_version`: a running capable core sends seal_output on its control connection without any hello and receives output_sealed; the worker records that command as the control peer stating 0.8; a replacement control peer starts with no statement and receives neither output_sealed nor terminal_busy until it states 0.8 itself by seal_output or a parsed hello, refused hellos included."
+      "test": "worker/tests/test_terminal_accounting.py — a running capable core sends seal_output on its control connection without any hello and receives output_sealed; the worker records that command as the control peer stating 0.8; a replacement control peer starts with no statement and receives neither output_sealed nor terminal_busy until it states 0.8 itself by seal_output or a parsed hello, refused hellos included."
     }
   ],
   "description": "U2/U3 `seal_output_states_version`: a running capable core sends seal_output on its control connection without any hello and receives output_sealed; the worker records that command as the control peer stating 0.8; a replacement control peer starts with no statement and receives neither output_sealed nor terminal_busy until it states 0.8 itself by seal_output or a parsed hello, refused hellos included.",

@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U5 `unknown_never_zero_or_eof`: empty/equal counters not proof, timeout stays unknown, EOF settles only complete coverage."
+      "test": "core/internal/session/terminal-coverage_test.go — empty/equal counters not proof, timeout stays unknown, EOF settles only complete coverage."
     },
     {
       "unit": "U5",
-      "test": "owed: U2/U5 `unknown_never_zero_or_eof`: empty/equal counters not proof, timeout stays unknown, EOF settles only complete coverage."
+      "test": "schema/audit/integrity_test.go — Closed shapes and suffix/outcome invariants for every applicable integrity kind."
     }
   ],
   "description": "U2/U5 `unknown_never_zero_or_eof`: empty/equal counters not proof, timeout stays unknown, EOF settles only complete coverage.",

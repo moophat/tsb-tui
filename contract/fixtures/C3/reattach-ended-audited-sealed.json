@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U3 `audited_closed_hello_seal_replay`: hello first, no close/live, two replay barriers, durable accounting before release; empty ring still needs seal."
+      "test": "core/internal/session/reattach_test.go, core/internal/session/terminal-coverage_test.go, core/internal/session/terminal-disposal_test.go — hello first, no close/live, two replay barriers, durable accounting before release; empty ring still needs seal."
     },
     {
       "unit": "U3",
-      "test": "owed: U2/U3 `audited_closed_hello_seal_replay`: hello first, no close/live, two replay barriers, durable accounting before release; empty ring still needs seal."
+      "test": "worker/tests/test_terminal_accounting.py — hello first, no close/live, two replay barriers, durable accounting before release; empty ring still needs seal."
     }
   ],
   "description": "U2/U3 `audited_closed_hello_seal_replay`: hello first, no close/live, two replay barriers, durable accounting before release; empty ring still needs seal.",

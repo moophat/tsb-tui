@@ -388,6 +388,104 @@ class RoundSix(unittest.TestCase):
                         _ipc.conn_order(self.telnet_trace()))
 
 
+class LiveRoute(unittest.TestCase):
+    """Ruling 2C (§9 F): the running core's own clean end of a session it holds live is released on its eof seal,
+    with no fresh hello and no replay. Every other accounted release still needs the sealed ended replay (§9 A/B)."""
+
+    SID = "fixture-session-a"
+    RUN1, RUN2 = "00000000000000000001", "00000000000000000002"
+
+    def trace(self):
+        path = CONTRACT / "fixtures/C3/terminal-live-end-accounted.json"
+        return [(m["from"], m["msg"]) for m in json.loads(path.read_text())["case"]["messages"]]
+
+    def restart(self):
+        """A replacement core's first messages, as C3/terminal-seal-output-states-version publishes them."""
+        path = CONTRACT / "fixtures/C3/terminal-seal-output-states-version.json"
+        messages = json.loads(path.read_text())["case"]["messages"]
+        return [(m["from"], m["msg"]) for m in messages if m.get("run") == self.RUN2]
+
+    def at(self, trace, name):
+        return next(i for i, (_, m) in enumerate(trace) if _ipc.kind(m) == name)
+
+    def reattach(self, trace, runs=None):
+        return [text for rule, text in _ipc.conn_order(trace, runs) if rule == _ipc.REATTACH]
+
+    def test_the_core_s_own_end_is_released_on_its_eof_seal(self):
+        trace = self.trace()
+        self.assertEqual(_ipc.conn_order(trace), [])
+
+    def test_an_end_the_target_decided_takes_the_same_route(self):
+        trace = self.trace()
+        del trace[self.at(trace, "close_channel")]
+        trace[self.at(trace, "channel_closed")] = ("worker", {
+            "event": "channel_closed", "session_id": self.SID, "by": "target", "reason": "target closed channel"})
+        self.assertEqual(_ipc.conn_order(trace), [])
+
+    def test_a_timeout_or_read_error_seal_never_releases_without_a_replay(self):
+        for outcome in ("timeout", "read_error"):
+            with self.subTest(read_outcome=outcome):
+                trace = copy.deepcopy(self.trace())
+                seal = trace[self.at(trace, "output_sealed")][1]["output_seal"]
+                seal["read_outcome"], seal["unknown_suffix"] = outcome, True
+                problems = self.reattach(trace)
+                self.assertTrue(any("only an eof seal" in p for p in problems), problems)
+
+    def test_a_release_with_no_seal_answered_is_flagged(self):
+        trace = self.trace()
+        del trace[self.at(trace, "output_sealed")]
+        problems = self.reattach(trace)
+        self.assertTrue(any("before sealed ended replay" in p for p in problems), problems)
+
+    def test_a_hello_under_way_after_the_seal_keeps_the_replay_rule(self):
+        trace = self.trace()
+        hello = next(m for s, m in trace if _ipc.kind(m) == "hello")
+        trace.insert(self.at(trace, "release_accounted"), ("core", copy.deepcopy(hello)))
+        problems = self.reattach(trace)
+        self.assertTrue(any("before sealed ended replay" in p for p in problems), problems)
+
+    def test_a_hello_refused_during_sealing_keeps_the_replay_rule(self):
+        trace = self.trace()
+        hello = next(m for s, m in trace if _ipc.kind(m) == "hello")
+        trace[self.at(trace, "output_sealed"):self.at(trace, "output_sealed")] = [
+            ("core", copy.deepcopy(hello)),
+            ("worker", {"event": "error", "session_id": self.SID, "code": "terminal_busy",
+                        "message": "the session is sealing"}),
+        ]
+        problems = _ipc.conn_order(trace)
+        self.assertEqual([rule for rule, _ in problems], [_ipc.REATTACH], problems)
+        self.assertIn("before sealed ended replay", problems[0][1])
+
+    def test_a_restarted_core_does_not_take_the_live_route(self):
+        # The seal answered the core that held the session live; the release comes from its replacement,
+        # which recovers the session by §9 A/B: a fresh hello, a sealed hello_ack and the replay first.
+        trace = self.trace()
+        cut = self.at(trace, "release_accounted")
+        trace = trace[:cut] + self.restart() + trace[cut:]
+        runs = [self.RUN1] * cut + [self.RUN2] * (len(trace) - cut)
+        problems = self.reattach(trace, runs)
+        self.assertTrue(any("before sealed ended replay" in p for p in problems), problems)
+
+    def test_a_session_carried_from_an_earlier_run_is_not_on_the_live_route(self):
+        # Live under the earlier core, closed before this core took it back: this core never held it live.
+        trace = self.trace()
+        cut = self.at(trace, "close_channel")
+        tail = [("worker", {"event": "channel_closed", "session_id": self.SID, "by": "target",
+                            "reason": "target closed channel"})] + trace[self.at(trace, "seal_output"):]
+        trace = trace[:cut] + self.restart() + tail
+        runs = [self.RUN1] * cut + [self.RUN2] * (len(trace) - cut)
+        problems = self.reattach(trace, runs)
+        self.assertTrue(any("before sealed ended replay" in p for p in problems), problems)
+
+    def test_a_session_this_core_took_back_live_takes_the_route(self):
+        trace = self.trace()
+        cut = self.at(trace, "close_channel")
+        handshake = trace[self.at(trace, "hello"):cut]  # hello, hello_ack ended: false, replay, replay_done, live
+        trace = trace[:cut] + self.restart() + copy.deepcopy(handshake) + trace[cut:]
+        runs = [self.RUN1] * cut + [self.RUN2] * (len(trace) - cut)
+        self.assertEqual(_ipc.conn_order(trace, runs), [])
+
+
 class RoundSeven(unittest.TestCase):
     SID = "fixture-session-a"
 
@@ -1295,3 +1393,158 @@ class ContinuationRecoveryFixturePaths(unittest.TestCase):
             pending = case["doc"].get("recording_pending_continuation")
             if pending:
                 self.assertEqual(pending["continuation_path"], "recordings/fixture-session-a.chain/continuation-1.ttyrec")
+
+
+class TerminalControlShapeV08(unittest.TestCase):
+    CONTROL = "schemas/ipc-control.schema.json"
+    SID = "fixture-session-a"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.registry = Registry.from_tree(CONTRACT)
+
+    def schema(self, name):
+        return json.loads((CONTRACT / "schemas" / f"{name}.schema.json").read_text())
+
+    def test_fixture_instances_and_terminal_busy(self):
+        doc = json.loads((CONTRACT / "fixtures/C3/control-message-shape-v0.8.json").read_text())
+        self.assertEqual(doc["case"]["schema"], self.CONTROL)
+        instances = doc["case"]["instances"]
+        self.assertTrue(any(i["valid"] for i in instances))
+        self.assertTrue(any(not i["valid"] for i in instances))
+        for number, instance in enumerate(instances):
+            with self.subTest(instance=number, valid=instance["valid"]):
+                self.assertEqual(not self.registry.validate(instance["doc"], self.CONTROL), instance["valid"],
+                                 self.registry.validate(instance["doc"], self.CONTROL))
+
+        busy = {"event": "error", "message": "the session is sealing", "code": "terminal_busy",
+                "session_id": self.SID}
+        self.assertFalse(self.registry.validate(busy, self.CONTROL))
+        no_session = {k: v for k, v in busy.items() if k != "session_id"}
+        self.assertTrue(self.registry.validate(no_session, self.CONTROL))
+
+        with_summary = next(i["doc"] for i in instances
+                            if i["doc"].get("event") == "hello_ack" and i["doc"].get("proto_version") == "0.8"
+                            and "output_seal" in i["doc"])
+        without_summary = {k: v for k, v in with_summary.items() if k != "output_seal"}
+        self.assertEqual(without_summary["proto_version"], "0.8")
+        self.assertFalse(self.registry.validate(without_summary, self.CONTROL))
+
+    def test_version_metadata_states_0_8(self):
+        descriptions = {
+            "common proto_version": self.schema("common")["$defs"]["proto_version"]["description"],
+            "worker-manifest proto_version": self.schema("worker-manifest")["properties"]["proto_version"]["description"],
+            "supervisor-manifest proto_version":
+                self.schema("supervisor-manifest")["properties"]["proto_version"]["description"],
+            "supervisor worker_created": self.schema("supervisor")["$defs"]["worker_created"]["description"],
+        }
+        for name, text in descriptions.items():
+            with self.subTest(name):
+                self.assertIn("0.8", text)
+
+
+class IntegrityVariantMatrix(unittest.TestCase):
+    AUDIT = "schemas/audit-event.schema.json"
+    KINDS = ("extent", "unconfirmed", "sealed", "not_recorded", "unrecorded", "continuation",
+             "continuation_unconfirmed")
+    NO_PATH = ("not_recorded", "unrecorded")
+    READ_OUTCOMES: ClassVar[dict[str, bool]] = {"eof": False, "timeout": True, "read_error": True}
+    REASONS: ClassVar[dict[str, tuple[str, ...]]] = {
+        "unconfirmed": ("core_wait_timeout", "core_stop", "worker_drain_timeout", "worker_read_error",
+                        "worker_absent", "recording_unsynced"),
+        "unrecorded": ("core_wait_timeout", "core_stop", "worker_drain_timeout", "worker_read_error",
+                       "worker_absent"),
+        "continuation_unconfirmed": ("recording_unsynced",),
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.registry = Registry.from_tree(CONTRACT)
+        shape = cls.fixture("C6/recording-integrity-event-shape")
+        continuation = cls.fixture("C6/terminal-continuation-audit")
+        cls.shape_instances = shape
+        cls.continuation_instances = continuation
+        cls.variants = {}
+        for instance in shape + [i for i in continuation if i["valid"]]:
+            cls.variants[instance["doc"]["detail"]["kind"]] = instance["doc"]
+
+    @classmethod
+    def fixture(cls, name):
+        doc = json.loads((CONTRACT / f"fixtures/{name}.json").read_text())
+        assert doc["case"]["schema"] == cls.AUDIT
+        return doc["case"]["instances"]
+
+    def invalid(self, event):
+        return bool(self.registry.validate(event, self.AUDIT))
+
+    def with_detail(self, kind, changes):
+        event = copy.deepcopy(self.variants[kind])
+        event["detail"].update(changes)
+        return event
+
+    def test_seven_variants_required_forbidden_and_unknown(self):
+        # 5 instances of the shape fixture and the 2 valid continuation instances make the seven variants.
+        self.assertEqual(len(self.shape_instances), 5)
+        self.assertTrue(all(i["valid"] for i in self.shape_instances))
+        self.assertEqual(sum(1 for i in self.continuation_instances if i["valid"]), 2)
+        self.assertEqual(sorted(self.variants), sorted(self.KINDS))
+        for instance in self.shape_instances + self.continuation_instances:
+            with self.subTest(fixture_instance=instance["doc"]["detail"]["kind"], valid=instance["valid"]):
+                self.assertEqual(self.invalid(instance["doc"]), not instance["valid"])
+
+        details = {kind: event["detail"] for kind, event in self.variants.items()}
+        for kind, event in self.variants.items():
+            self.assertFalse(self.invalid(event), kind)
+
+            # Required: each event field and each detail field, removed, is refused.
+            required = [("event", f) for f in ("ts", "action", "session_id", "session_type", "detail")]
+            required += [("detail", f) for f in event["detail"]]
+            if kind not in self.NO_PATH:
+                required.append(("event", "recording_path"))
+            for where, field in required:
+                changed = copy.deepcopy(event)
+                del (changed if where == "event" else changed["detail"])[field]
+                with self.subTest(kind=kind, removed=f"{where}.{field}"):
+                    self.assertTrue(self.invalid(changed))
+
+            # Forbidden: every detail field another variant carries, and one no variant carries.
+            foreign = {f: v for other, d in details.items() if other != kind
+                       for f, v in d.items() if f not in event["detail"]}
+            foreign["unexpected"] = True
+            for field, value in foreign.items():
+                with self.subTest(kind=kind, added=field):
+                    self.assertTrue(self.invalid(self.with_detail(kind, {field: value})))
+            if kind in self.NO_PATH:
+                with self.subTest(kind=kind, added="event.recording_path"):
+                    changed = copy.deepcopy(event)
+                    changed["recording_path"] = "recordings/fabricated.ttyrec"
+                    self.assertTrue(self.invalid(changed))
+
+            # Unknown kind, unknown version, and another variant's key.
+            for field, value in (("kind", "bogus"), ("kind", ""), ("kind", kind.upper()), ("version", 2),
+                                 ("version", 0), ("version", "1"), ("version", True)):
+                with self.subTest(kind=kind, field=field, value=value):
+                    self.assertTrue(self.invalid(self.with_detail(kind, {field: value})))
+            for other, d in details.items():
+                if other != kind:
+                    with self.subTest(kind=kind, key_of=other):
+                        self.assertTrue(self.invalid(self.with_detail(kind, {"key": d["key"]})))
+        unknown_kind = copy.deepcopy(self.variants["extent"])
+        unknown_kind["detail"]["kind"] = "future_variant"
+        self.assertTrue(self.invalid(unknown_kind))
+
+        # Enum values: read_outcome (sealed, not_recorded) pairs with unknown_suffix; reason per variant.
+        for kind in ("sealed", "not_recorded"):
+            for outcome, unknown in self.READ_OUTCOMES.items():
+                with self.subTest(kind=kind, read_outcome=outcome):
+                    self.assertFalse(self.invalid(self.with_detail(
+                        kind, {"read_outcome": outcome, "unknown_suffix": unknown})))
+                    self.assertTrue(self.invalid(self.with_detail(
+                        kind, {"read_outcome": outcome, "unknown_suffix": not unknown})))
+            with self.subTest(kind=kind, read_outcome="bogus"):
+                self.assertTrue(self.invalid(self.with_detail(kind, {"read_outcome": "bogus"})))
+        every_reason = {r for reasons in self.REASONS.values() for r in reasons}
+        for kind, reasons in self.REASONS.items():
+            for reason in sorted(every_reason | {"bogus"}):
+                with self.subTest(kind=kind, reason=reason):
+                    self.assertEqual(self.invalid(self.with_detail(kind, {"reason": reason})), reason not in reasons)

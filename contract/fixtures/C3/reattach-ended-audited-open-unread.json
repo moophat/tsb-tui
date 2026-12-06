@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U3 `audited_open_queued_output`: ended:false then one close; queued/in-flight data included or unknown; sibling survives."
+      "test": "core/internal/session/reattach_test.go — ended:false then one close; queued/in-flight data included or unknown; sibling survives."
     },
     {
       "unit": "U3",
-      "test": "owed: U2/U3 `audited_open_queued_output`: ended:false then one close; queued/in-flight data included or unknown; sibling survives."
+      "test": "worker/tests/test_terminal_accounting.py — ended:false then one close; queued/in-flight data included or unknown; sibling survives."
     }
   ],
   "description": "U2/U3 `audited_open_queued_output`: ended:false then one close; queued/in-flight data included or unknown; sibling survives.",

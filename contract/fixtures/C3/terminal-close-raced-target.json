@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U3 `target_close_race`: bad_request is rediscovery, not blanket release success."
+      "test": "core/internal/session/reattach_test.go — bad_request is rediscovery, not blanket release success."
     },
     {
       "unit": "U3",
-      "test": "owed: U2/U3 `target_close_race`: bad_request is rediscovery, not blanket release success."
+      "test": "worker/tests/test_terminal_accounting.py — bad_request is rediscovery, not blanket release success."
     }
   ],
   "description": "U2/U3 `target_close_race`: bad_request is rediscovery, not blanket release success.",

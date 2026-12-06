@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: recording_hold_input_refused"
+      "test": "core/internal/session/recording-hold_test.go — Held sessions refuse input before assignment or recording."
     }
   ],
   "description": "A held session refuses input without forwarding it. This reference case records the held-session contract and requires its named provider test.",

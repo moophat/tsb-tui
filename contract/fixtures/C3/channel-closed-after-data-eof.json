@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U3",
-      "test": "owed: U3/U2 `channel_event_data_order`: enqueue/close old data before event; core waits for independent data barrier."
+      "test": "worker/tests/test_terminal_accounting.py — enqueue/close old data before event; core waits for independent data barrier."
     },
     {
       "unit": "U2",
-      "test": "owed: U3/U2 `channel_event_data_order`: enqueue/close old data before event; core waits for independent data barrier."
+      "test": "core/internal/session/terminal-stop_test.go — enqueue/close old data before event; core waits for independent data barrier."
     }
   ],
   "description": "U3/U2 `channel_event_data_order`: enqueue/close old data before event; core waits for independent data barrier.",

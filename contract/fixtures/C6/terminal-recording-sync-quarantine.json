@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2 `recording_sync_failure_quarantine`: a failed recording fsync appends unconfirmed recording_unsynced at bbolt's commit point P, below A; no exact fact above P and no release_accounted, in the running core and after a restart; a restart keeps the commit point at P, so its hello carries P's seq, and no realign or later successful fsync lifts the quarantine; the §8 notice reuses the key at P; a failed quarantine append leaves only the in-process rule."
+      "test": "core/internal/session/terminal-stop_test.go, core/internal/session/terminal-close_test.go, core/internal/session/recording-hold_test.go, core/internal/session/recording-continuation_test.go — a failed recording fsync appends unconfirmed recording_unsynced at bbolt's commit point P, below A; no exact fact above P and no release_accounted, in the running core and after a restart; a restart keeps the commit point at P, so its hello carries P's seq, and no realign or later successful fsync lifts the quarantine; the §8 notice reuses the key at P; a failed quarantine append leaves only the in-process rule."
     }
   ],
   "description": "U2 `recording_sync_failure_quarantine`: a failed recording fsync appends unconfirmed recording_unsynced at bbolt's commit point P, below A; no exact fact above P and no release_accounted, in the running core and after a restart; a restart keeps the commit point at P, so its hello carries P's seq, and no realign or later successful fsync lifts the quarantine; the §8 notice reuses the key at P; a failed quarantine append leaves only the in-process rule.",

@@ -10,11 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U11 `history_three_restarts_one_file`: original end, extents and later seal from three restarts in one audit_path all scanned/deduped."
-    },
-    {
-      "unit": "U11",
-      "test": "owed: U2/U11 `history_three_restarts_one_file`: original end, extents and later seal from three restarts in one audit_path all scanned/deduped."
+      "test": "core/internal/session/terminal-coverage_test.go — original end, extents and later seal from three restarts in one audit_path all scanned/deduped."
     }
   ],
   "description": "U2/U11 `history_three_restarts_one_file`: original end, extents and later seal from three restarts in one audit_path all scanned/deduped.",

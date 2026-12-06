@@ -84,7 +84,10 @@ SCENARIOS = ("normal", "alt-screen", "stale-pending", "two-client", "telnet-scen
 ALT_SCREEN_DUMP = b"\x1b[?1049h\x1b[?1h\x1b[?2004h\x1b[?1000h\x1b[?1006h\x1b[?1004h\x1b=\x1b[H\x1b[2J"
 # The largest request body the fixture server reads; a larger Content-Length is refused 422.
 MAX_BODY = 1 << 20
-MAX_IMPORT_BODY = ((4 * 1024 * 1024 + 2) // 3) * 4 + 8192
+# The import body bound target-import.md § Limits states: the base64 length of the decoded
+# `import.max_bytes` default (4 MiB), four thirds of it rounded up to a multiple of four, plus a
+# fixed 64 KiB envelope; a larger body is refused 422 at body read.
+MAX_IMPORT_BODY = ((4 * 1024 * 1024 + 2) // 3) * 4 + 64 * 1024
 _UNPARSEABLE_BODY = object()
 
 

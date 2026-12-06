@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U11 `recording_sidecar_immutable`: full byte identity of ttyrec AND dir through exact-tail/unknown recovery; linked integrity facts accompany export/comparison."
+      "test": "core/internal/session/terminal-disposal_test.go — full byte identity of ttyrec AND dir through exact-tail/unknown recovery; linked integrity facts accompany export/comparison."
     },
     {
       "unit": "U11",
-      "test": "owed: U2/U11 `recording_sidecar_immutable`: full byte identity of ttyrec AND dir through exact-tail/unknown recovery; linked integrity facts accompany export/comparison."
+      "test": "harness/rigs/terminal-stopped-worker.sh — full byte identity of ttyrec AND dir through exact-tail/unknown recovery; linked integrity facts accompany export/comparison."
     }
   ],
   "description": "U2/U11 `recording_sidecar_immutable`: full byte identity of ttyrec AND dir through exact-tail/unknown recovery; linked integrity facts accompany export/comparison.",

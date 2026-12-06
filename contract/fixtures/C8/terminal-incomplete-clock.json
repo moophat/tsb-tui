@@ -9,12 +9,12 @@
   "grade": "reference",
   "graded_by": [
     {
-      "unit": "U5",
-      "test": "owed: U5/U11 `marker_clock_none`: code 9 exempt/no accumulator reset, normal decreasing data clock still fails."
+      "unit": "U1",
+      "test": "tests/test_terminal_output_accounting.py — Marker bounds and clock exemption preserve refusal of decreasing data clocks."
     },
     {
       "unit": "U11",
-      "test": "owed: U5/U11 `marker_clock_none`: code 9 exempt/no accumulator reset, normal decreasing data clock still fails."
+      "test": "harness/rigs/terminal-marker-reader.sh — code 9 exempt/no accumulator reset, normal decreasing data clock still fails."
     }
   ],
   "description": "U5/U11 `marker_clock_none`: code 9 exempt/no accumulator reset, normal decreasing data clock still fails.",

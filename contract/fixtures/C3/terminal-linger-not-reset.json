@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U3",
-      "test": "owed: U3/U11 `terminal_recovery_preserves_linger`: repeated hello/replay/seal never resets original last-live-session linger; sibling live connection unaffected."
+      "test": "worker/tests/test_terminal_accounting.py — repeated hello/replay/seal never resets original last-live-session linger; sibling live connection unaffected."
     },
     {
       "unit": "U11",
-      "test": "owed: U3/U11 `terminal_recovery_preserves_linger`: repeated hello/replay/seal never resets original last-live-session linger; sibling live connection unaffected."
+      "test": "harness/rigs/terminal-linger-window.sh — repeated hello/replay/seal never resets original last-live-session linger; sibling live connection unaffected."
     }
   ],
   "description": "U3/U11 `terminal_recovery_preserves_linger`: repeated hello/replay/seal never resets original last-live-session linger; sibling live connection unaffected.",

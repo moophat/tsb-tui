@@ -10,11 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2/U5 `audit_complete_bad_line_preserved`: malformed middle/final LF line never cut, scan uncertain, no release."
+      "test": "core/internal/audit/initialize_test.go, core/internal/audit/terminal-accounting_test.go, core/internal/session/terminal-coverage_test.go — malformed middle/final LF line never cut, scan uncertain, no release."
     },
     {
       "unit": "U5",
-      "test": "owed: U2/U5 `audit_complete_bad_line_preserved`: malformed middle/final LF line never cut, scan uncertain, no release."
+      "test": "schema/audit/integrity_test.go — Strict integrity-line shape refusal for every variant."
     }
   ],
   "description": "U2/U5 `audit_complete_bad_line_preserved`: malformed middle/final LF line never cut, scan uncertain, no release.",
