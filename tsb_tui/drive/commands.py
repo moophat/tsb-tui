@@ -181,6 +181,34 @@ def read_password_file(path: str, *, regular_only: bool = False, field: str = "p
     return value
 
 
+def rereadable_password_path(path: str | None) -> str | None:
+    """The path a login's password may be read again from for the screen lock's re-check, or None: only a regular file
+    named as one. A descriptor (`-`, `/dev/stdin`, `/dev/fd/N`, `/proc/<pid>/fd/N`) cannot be read again, and neither
+    can a path that is not a regular file when the login reads it. Drive's headless re-check and the attached TUI's
+    outside signal both take the path from here, so they read "the file or descriptor its login came from" (Frontend
+    §10.4; screen-lock.md) one way. Resuming from the file is the MAY of screen-lock step 2 ("MAY resume on a signal …
+    it MUST then read …"): a client offers it only for a login it can read again, so a descriptor login resumes
+    otherwise (drive: a new login; the attached TUI: the typed password). By the same MAY the file door is withdrawn
+    for the rest of a login after a 403 or an unreadable file (the orchestrator's decisions, 2026-12-06)."""
+    if path is None or path == "-":
+        return None
+    # The name is classified, normalized (`/dev/./fd/3` is `/dev/fd/3`; Linux reads a leading `//` as `/`), and its
+    # link is never followed: `/dev/fd/N` names a descriptor even when the file behind it is regular.
+    normalized = "/" + os.path.abspath(path).lstrip("/")
+    parts = normalized.split("/")
+    descriptor = (normalized in ("/dev/stdin", "/dev/stdout", "/dev/stderr")
+                  or normalized.startswith("/dev/fd/")
+                  or (len(parts) > 3 and parts[1] == "proc" and parts[3] == "fd"))
+    if descriptor:
+        return None
+    try:
+        if stat.S_ISREG(os.stat(path).st_mode):
+            return path
+    except OSError:
+        pass
+    return None
+
+
 def _field(cmd: dict[str, Any], name: str, kind: type, *, required: bool = True) -> Any:
     value = cmd.get(name)
     if value is None:

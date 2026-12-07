@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.metadata
+import signal
 import sys
 import time
 from collections.abc import Callable
@@ -532,6 +533,14 @@ class TsbTuiApp(App):
 
         self.push_screen(LoginScreen())
         self.call_after_refresh(self._start_update_check)
+        if self._file_signal_wanted():
+            # A login from a file: `SIGUSR1` from outside re-checks its lock from the file (Frontend §10.4). It is
+            # handled for every file login, a descriptor one included (there it sends nothing), so the signal never
+            # ends the TUI. POSIX only; in raw mode no key becomes a signal.
+            asyncio.get_running_loop().add_signal_handler(signal.SIGUSR1, self.screen_lock.file_signal)
+
+    def _file_signal_wanted(self) -> bool:
+        return self.file_login is not None and hasattr(signal, "SIGUSR1")
 
     def _start_update_check(self) -> None:
         self._update_worker = self._check_update()
@@ -729,6 +738,8 @@ class TsbTuiApp(App):
 
     def on_unmount(self) -> None:
         self.stop_alerts()
+        if self._file_signal_wanted():
+            asyncio.get_running_loop().remove_signal_handler(signal.SIGUSR1)
 
     async def action_quit(self) -> None:
         """Leave the TUI (D38): `Ctrl-Q` in a full view, Menu ▸ Quit and `^\\ :q`. Nothing is sent to any session and no
@@ -795,11 +806,12 @@ class TsbTuiApp(App):
         screen's own callbacks never touch Textual state from the worker thread.
 
         The request is bound to the client this app holds *now*, at submission (every caller passes a method of
-        `self.client`, taken on this thread in the same call). A sign-out replaces `self.client`, so a request
-        submitted before it runs on the old client, whose cookie jar logout cleared, and never carries the next
-        login's cookie. Its 401 is the old login's answer and nobody is waiting for it: it is dropped here, with no
-        error toast and no trip back to Login over the new login's screen. A caller whose callback must run even
-        then — a future that settles a sign-out or a drive `end` — passes `on_stale_error`, which runs in the
+        `self.client`, taken on this thread in the same call). A sign-out or a 401 replaces `self.client`
+        (`_to_login`), so a request submitted before it runs on the old client (whose cookie jar logout cleared, or
+        whose cookie the core has ended) and never carries the next login's cookie. Its 401 is the old login's
+        answer and nobody is waiting for it: it is dropped here, with no error toast and no trip back to Login over
+        the new login's screen. A caller whose callback must run even then — a future that settles a sign-out or a
+        drive `end`, the end of a re-check from the password file — passes `on_stale_error`, which runs in the
         dropped 401's place instead of `on_error` (it never toasts or navigates)."""
         client = self.client
         generation = self._login_gen
@@ -899,7 +911,7 @@ class TsbTuiApp(App):
         # `call_api` (a 401 on a replaced client is dropped), as before.
         old = self.client
         self.client = self._new_client()
-        self._to_login()
+        self._to_login(fresh_client=False)  # the fresh client is the one installed just above
         generation = self._login_gen
         answered: asyncio.Future[ApiError | HttpError | OSError | None] = asyncio.get_running_loop().create_future()
 
@@ -925,7 +937,7 @@ class TsbTuiApp(App):
                     f"expires.", title="signed out", severity="warning", markup=False)
         return result
 
-    def _to_login(self) -> None:
+    def _to_login(self, *, fresh_client: bool = True) -> None:
         # Imported here, not at module scope: see on_mount's own comment above.
         from .screens.login import LoginScreen
 
@@ -935,6 +947,12 @@ class TsbTuiApp(App):
         if isinstance(self.screen, LoginScreen):
             return
         self._login_gen += 1
+        if fresh_client:
+            # Every login lives on its own client, after a 401 as after a sign-out (which installs its own): a
+            # request still running on the ended login's client — a re-check from the password file among them —
+            # can never carry the next login's cookie, and `call_api` drops its 401 as stale. Drive has already
+            # noted the ended login's client (`notify_api_error`), so its `login_status` keeps asking that one.
+            self.client = self._new_client()
         self.stop_alerts()
         self.permissions = frozenset()
         self.screen_lock.clear()      # the login ended: no lock, no settings, nothing held

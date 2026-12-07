@@ -9,7 +9,7 @@ from typing import Any
 from tsb_contract_client import ApiError
 
 from .._transport import HttpError
-from .commands import DriveError, read_password_file
+from .commands import DriveError, read_password_file, rereadable_password_path
 
 
 class DriveScreenLock:
@@ -30,22 +30,10 @@ class DriveScreenLock:
         self.generation = self.d.app._login_gen
         self.last_command = self.d.app.idle_clock()
         self.locked = False
-        self.path = None
+        self.path = rereadable_password_path(path)
         self.failure = ""
         self.why = ""
         self.lock_reason = ""
-        if path is not None and path != "-":
-            parts = os.path.abspath(path).split("/")
-            descriptor = (path in ("/dev/stdin", "/dev/stdout", "/dev/stderr")
-                          or path.startswith("/dev/fd/")
-                          or (len(parts) > 3 and parts[1] == "proc" and parts[3] == "fd"))
-            if descriptor:
-                return
-            try:
-                if stat.S_ISREG(os.stat(path).st_mode):
-                    self.path = path
-            except OSError:
-                pass
 
     def check(self) -> bool:
         if self.generation != self.d.app._login_gen or self.d.screen() is None:

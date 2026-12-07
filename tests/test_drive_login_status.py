@@ -174,6 +174,7 @@ def test_login_status_poller_401_retains_client(serve, tmp_path) -> None:
 
             live = await rig.cmd("login_status")
             assert live["ok"] is True and live["status"] == 200
+            ended_client = rig.app.client
 
             # Invalidate the session on the server with no attachment event and no probe
             server.logins.clear()
@@ -184,6 +185,10 @@ def test_login_status_poller_401_retains_client(serve, tmp_path) -> None:
                     break
                 await rig.pilot.pause(0.01)
             assert await rig.app_call(lambda: isinstance(rig.app.screen, LoginScreen))
+            # The next login gets a client of its own, and drive keeps the ended login's client, not that new one,
+            # for login_status to ask
+            assert await rig.app_call(lambda: rig.app.client is not ended_client)
+            assert rig.driver.commands._ended_login is ended_client
 
             # login_status answers 401, not not_logged_in
             ans = await rig.cmd("login_status")
