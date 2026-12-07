@@ -49,18 +49,25 @@ removed. The test now fails with `timed out after 10s waiting for the keyboard t
    hidden (the "f" of the placeholder is no longer a separate cell). The baselines show the cursor drawn.
 
 **Change** (`tests/snapshot_support.py`, which every snapshot test goes through):
-- `settle_snapshot` does not settle while a widget on the screen stack has `-active`; it steps 50 ms at a time (the
-  effect ends on a timer, not on a refresh), so it captures the rest state. The failure message names it if it never
-  ends.
-- `settle_snapshot` sets `cursor_blink = False` on every `Input` of the screen stack before each capture, which holds
-  the cursor on its visible state.
+- `settle_snapshot` does not settle while a `Button` on the screen stack has `-active` (`_pressed_buttons` returns
+  `Button` instances only, not every widget carrying that class); it steps 50 ms at a time (the effect ends on a timer,
+  not on a refresh), so it captures the rest state. The failure message names it if it never ends.
+- `settle_snapshot` does not settle while a focused `Input` of the active screen, with `cursor_blink` on, is in its
+  hidden blink phase (`_hidden_cursors`, reading Textual's `_cursor_visible`; textual is pinned). The phase is read in
+  the same synchronous step as the capture, so the settled frame is a visible-phase frame, the state the baselines
+  show. It steps 50 ms at a time; a cursor that never becomes visible ends the bounded wait with
+  `Screen never settled: the cursor of Input(id='...') never became visible after 50 refreshes waiting for <file>`.
+  An earlier version of this change set `cursor_blink = False` on every Input; Qodo rightly noted that it forced the
+  cursor visible and so hid a product change that hides it. That freeze is gone. The baselines are unchanged by this.
 - The four baselines that held the transient state are regenerated at the rest state (`UPDATE_P4_SNAPSHOTS=1`, only
   the `error` and `credential` cases). Each file differs by two lines: the label's fill `#192026` -> `#11181b` and the
   button's background rect row. Review the diff: this is the one change that alters committed expected output.
 
-The other eight snapshot test files (focus, gallery, keys, layout, lists, lists_filter, prompts, new_session) all use the
-same helper. The full set of 375 tests passed unloaded with the new helper against the committed baselines
-(one run, 18 min 49 s), so no other baseline held a press-effect or a hidden-cursor state.
+The eight snapshot test files (focus, gallery, keys, layout, lists, lists_filter, prompts, new_session) all use the
+same helper. After the Qodo round (wait instead of freeze, `Button`-only press check), the seven files other than
+new_session passed unloaded against the committed baselines (333 tests, one run, 16 min 33 s) and new_session passed 20
+of 20 runs; the earlier 375-test run was with the freeze version. No other baseline held a press-effect or a
+hidden-cursor state.
 
 **Mutations (scratch copy outside the tree).**
 - The Create button's variant changed from `primary` to `default`: all four `error`/`credential` snapshots fail with the
@@ -68,15 +75,20 @@ same helper. The full set of 375 tests passed unloaded with the new helper again
 - The filter no longer takes focus on open (so no cursor is drawn): `matches` and `error` snapshots fail at both sizes.
   Caveat: that mutation also stops typing from reaching the filter, so it shows the snapshots can fail on a missing
   focus, not on the cursor glyph alone.
-- Note the freeze forces the cursor visible, so a product bug that only hides the cursor while the Input is focused would
-  not show in a snapshot; a lost focus does.
+- A focused filter whose cursor is stuck hidden (product mutation: `_pause_blink()` after the focus on open, so the
+  cursor stays hidden and the blink timer stops): `error-80x24` and `error-160x45` fail with
+  `Screen never settled: the cursor of Input(id='new-session-filter') never became visible after 50 refreshes waiting
+  for error-<size>.svg`. The `matches` cases still pass under that mutation, because typing into the filter restarts
+  the blink and shows the cursor again; that is the Input working, not a gap in the wait.
 
 ## 3. Evidence
 
 - Red before: above (focus 8/25 and 2/6 under load; snapshot 15/15 under load).
 - Green after, under load, `test_redesign_new_session.py -k "two_size_baselines or r_after"`, 20 runs of 15 tests:
   19 runs fully green; 1 run failed in `[form-size1]` for a third, different cause (section 4).
-- Unloaded, whole `tests/test_redesign_new_session.py` (42 tests), 20 runs in a row: 20 of 20 green (42 passed each).
+- Unloaded, whole `tests/test_redesign_new_session.py` (42 tests), 20 runs in a row: 20 of 20 green (42 passed each),
+  re-run on the final helper (wait, not freeze). The loaded 20-run series above was on the freeze version and was not
+  repeated on the wait version.
 
 ## 4. A third flake, not fixed (outside the brief)
 
@@ -90,7 +102,8 @@ demand and did not touch the product. It needs a decision on where the guard bel
 
 ## 5. Not run / not verified
 
-- `tests/snapshot_support.py` is shared by eight test files; only `test_redesign_new_session.py` was repeated 20 times.
+- `tests/snapshot_support.py` is shared by eight test files; only `test_redesign_new_session.py` was repeated 20 times,
+  and the other seven were run once, unloaded. The wait version was not run under load.
 - The same wait-for-focus gap may exist in `test_the_add_target_watch_bounds_and_shows_the_inventory_state`: it reads
   `focused.id` after one `pilot.pause()` instead of a `wait_until`. It did not fail under load in these runs, so I left
   it.

@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
-from textual.widgets import Input
+from textual.widgets import Button, Input
 
 from tsb_tui.widgets.canvas import Canvas
 
@@ -28,26 +28,27 @@ def _pending_canvas_paints(app) -> list[tuple[Canvas, float]]:
     return pending
 
 
-def _freeze_cursor_blink(app) -> None:
-    """Hold every Input's cursor on its visible state.
+def _hidden_cursors(app) -> list[Input]:
+    """Return the focused Inputs of the active screen that blink and are in their hidden phase.
 
-    Textual blinks a focused Input's cursor on a 0.5 s timer that never rests, so two captures of the same state
-    differ by the phase they land in. The committed baselines show the cursor drawn; a screen that stopped drawing it
-    would still differ from them.
+    Textual blinks a focused Input's cursor on a 0.5 s timer that never rests, so a capture lands in either phase. The
+    committed baselines show the cursor drawn, so a capture is taken only in the visible phase. An Input whose cursor
+    stays hidden is not waited out into agreement with a baseline: it keeps this list non-empty until the bounded wait
+    ends and fails there. `_cursor_visible` is Textual's own blink state (textual is pinned in pyproject.toml).
     """
-    screens = getattr(app, "screen_stack", None)
-    if not screens:
-        screen = getattr(app, "screen", None)
-        screens = [screen] if screen is not None else []
-    for screen in screens:
-        if hasattr(screen, "query"):
-            for field in screen.query(Input):
-                if field.cursor_blink:
-                    field.cursor_blink = False
+    screen = getattr(app, "screen", None)
+    if screen is None or not hasattr(screen, "query"):
+        return []
+    return [field for field in screen.query(Input)
+            if field.is_attached and field.has_focus and field.cursor_blink and not field._cursor_visible]
+
+
+def _describe(field: Input) -> str:
+    return f"{type(field).__name__}(id={field.id!r})"
 
 
 def _pressed_buttons(app) -> list:
-    """Return attached widgets on the screen stack that are inside their press effect.
+    """Return attached Buttons on the screen stack that are inside their press effect.
 
     `Button.press()` adds `-active` and a timer (`active_effect_duration`, 0.2 s) removes it, so for that window the
     button is painted in a colour it never rests in. A capture inside the window is a timing accident, not a state.
@@ -59,7 +60,7 @@ def _pressed_buttons(app) -> list:
     pressed = []
     for screen in screens:
         if hasattr(screen, "walk_children"):
-            pressed.extend(w for w in screen.walk_children() if w.is_attached and w.has_class("-active"))
+            pressed.extend(b for b in screen.walk_children(Button) if b.is_attached and b.has_class("-active"))
     return pressed
 
 
@@ -76,8 +77,8 @@ async def settle_snapshot(
     normalizer: Callable[[str], str] | None = None,
     timeout_refreshes: int = 50,
 ) -> str:
-    """Capture screenshots waiting bounded until two consecutive frames one app refresh apart are identical and no
-    button is inside its press effect."""
+    """Capture screenshots waiting bounded until two consecutive frames one app refresh apart are identical, no
+    button is inside its press effect and every blinking focused Input shows its cursor."""
 
     def capture() -> str:
         svg = app.export_screenshot(title=title, simplify=simplify)
@@ -88,7 +89,6 @@ async def settle_snapshot(
     def norm(svg_text: str) -> str:
         return normalizer(svg_text) if normalizer is not None else svg_text
 
-    _freeze_cursor_blink(app)
     prev = capture()
     prev_norm = norm(prev)
     settled = None
@@ -97,15 +97,16 @@ async def settle_snapshot(
         if pending:
             delay = max(interval for _, interval in pending) + 0.005
             await pilot.pause(delay)
-        elif _pressed_buttons(app):
-            await pilot.pause(0.05)  # a press effect ends on a timer, not on a refresh
+        elif _pressed_buttons(app) or _hidden_cursors(app):
+            # A press effect and a blink phase end on timers, not on a refresh.
+            await pilot.pause(0.05)
         else:
             await pilot.pause()
-        _freeze_cursor_blink(app)
         curr = capture()
+        hidden = _hidden_cursors(app)  # read in the same step as the capture, so the phase is the one captured
         curr_norm = norm(curr)
         pending_after = _pending_canvas_paints(app)
-        if curr_norm == prev_norm and not pending_after and not _pressed_buttons(app):
+        if curr_norm == prev_norm and not pending_after and not _pressed_buttons(app) and not hidden:
             settled = curr
             break
         prev = curr
@@ -117,6 +118,8 @@ async def settle_snapshot(
             if _pending_canvas_paints(app)
             else "a button inside its press effect"
             if _pressed_buttons(app)
+            else "the cursor of " + ", ".join(_describe(f) for f in _hidden_cursors(app)) + " never became visible"
+            if _hidden_cursors(app)
             else "consecutive captures differed"
         )
         raise AssertionError(
