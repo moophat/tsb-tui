@@ -7,6 +7,8 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
+from textual.widgets import Input
+
 from tsb_tui.widgets.canvas import Canvas
 
 
@@ -26,6 +28,41 @@ def _pending_canvas_paints(app) -> list[tuple[Canvas, float]]:
     return pending
 
 
+def _freeze_cursor_blink(app) -> None:
+    """Hold every Input's cursor on its visible state.
+
+    Textual blinks a focused Input's cursor on a 0.5 s timer that never rests, so two captures of the same state
+    differ by the phase they land in. The committed baselines show the cursor drawn; a screen that stopped drawing it
+    would still differ from them.
+    """
+    screens = getattr(app, "screen_stack", None)
+    if not screens:
+        screen = getattr(app, "screen", None)
+        screens = [screen] if screen is not None else []
+    for screen in screens:
+        if hasattr(screen, "query"):
+            for field in screen.query(Input):
+                if field.cursor_blink:
+                    field.cursor_blink = False
+
+
+def _pressed_buttons(app) -> list:
+    """Return attached widgets on the screen stack that are inside their press effect.
+
+    `Button.press()` adds `-active` and a timer (`active_effect_duration`, 0.2 s) removes it, so for that window the
+    button is painted in a colour it never rests in. A capture inside the window is a timing accident, not a state.
+    """
+    screens = getattr(app, "screen_stack", None)
+    if not screens:
+        screen = getattr(app, "screen", None)
+        screens = [screen] if screen is not None else []
+    pressed = []
+    for screen in screens:
+        if hasattr(screen, "walk_children"):
+            pressed.extend(w for w in screen.walk_children() if w.is_attached and w.has_class("-active"))
+    return pressed
+
+
 async def settle_snapshot(
     app,
     pilot,
@@ -39,7 +76,8 @@ async def settle_snapshot(
     normalizer: Callable[[str], str] | None = None,
     timeout_refreshes: int = 50,
 ) -> str:
-    """Capture screenshots waiting bounded until two consecutive frames one app refresh apart are identical."""
+    """Capture screenshots waiting bounded until two consecutive frames one app refresh apart are identical and no
+    button is inside its press effect."""
 
     def capture() -> str:
         svg = app.export_screenshot(title=title, simplify=simplify)
@@ -50,6 +88,7 @@ async def settle_snapshot(
     def norm(svg_text: str) -> str:
         return normalizer(svg_text) if normalizer is not None else svg_text
 
+    _freeze_cursor_blink(app)
     prev = capture()
     prev_norm = norm(prev)
     settled = None
@@ -58,12 +97,15 @@ async def settle_snapshot(
         if pending:
             delay = max(interval for _, interval in pending) + 0.005
             await pilot.pause(delay)
+        elif _pressed_buttons(app):
+            await pilot.pause(0.05)  # a press effect ends on a timer, not on a refresh
         else:
             await pilot.pause()
+        _freeze_cursor_blink(app)
         curr = capture()
         curr_norm = norm(curr)
         pending_after = _pending_canvas_paints(app)
-        if curr_norm == prev_norm and not pending_after:
+        if curr_norm == prev_norm and not pending_after and not _pressed_buttons(app):
             settled = curr
             break
         prev = curr
@@ -73,6 +115,8 @@ async def settle_snapshot(
         waited_for = (
             "pending canvas paint"
             if _pending_canvas_paints(app)
+            else "a button inside its press effect"
+            if _pressed_buttons(app)
             else "consecutive captures differed"
         )
         raise AssertionError(

@@ -791,6 +791,9 @@ def test_r_after_a_not_found_refusal_refetches_the_list(serve, wait_until):
             app.screen.query_one("#create-button").press()
             await wait_until(pilot, lambda: "is no longer in your list" in "\n".join(_screen_lines(app)),
                              "the refusal line")
+            # The refusal line and the focus move are separate steps (`focus()` lands a message turn later).
+            await wait_until(pilot, lambda: getattr(app.screen.focused, "id", None) == "create-button",
+                             "the keyboard to leave the filter for Create")
             assert app.screen.focused.id == "create-button", app.screen.focused
             before = len([p for m, p, _ in served.requests if p.split("?")[0] == "/targets"])
             await pilot.press("r")
