@@ -28,3 +28,58 @@ def test_gallery_regeneration_is_opt_in(tmp_path):
     assert regenerated.returncode == 0, regenerated.stdout + regenerated.stderr
     assert (destination / baseline.name).read_text(encoding="utf-8").lstrip().startswith("<svg")
     assert baseline.read_bytes() == before
+
+
+def test_alternate_regeneration_variable_survives_pinned_environment(tmp_path, monkeypatch):
+    import asyncio
+    import importlib
+
+    import snapshot_support
+
+    destination = tmp_path / "alternate"
+    monkeypatch.setenv("TSB_TUI_ALTERNATE_SNAPSHOTS", str(destination))
+    importlib.reload(snapshot_support)
+    monkeypatch.delenv("TSB_TUI_ALTERNATE_SNAPSHOTS")
+
+    class App:
+        def export_screenshot(self, **kwargs):
+            return "<svg>" + "x" * 500 + "</svg>"
+
+    class Pilot:
+        async def pause(self, *args):
+            pass
+
+    try:
+        asyncio.run(snapshot_support.settle_snapshot(
+            App(), Pilot(), tmp_path / "baseline.svg", "test", regen_env="TSB_TUI_ALTERNATE_SNAPSHOTS"
+        ))
+        assert (destination / "baseline.svg").read_text().startswith("<svg>")
+    finally:
+        importlib.reload(snapshot_support)
+
+
+def test_normal_capture_never_writes(tmp_path, monkeypatch):
+    import asyncio
+
+    import snapshot_support
+
+    svg = "<svg>" + "x" * 500 + "</svg>"
+    baseline = tmp_path / "baseline.svg"
+    baseline.write_text(svg)
+
+    class App:
+        def export_screenshot(self, **kwargs):
+            return svg
+
+    class Pilot:
+        async def pause(self, *args):
+            pass
+
+    def unexpected_write(*args, **kwargs):
+        raise AssertionError("normal capture attempted to write a snapshot")
+
+    monkeypatch.delitem(snapshot_support._REGEN_ENV, "TSB_TUI_SNAPSHOT_DIR", raising=False)
+    monkeypatch.setattr(Path, "write_text", unexpected_write)
+    asyncio.run(snapshot_support.settle_snapshot(
+        App(), Pilot(), baseline, "test", regen_env="TSB_TUI_SNAPSHOT_DIR"
+    ))
