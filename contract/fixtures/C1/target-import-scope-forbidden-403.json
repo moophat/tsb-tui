@@ -10,14 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: The destination right (share present or absent), no fallback. Also checks out-of-filter create and matched update have the same fixed refusal and no effects."
+      "test": "core"
     }
   ],
   "description": "The destination right (share present or absent), no fallback. Shared preview and commit refuse the whole batch for either an out-of-filter create or an out-of-filter matched update, without disclosing the match.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/error.schema.json",
     "instances": [

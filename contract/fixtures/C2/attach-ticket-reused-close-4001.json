@@ -7,10 +7,7 @@
   "kind": "ws",
   "grade": "live",
   "description": "A ticket is one-time: once it has opened an attach, presenting it again is refused with 4001, so a ticket copied out of a client after use is worthless.",
-  "corpus": [
-    "decision 5.34",
-    "spine plan.md §3 C1"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

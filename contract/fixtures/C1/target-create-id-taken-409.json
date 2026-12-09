@@ -8,12 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "A create naming an id held by any source is 409 target_id_taken and writes nothing: a duplicate would make both sources fail to load under the existing inventory identity rule.",
-  "corpus": [
-    "Storage §3.5",
-    "Storage §9",
-    "Storage §10.1",
-    "Contract §4"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

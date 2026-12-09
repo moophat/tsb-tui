@@ -10,14 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "core/internal/httpapi/targets_write_test.go — TestTheIndexWaitIsBoundedAndSays503WithTheFileWritten: hold the index writer so the bound expires; assert the target file and matching target.create audit line exist before the 503 is returned, with detail.source tsb and field names only"
+      "test": "core"
     }
   ],
   "description": "After the target file lands, its audit line is written before the index wait. Hold index apply beyond the bound: the caller receives 503 inventory_unavailable saying the change took effect and is audited but is not yet listed, and the target.create audit line is already present. The U2 provider test must inspect that line, not just the HTTP response. If audit fails instead, 500 internal_error takes precedence and no index wait changes it.",
-  "corpus": [
-    "Storage §10.1",
-    "Contract §13"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

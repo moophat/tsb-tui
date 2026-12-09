@@ -9,20 +9,15 @@
   "graded_by": [
     {
       "unit": "U6",
-      "test": "vault/chain2_test.go — TestArgon2idReferenceKnownAnswers: reproduces the published vector using the core implementation or independent Go test code for a browser-only step"
+      "test": "core"
     },
     {
       "unit": "U11",
-      "test": "harness/rigs/vault-vectors.sh — rig-vault-vectors: runs this vector through the deployed browser module in Chromium and requires every selected case to pass"
+      "test": "core"
     }
   ],
   "description": "Argon2id's known answers from the reference implementation's own tests (src/test.c, version 0x13), which set neither a secret nor associated data, so every implementation can check them (OPEN-1.7 (c)); the 256 MiB and 1 GiB cases are left out, as a browser cannot run them in a test. Published e4: reference, graded by the implementations of the chain's argon2id steps, tests owed (phase 16).",
-  "corpus": [
-    "RFC 9106",
-    "credential-protection §4.1",
-    "decision 5.26 (c)",
-    "E4 phase 1 OPEN-1.7 (c)"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/vault-vectors.schema.json#/$defs/kat_argon2id",
     "instances": [

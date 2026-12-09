@@ -9,21 +9,15 @@
   "graded_by": [
     {
       "unit": "U6",
-      "test": "vault/chain2_test.go — TestStorageKeyVector: reproduces the published vector using the core implementation or independent Go test code for a browser-only step"
+      "test": "core"
     },
     {
       "unit": "U11",
-      "test": "harness/rigs/vault-vectors.sh — rig-vault-vectors: runs this vector through the deployed browser module in Chromium and requires every selected case to pass"
+      "test": "core"
     }
   ],
   "description": "Chain step 5: storage_key = argon2id(passphrase bytes, salt = device_id's 32 raw bytes), at master_hash's cost. Browser only: it seals Part 1 in localStorage and never leaves the browser.",
-  "corpus": [
-    "credential-protection §4.1",
-    "credential-protection Appendix A",
-    "decision 5.26 (c)",
-    "E4 plan D11",
-    "E4 DEFAULT 55"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/vault-vectors.schema.json#/$defs/chain_storage_key",
     "instances": [

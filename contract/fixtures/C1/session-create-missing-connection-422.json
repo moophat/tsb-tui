@@ -7,10 +7,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "connection is required: a create request without it is refused with 422, so no surface can leave the reuse-or-new choice to a broker default (Contract §15.3; the broker presents choices and does not pick, §12).",
-  "corpus": [
-    "Contract §15.3",
-    "Contract §12"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

@@ -10,14 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: The release serves the proposed patterns verbatim and does not compile them."
+      "test": "core"
     }
   ],
   "description": "The ten release catalogue proposals are served verbatim. Provider tests cover exact catalogue and non-compiling bounded patterns.",
-  "corpus": [
-    "Storage \u00a73.6",
-    "Contract \u00a76"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

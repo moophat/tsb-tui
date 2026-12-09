@@ -7,12 +7,7 @@
   "kind": "rest",
   "grade": "reference",
   "description": "A telnet connection carries one session, ever. Create on a telnet target opens its connection and its one session; a reuse of that connection while it is up is refused by its worker, and the create is answered as any open the worker refuses: 502 target_connect_failed, leaving the connection and its session as they were. The fixture needs a telnet target the principal can see, with a credential that resolves. The live shape is owed by the E3 core plan: the contract's stub provider answers every live fixture of the profile, and no live fixture names a telnet target, so this one is graded by the core's own test.",
-  "corpus": [
-    "Contract §15.2",
-    "Contract §15.3",
-    "session model §5",
-    "session-open step 4"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",
@@ -95,7 +90,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed by the E3 core plan"
+      "test": "core"
     }
   ]
 }

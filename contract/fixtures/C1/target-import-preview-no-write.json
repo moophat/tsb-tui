@@ -10,22 +10,19 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: preview does not write files, vault, profile, audit or index, and reserves no ID."
+      "test": "core"
     },
     {
       "unit": "U5",
-      "test": "owed: preview does not write files, vault, profile, audit or index, and reserves no ID."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: preview does not write files, vault, profile, audit or index, and reserves no ID."
+      "test": "core"
     }
   ],
   "description": "Preview a synthetic target export without writes or ID reservation; provider tests inspect all persistence boundaries.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

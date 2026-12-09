@@ -10,22 +10,19 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Provider tests every durable boundary and distinguishes known from unknown effects."
+      "test": "core"
     },
     {
       "unit": "U5",
-      "test": "owed: Provider tests every durable boundary and distinguishes known from unknown effects."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: Provider tests every durable boundary and distinguishes known from unknown effects."
+      "test": "core"
     }
   ],
   "description": "Provider tests every durable boundary and distinguishes known from unknown effects.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/error.schema.json",
     "instances": [

@@ -7,10 +7,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "GET /sessions lists the sessions the principal may see and GET /sessions/{id} returns one record; an unknown id is 404 session_not_found. A surface whose client died finds its session again this way: the broker keeps the session, the surface is disposable.",
-  "corpus": [
-    "Contract §3",
-    "Contract §2"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

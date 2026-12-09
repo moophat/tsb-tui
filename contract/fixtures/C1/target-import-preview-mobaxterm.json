@@ -8,10 +8,7 @@
   "kind": "rest",
   "grade": "reference",
   "description": "Synthetic credential-free mobaxterm export: verify the native reference and sanitized SSH preview. Broader mapping and loss cases remain owed.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",
@@ -94,7 +91,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: map observed MobaXterm samples; real-export verification remains a release gate."
+      "test": "core"
     }
   ]
 }

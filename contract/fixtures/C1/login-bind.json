@@ -10,23 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2's handler tests in core/ (against C7, over a fake vault); E4 phase 6 (U2: auth, locks and the vault and device HTTP handlers over a fake vault); the test is named in phase 16"
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: U6's tests in vault/; E4 phases 7-9 (U6: vault core, device trust, org tier and grants); the test is named in phase 16"
+      "test": "core"
     }
   ],
   "description": "Tie this login to a trusted device, once (DEFAULT 39): after the password login, a login.bind challenge for the device, signed by its key. A device not on the allowlist is 403 device_not_trusted; a login already tied is refused at issue, 409 challenge_failed. A body without a signature is 422.",
-  "corpus": [
-    "credential-protection Amendment 2026-09-14",
-    "credential-protection §5.2",
-    "credential-protection §5.3",
-    "credential-protection §7.2",
-    "device-trust",
-    "E4 DEFAULT 39",
-    "login"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

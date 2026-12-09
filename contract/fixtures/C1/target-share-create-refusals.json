@@ -10,16 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: TestAShareListNeedsTargetPrivateAndNeverFallsBack"
+      "test": "core"
     }
   ],
   "description": "POST /targets with share refusals: caller not named 422, kind entry 422, unknown account 422 with fixed text echoing no name, supplied id 422, empty list 422.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Storage \u00a710.1b",
-    "Contract \u00a74",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

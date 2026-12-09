@@ -10,27 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: TestTheNamedSeeAnOwnTargetWithoutDiscoverOrFilters"
-    },
-    {
-      "unit": "U2",
-      "test": "owed: TestOwnerDisableHidesFromEveryoneNamed"
-    },
-    {
-      "unit": "U2",
-      "test": "owed: TestRemovingANameEndsNoSession"
-    },
-    {
-      "unit": "U2",
-      "test": "owed: TestMembershipIsCheckedAgainstTheParsedInventory"
+      "test": "core"
     }
   ],
   "description": "User creates own target with peer in share list; peer sees it in get and list with share and owner; user removes peer from list; peer gets absent-equivalent 404.",
-  "corpus": [
-    "Storage §3.5",
-    "Storage §10.1b",
-    "Contract §4"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

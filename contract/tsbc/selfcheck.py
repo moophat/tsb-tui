@@ -10,18 +10,28 @@ from __future__ import annotations
 
 import base64
 import copy
+import importlib.util
 import json
 import math
 import posixpath
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from . import profiles
-from .fixtures import GRADED_BY_INDEX, Fixture, contract_version, load_fixtures
+from .fixtures import (
+    CONTRACT_SEAMS,
+    GRADED_BY_INDEX,
+    Fixture,
+    TreeError,
+    contract_version,
+    is_surface_tree,
+    load_fixtures,
+    tree_seams,
+)
 from .schema import (
     Registry,
     SchemaError,
@@ -71,8 +81,8 @@ SCANNED_FILES = ("README.md", "CONTRACT_VERSION")
 CREDENTIAL_KEYS = frozenset({"password", "current_password", "new_password", "key", "passphrase", "ticket", "private_key", "secret",
                              # from the vault release (E4 DEFAULT 44): the halves, the hash and the two keys
                              "part1", "part2", "master_hash", "storage_key", "encryption_key",
-                             # from Release B (the device login): `answers`, read as "each string of the list" — C2
-                             # device_login_answer and C3 auth_answer; _leaves already walks into the list
+                             # from Release B (the device login): `answers`, read as "each string of the list" — the
+                             # C2 device_login_answer frame; _leaves already walks into the list
                              "answers"})
 PLACEHOLDER_VALUE = re.compile(r"^\$\{[a-z][a-z0-9_]*\}$")
 # The published C7 vector files (E4 DEFAULT 44): a known-answer vector copied from a standard (kat-*) or a step of
@@ -101,47 +111,29 @@ def _leaves(node: Any, where: str):
 
 
 
-def _integrity_identity(event: dict) -> str | None:
-    """Only an exact boundary-derived integrity identity is non-credential `detail.key`."""
-    if event.get("action") != "recording.output_incomplete":
-        return None
-    sid, detail = event.get("session_id"), event.get("detail")
-    if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", sid):
-        return None
-    if not isinstance(detail, dict) or type(detail.get("version")) is not int or detail["version"] != 1:
-        return None
-    kind = detail.get("kind")
-    if not isinstance(kind, str):
-        return None
-    fields = {"extent": ("from_seq", "through_seq", "from_byte", "through_byte"),
-              "unconfirmed": ("baseline_seq", "baseline_bytes")}
-    if kind in fields:
-        values = [detail.get(f) for f in fields[kind]]
-        if any(type(v) is not int or not 0 <= v <= 0xFFFFFFFFFFFFFFFF for v in values):
-            return None
-        return f"ri1:{sid}:{'e' if kind == 'extent' else 'u'}:" + ":".join(map(str, values))
-    if kind in ("continuation", "continuation_unconfirmed"):
-        generation = detail.get("generation")
-        if type(generation) is not int or not 1 <= generation <= 0xFFFFFFFFFFFFFFFF:
-            return None
-        return f"ri1:{sid}:{'c' if kind == 'continuation' else 'q'}:{generation}"
-    if kind in ("sealed", "not_recorded"):
-        return f"ri1:{sid}:{'s' if kind == 'sealed' else 'n'}"
-    if kind == "unrecorded":
-        return f"ri1:{sid}:u:null:null"
-    return None
+# Functions that may exempt a `detail.key` from the credential-key rule: each is given the event holding the
+# `detail` and returns the key's own value when it is one that is not a credential. Empty in a tree that carries
+# no private module (`_private`, below), which registers the one the whole tree has.
+DETAIL_KEY_EXEMPTIONS: list[Callable[[dict], str | None]] = []
 
-def credential_problems(node: Any, *, placeholders: bool, where: str = "$") -> list[str]:
+
+def credential_problems(node: Any, *, placeholders: bool, where: str = "$",
+                        exemptions: Iterable[Callable[[dict], str | None]] | None = None) -> list[str]:
     """Every value under a credential-named key that is not synthetic — the key's own value, or
-    anything nested in it, so a credential cannot hide in a list or an object. Never quotes it."""
+    anything nested in it, so a credential cannot hide in a list or an object. Never quotes it.
+    `exemptions` are the `detail.key` exemptions in force (default: DETAIL_KEY_EXEMPTIONS)."""
+    if exemptions is None:
+        exemptions = DETAIL_KEY_EXEMPTIONS
     problems = []
     if isinstance(node, dict):
         for key, value in node.items():
             here = f"{where}.{key}"
             if key == "detail" and isinstance(value, dict):
-                identity = _integrity_identity(node)
-                if identity is not None and value.get("key") == identity:
-                    value = {k: v for k, v in value.items() if k != "key"}
+                for exempt in exemptions:
+                    identity = exempt(node)
+                    if identity is not None and value.get("key") == identity:
+                        value = {k: v for k, v in value.items() if k != "key"}
+                        break
             if key in CREDENTIAL_KEYS:
                 allowed = "a documented synthetic constant" + (" or a ${placeholder}" if placeholders else "")
                 for path, leaf in _leaves(value, here):
@@ -150,10 +142,11 @@ def credential_problems(node: Any, *, placeholders: bool, where: str = "$") -> l
                     if not synthetic:
                         problems.append(f"{path}: a credential-named value must be {allowed}")
             else:
-                problems += credential_problems(value, placeholders=placeholders, where=here)
+                problems += credential_problems(value, placeholders=placeholders, where=here, exemptions=exemptions)
     elif isinstance(node, list):
         for i, item in enumerate(node):
-            problems += credential_problems(item, placeholders=placeholders, where=f"{where}[{i}]")
+            problems += credential_problems(item, placeholders=placeholders, where=f"{where}[{i}]",
+                                            exemptions=exemptions)
     return problems
 
 
@@ -303,6 +296,10 @@ class Context:
     report: Report
     fixtures: list[Fixture]
 
+    @property
+    def surface(self) -> bool:
+        return is_surface_tree(self.root)
+
 
 KindCheck = Callable[[Fixture, Context], None]
 CoverageCheck = Callable[[Context], None]
@@ -332,43 +329,42 @@ def check_instance(fx: Fixture, ctx: Context) -> None:
 
 KIND_CHECKS["instance"] = check_instance
 
-# Which schema documents each fixture kind exercises, beyond an instance fixture's own `schema`.
+
+def _kept(check: Callable) -> bool:
+    """Whether a registered check is one a surface tree is held to: defined in this module or in the C1/C2
+    grader. The registries are shared by everything that has been imported, so what a surface tree runs is chosen
+    by this, never by what happens to be registered (a whole tree checked earlier in the process registers more)."""
+    return getattr(check, "__module__", None) in (__name__, f"{__package__}._exchange")
+
+
+def _active(checks: Iterable[Callable], surface: bool) -> list[Callable]:
+    """The registered `checks` that apply to the tree: all of them, in order, for a whole tree."""
+    return [check for check in checks if not surface or _kept(check)]
+
+# Which schema documents each fixture kind exercises, beyond an instance fixture's own `schema`. A tree that
+# carries `_private` registers the rest of the kinds there.
 KIND_ROOTS = {
     "rest": ("openapi/tsb.openapi.json",),
     "ws": ("openapi/tsb.openapi.json", "schemas/ws-frames.schema.json"),
-    "conn-control": ("schemas/ipc-control.schema.json",),
-    "supervisor-control": ("schemas/supervisor.schema.json",),
-    "c3-frames": ("schemas/ipc-data-frame.schema.json",),
-    "c8-recording": ("schemas/ttyrec.schema.json",),
-    "c4-vt-frames": ("schemas/vt-ipc.schema.json", "schemas/ipc-data-frame.schema.json"),
-    "c3-to-c8": ("schemas/ipc-data-frame.schema.json", "schemas/ttyrec.schema.json"),
-    "c5-rediscovery": ("schemas/worker-manifest.schema.json", "schemas/supervisor-manifest.schema.json"),
-    "c5-rediscovery-v0.2": ("schemas/worker-manifest.schema.json", "schemas/supervisor-manifest.schema.json",
-                            "schemas/spool-entry.schema.json"),
-    "c8-compare": ("schemas/ttyrec.schema.json",),
-    "inventory-layout": ("schemas/inventory-target.schema.json",),
-    "inventory-yaml-mapping": ("schemas/inventory-target.schema.json",),
-    "inventory-write-then-observe": ("schemas/inventory-target.schema.json",),
-    "inventory-bulk-swap": ("schemas/inventory-target.schema.json",),
 }
+KEPT_KIND_ROOTS = dict(KIND_ROOTS)  # what a surface tree has: `_private` adds the rest to KIND_ROOTS
 # Not wire contracts: the format of fixture files, of a harness's artefacts directory, and of the
 # graded_by side index (the schema is a schema of its own file, not of anything that crosses C1-C8).
 RUNNER_SCHEMAS = frozenset({FIXTURE_SCHEMA, "schemas/artifacts-collected.schema.json",
                             "schemas/graded-by.schema.json"})
-AUDIT_SCHEMA = "schemas/audit-event.schema.json"
 
 
-def _roots(fx: Fixture) -> tuple[str, ...]:
+def _roots(fx: Fixture, surface: bool = False) -> tuple[str, ...]:
     case = fx.case
     if fx.kind == "instance":
         return (case.get("schema", "").split("#", 1)[0],)
     key = {"sequence": "socket", "bytes": "format", "transform": "transform"}.get(fx.kind)
-    return KIND_ROOTS.get(case.get(key) if key else fx.kind, ())
+    return (KEPT_KIND_ROOTS if surface else KIND_ROOTS).get(case.get(key) if key else fx.kind, ())
 
 
 def schema_coverage(ctx: Context) -> None:
     """Every wire schema is reached, through $refs, from some fixture."""
-    reached, todo = set(), [r for fx in ctx.fixtures for r in _roots(fx)]
+    reached, todo = set(), [r for fx in ctx.fixtures for r in _roots(fx, ctx.surface)]
     while todo:
         name = todo.pop()
         if name in reached or name not in ctx.registry.docs:
@@ -383,22 +379,6 @@ def schema_coverage(ctx: Context) -> None:
             ctx.report.fail("coverage", f"{name} is exercised by no fixture")
 
 
-def audit_coverage(ctx: Context) -> None:
-    """Every audit action has at least one valid example line."""
-    doc = ctx.registry.docs.get(AUDIT_SCHEMA)
-    if doc is None:
-        return
-    actions = set()
-    for family in doc["$defs"].values():
-        action = family.get("properties", {}).get("action", {})
-        actions |= set(action.get("enum", [])) | ({action["const"]} if "const" in action else set())
-    shown = {inst["doc"].get("action") for fx in ctx.fixtures
-             if fx.kind == "instance" and fx.case.get("schema") == AUDIT_SCHEMA
-             for inst in fx.case["instances"] if inst["valid"] and isinstance(inst["doc"], dict)}
-    for action in sorted(actions - shown):
-        ctx.report.fail("coverage", f"audit action {action!r} has no valid example in a fixture")
-
-
 def grade_rules(ctx: Context) -> None:
     """How each fixture is graded is itself checked: a required-green fixture that only a provider
     can grade names that provider's test, and a `with:` fixture leans on one that a run grades."""
@@ -406,8 +386,11 @@ def grade_rules(ctx: Context) -> None:
     for name in sorted(n for n, c in names.items() if c > 1):
         ctx.report.fail("fixtures", f"fixture name {name!r} is used more than once (with: grades name fixtures)")
     by_name = {fx.name: fx for fx in ctx.fixtures}
+    surface = ctx.surface
     for fx in ctx.fixtures:
         required = fx.mark.get("required-green")
+        if surface and fx.grade.startswith("artifacts:"):
+            ctx.report.fail(fx.rel, f"{fx.grade}: a surface tree has no grader for collected artefacts")
         if fx.grade == "reference":
             if required and not fx.doc.get("graded_by"):
                 ctx.report.fail(fx.rel, "a required-green reference fixture must name the provider test that "
@@ -425,7 +408,7 @@ def grade_rules(ctx: Context) -> None:
                 ctx.report.fail(fx.rel, f"{fx.grade}: that fixture is not required green by {required}")
 
 
-COVERAGE_CHECKS.extend([schema_coverage, audit_coverage, grade_rules])
+COVERAGE_CHECKS.extend([schema_coverage, grade_rules])
 
 
 # ---- the graded_by side index -----------------------------------------------------------------
@@ -464,11 +447,14 @@ def index_rules(ctx: Context) -> None:
     naming a unit the fixture's own `graded_by` does not, or a required-green reference fixture
     with no entry at all is a citation a run cannot grade.
 
-    A published-only fixture is not asked for an entry: at e1 nothing grades C3 `reattach-non-pty`
-    (no v0.2 worker opens a non-PTY session), so requiring one would name a test that cannot exist.
+    A published-only fixture is not asked for an entry: at e1 nothing grades a
+    reference fixture about a non-PTY session (no v0.2 worker opens one), so requiring an entry would name
+    a test that cannot exist.
     An entry that is owed is the index recording that no test exists yet, and the grading rule
     never grades on it; what self-check holds it to is the epoch the claim is already due.
     """
+    if ctx.surface:  # a surface tree has no index to check a citation against (`surface_rules` refuses one)
+        return
     index = load_index(ctx.root, ctx.registry, ctx.report)
     by_name = {f"{fx.seam}/{fx.name}": fx for fx in ctx.fixtures}
     for label, entries in sorted(index.items()):
@@ -507,6 +493,8 @@ def owed_rules(ctx: Context) -> None:
     """An owed entry is never graded, so it may not sit on a fixture a closed epoch already
     requires green: at e0 and e1 the claim is already due, and refusing owed there is what keeps
     an unfinished plan from being graded at the epoch that said it was done."""
+    if ctx.surface:
+        return
     index = load_index(ctx.root, ctx.registry)
     by_name = {f"{fx.seam}/{fx.name}": fx for fx in ctx.fixtures}
     for label, entries in sorted(index.items()):
@@ -659,7 +647,8 @@ def schema_problems(registry: Registry) -> tuple[list[str], int]:
 
 def _check_fixture(fx: Fixture, ctx: Context) -> None:
     if not is_vector_file(fx.rel):  # a published vector file is exempt by path (DEFAULT 44), nothing else is
-        for problem in credential_problems(fx.doc, placeholders=True):  # even in a malformed fixture
+        for problem in credential_problems(fx.doc, placeholders=True,  # even in a malformed fixture
+                                           exemptions=() if ctx.surface else None):
             ctx.report.fail(fx.rel, problem)
     errors = ctx.registry.validate(fx.doc, FIXTURE_SCHEMA)
     if errors:
@@ -673,6 +662,8 @@ def _check_fixture(fx: Fixture, ctx: Context) -> None:
     for problem in profiles.check_mark(fx.doc["mark"]):
         ctx.report.fail(fx.rel, problem)
     check = KIND_CHECKS.get(fx.kind)
+    if check is not None and ctx.surface and not _kept(check):
+        check = None
     if check is None:
         ctx.report.fail(fx.rel, f"no self-check exists for kind {fx.kind!r}")
         return
@@ -691,12 +682,34 @@ def _stray_binaries(root: Path, fixtures: list[Fixture], report: Report) -> None
             report.fail(path.relative_to(root).as_posix(), "no fixture references this byte file")
 
 
+def surface_rules(ctx: Context) -> None:
+    """What a surface tree may not hold, whether or not any fixture loads: the graded_by index (a link
+    named for it counts). Not a registered check: it applies to the tree, and the registries are shared."""
+    if not ctx.surface:
+        return
+    index = ctx.root / "fixtures" / GRADED_BY_INDEX
+    if index.exists() or index.is_symlink():
+        ctx.report.fail(f"fixtures/{GRADED_BY_INDEX}", "a surface tree carries no graded_by index")
+
+
 def run(root: Path, profile: str | None = None) -> Report:
-    # Each module registers its checks on import: C1/C2, the byte formats, C3 control, artefacts.
-    from . import _binfmt, _exchange, _ipc, artifacts  # noqa: F401
+    report = Report()
+    try:
+        tree_seams(root)  # a CONTRACT_SEAMS that is not exactly what a surface tree carries is no tree to check
+    except TreeError as exc:
+        report.fail(CONTRACT_SEAMS, str(exc))
+        return report
+    # Each module registers its checks on import: C1/C2 always; for a whole tree the byte formats, the IPC
+    # models and the artefacts too, through the private module, which a surface tree does not carry.
+    if is_surface_tree(root):
+        from . import _exchange  # noqa: F401
+    elif _private is not None:
+        _private.load_checkers()
+    else:
+        report.fail("checkers", "this tsbc carries no checker for seams C3, C4, C5, C6, C8")
+        return report
     admit_octet_stream()
 
-    report = Report()
     try:
         version = contract_version(root)
     except OSError as exc:
@@ -719,10 +732,11 @@ def run(root: Path, profile: str | None = None) -> Report:
 
     fixtures, load_errors = load_fixtures(root)
     ctx = Context(root, registry, report, fixtures)
-    for check in TREE_CHECKS:
+    surface_rules(ctx)
+    for check in _active(TREE_CHECKS, ctx.surface):
         check(ctx)
     if "openapi/tsb.openapi.json" in registry.docs:
-        for check in OPENAPI_CHECKS:
+        for check in _active(OPENAPI_CHECKS, ctx.surface):
             check(ctx)
     else:
         report.lines.append("openapi: no openapi/tsb.openapi.json in this tree")
@@ -740,7 +754,7 @@ def run(root: Path, profile: str | None = None) -> Report:
     report.lines.append(f"fixtures: {len(fixtures)} fixtures ({per_seam})")
 
     if fixtures:
-        for check in COVERAGE_CHECKS:
+        for check in _active(COVERAGE_CHECKS, ctx.surface):
             check(ctx)
 
     scanned, findings = scan_tree(root)
@@ -757,3 +771,13 @@ def run(root: Path, profile: str | None = None) -> Report:
         report.lines.append(f"profile {profile}: {counts[profiles.REQUIRED]} required-green, "
                             f"{counts[profiles.PUBLISHED]} published only, {counts[profiles.FUTURE]} future")
     return report
+
+
+# The private part of the self-check: present in a whole tree, absent from a surface tree. Only the absence of that
+# one module is tolerated, so it is looked for rather than caught: an error inside it, or inside a module it
+# imports, propagates as it always has. (`from . import _private` of an absent module raises ImportError, the same
+# type as a failed import inside a module that is there, so catching it could not tell the two apart.)
+if importlib.util.find_spec(f"{__package__}._private") is None:
+    _private = None
+else:
+    from . import _private

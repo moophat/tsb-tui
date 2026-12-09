@@ -7,12 +7,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "The owner ends a session with DELETE: 204, and its record then reads killed — ended through TSB, by its owner (session model §12). Closing one session closes that channel only: a sibling session on the same connection stays alive (Contract §15.2 — sessions are independent of each other).",
-  "corpus": [
-    "Contract §15.2",
-    "Contract §10",
-    "session model §12",
-    "decision 5.45 (killed = by TSB or through it)"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

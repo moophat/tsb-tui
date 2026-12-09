@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Account act ends a device-login socket in progress with 4017 before successful response; no device_login_result or session exists. Consumer never auto-reattaches."
+      "test": "core"
     },
     {
       "unit": "U7",
@@ -18,13 +18,7 @@
     }
   ],
   "description": "Account act ends a device-login socket in progress with 4017 before successful response; no device_login_result or session exists. Consumer never auto-reattaches.",
-  "corpus": [
-    "Storage §5",
-    "Storage §9",
-    "Contract §2",
-    "Contract §13",
-    "E4b orchestrator DEFAULTs 2026-11-13"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/ws-frames.schema.json#/$defs/device_login_attach",
     "instances": [

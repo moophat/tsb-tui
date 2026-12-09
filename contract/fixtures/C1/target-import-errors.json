@@ -10,18 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Provider verifies ordered gates, error classifications, conflicts and authorized progress."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: Provider verifies ordered gates, error classifications, conflicts and authorized progress."
+      "test": "core"
     }
   ],
   "description": "Provider verifies ordered gates, error classifications, conflicts and authorized progress.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/error.schema.json",
     "instances": [

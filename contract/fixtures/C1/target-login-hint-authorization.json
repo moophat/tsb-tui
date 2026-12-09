@@ -10,21 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: List/single target-scoped gates and one captured runtime target context; no metadata read when permission or runtime visibility fails."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: No metadata preparation/evaluation on permission omission."
+      "test": "core"
     }
   ],
   "description": "Invisible and unknown single targets remain identical 404. Provider runs hint-discover-only as a caller lacking target-scoped session.create: row stays visible with no field. With no target.discover the list is empty. Runtime visibility failure also omits without resolution; existing authentication and index-outage behavior is unchanged. Each named target has an exclusive tag equal to its id; filtered list reads select that row for the field-omission checks.",
-  "corpus": [
-    "Storage §10.1a",
-    "Contract §4",
-    "Contract §12",
-    "inventory-list caller-relative login hint",
-    "session-open step 3"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

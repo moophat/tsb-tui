@@ -10,21 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Wire list/single-read behavior and runtime/protocol/target-scoped authorization context."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: No material retrieval, unlock-state inspection, unlock or extension; locked/unlocked metadata evaluation is identical."
+      "test": "core"
     }
   ],
   "description": "Provider runs each read with locked and unlocked personal and storing-administrator org vaults: hint-personal-locked and hint-admin-locked remain saved; kind none and broker-unlocked org candidates remain saved. Establishment material refusal remains separate from metadata classification. Each named target has an exclusive tag equal to its id; filtered list reads select that row for the field-omission checks.",
-  "corpus": [
-    "Storage §10.1a",
-    "Contract §4",
-    "Contract §12",
-    "inventory-list caller-relative login hint",
-    "session-open step 3"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

@@ -7,11 +7,7 @@
   "kind": "instance",
   "grade": "with:attach-ok-bytes-roundtrip",
   "description": "The v0.1 frame set, exactly: attach and resize from a client, attached from the server, each with v: 1. The ticket travels only inside attach. An attach without session_id, a resize outside a u16, an attached frame without client_id, and a state frame (there is none at v0.1: session end is a close code) are all refused.",
-  "corpus": [
-    "spine plan.md §3 C2",
-    "Contract §11",
-    "PTY §7.1"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/ws-frames.schema.json",
     "instances": [

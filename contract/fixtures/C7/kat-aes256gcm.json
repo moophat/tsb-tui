@@ -9,19 +9,15 @@
   "graded_by": [
     {
       "unit": "U6",
-      "test": "vault/chain_test.go — TestAESGCMKnownAnswers: reproduces the published vector using the core implementation or independent Go test code for a browser-only step"
+      "test": "core"
     },
     {
       "unit": "U11",
-      "test": "harness/rigs/vault-vectors.sh — rig-vault-vectors: runs this vector through the deployed browser module in Chromium and requires every selected case to pass"
+      "test": "core"
     }
   ],
   "description": "AES-256-GCM's known answers from the GCM specification: test cases 13 and 14 (zero key, no and one block), 15 (four blocks, no associated data) and 16 (with associated data), each with a 96-bit IV, the only IV TSB uses. Every vault blob is IV ‖ ciphertext ‖ tag (credential-protection §4.1). Published e4: reference, graded by the implementations of the seals (U6, U8c, U11's reference client), tests owed (phase 16).",
-  "corpus": [
-    "credential-protection §4.1",
-    "credential-protection Appendix A",
-    "decision 5.26 (c)"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/vault-vectors.schema.json#/$defs/kat_aes_gcm",
     "instances": [

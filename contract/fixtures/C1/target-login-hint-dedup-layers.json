@@ -10,21 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Wire list/single-read behavior and runtime/protocol/target-scoped authorization context."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: Deduplicate by (reference, layer), never by reference alone; no layer precedence."
+      "test": "core"
     }
   ],
   "description": "Two matching grants of one org reference at hint-org-dedup count once. The same reference name in personal and org layers at hint-layer-pair counts twice, never personal/org precedence. Each named target has an exclusive tag equal to its id; filtered list reads select that row for the field-omission checks.",
-  "corpus": [
-    "Storage §10.1a",
-    "Contract §4",
-    "Contract §12",
-    "inventory-list caller-relative login hint",
-    "session-open step 3"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

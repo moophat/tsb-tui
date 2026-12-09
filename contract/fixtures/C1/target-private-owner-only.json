@@ -10,14 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Only named people see an own target; providers check absent-equivalent 404 and pagination."
+      "test": "core"
     }
   ],
   "description": "Only named people see an own target; providers check absent-equivalent 404 and pagination.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a74"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "openapi/tsb.openapi.json#/components/schemas/TargetRecord",
     "instances": [

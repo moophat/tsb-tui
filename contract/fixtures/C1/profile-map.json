@@ -10,17 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2's handler tests in core/ (against C7, over a fake vault); E4 phase 6 (U2: auth, locks and the vault and device HTTP handlers over a fake vault); the test is named in phase 16"
+      "test": "core"
     }
   ],
   "description": "Layer 2a: map targets to the caller's own credentials, many in one call (Storage §10.3, §10.6; Q7 (a)), or null to remove a mapping. All or nothing: a reference not in the caller's index, or a target the caller cannot see, is 422 and nothing is written. Saving a login for a target is a personal store, then this (D15).",
-  "corpus": [
-    "Storage §10.1",
-    "Storage §10.3",
-    "Storage §10.6",
-    "E4 Q7 (a)",
-    "E4 D15"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

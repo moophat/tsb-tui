@@ -10,14 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "core/internal/session/device_login_test.go — TestAnUnattachedDeviceLoginIsDroppedAtTheTicketLifetimeWithNoWorker: no worker placed, the place given back at the ticket lifetime, nothing audited"
+      "test": "core"
     }
   ],
   "description": "An unattached device login ends when its ticket's lifetime does, and gives its cap place back: the 202's `expires_in` (1 to 60 seconds) is both the ticket's life and the unattached bound (OPEN-R1 (a)). Nothing was placed, dialled, recorded or audited, so nothing ends on a worker, and no socket exists to send anything to. The instances are the 202 body's bounds.",
-  "corpus": [
-    "device-login steps 5, 7",
-    "decision 5.34"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "openapi/tsb.openapi.json#/components/schemas/DeviceLoginPending",
     "instances": [

@@ -7,12 +7,7 @@
   "kind": "instance",
   "grade": "with:attach-ok-bytes-roundtrip",
   "description": "Every frame v0.3 adds to the session stream (C2 decisions 2, 3, 5, 6, 8, 10): the attach viewport, the attach prefix, the clients frame, the handoff and its refusal, the size answer with its six reasons, and the stale / stale_prompt / stale_answer flow. Each is additive (every frame keeps v 1), so a v0.2 client ignores a t it does not know. The v0.2 invalid cases — an owner token moving by itself, an ack, a resume — stay invalid: nothing about them changed at this tag. The live run of attach-ok-bytes-roundtrip validates real server frames against the same shapes.",
-  "corpus": [
-    "decision 5.15",
-    "terminal-size-and-control.md §2–§3, §5–§6",
-    "Contract §10, §11",
-    "PTY §7.1"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/ws-frames.schema.json",
     "instances": [
@@ -36,7 +31,10 @@
           "through_seq": 12,
           "cols": 120,
           "rows": 40,
-          "scrollback": {"first_seq": 1, "bytes": 4096}
+          "scrollback": {
+            "first_seq": 1,
+            "bytes": 4096
+          }
         }
       },
       {
@@ -46,7 +44,11 @@
           "v": 1,
           "session_id": "fixture-session-a",
           "clients": [
-            {"client_id": "fixture-client-1", "user": "fixture-user", "may_control": true}
+            {
+              "client_id": "fixture-client-1",
+              "user": "fixture-user",
+              "may_control": true
+            }
           ]
         }
       },
@@ -134,7 +136,10 @@
           "gap_seq": 9,
           "at": "2026-10-06T01:00:00Z",
           "choice": "wiggle",
-          "by": {"client_id": "fixture-client-1", "user": "fixture-user"}
+          "by": {
+            "client_id": "fixture-client-1",
+            "user": "fixture-user"
+          }
         }
       },
       {
@@ -146,10 +151,22 @@
           "code": "stale.choose",
           "text": "TSB: lost output - the screen may be wrong. Choose:",
           "choices": [
-            {"choice": "wiggle", "text": "Redraw the screen (no guarantee)"},
-            {"choice": "ctrl_l", "text": "Send Ctrl-L (clears the screen, no guarantee)"},
-            {"choice": "continue", "text": "Keep going without a redraw (no guarantee the screen is right)"},
-            {"choice": "fresh_session", "text": "Start a fresh session"}
+            {
+              "choice": "wiggle",
+              "text": "Redraw the screen (no guarantee)"
+            },
+            {
+              "choice": "ctrl_l",
+              "text": "Send Ctrl-L (clears the screen, no guarantee)"
+            },
+            {
+              "choice": "continue",
+              "text": "Keep going without a redraw (no guarantee the screen is right)"
+            },
+            {
+              "choice": "fresh_session",
+              "text": "Start a fresh session"
+            }
           ]
         }
       },
@@ -208,7 +225,12 @@
           "prompt_id": "FIXTURE-TICKET-000000000000000000",
           "code": "stale.choose",
           "text": "Choose wisely?",
-          "choices": [{"choice": "wiggle", "text": "Redraw the screen (no guarantee)"}]
+          "choices": [
+            {
+              "choice": "wiggle",
+              "text": "Redraw the screen (no guarantee)"
+            }
+          ]
         },
         "note": "the prompt text is fixed by the contract"
       },

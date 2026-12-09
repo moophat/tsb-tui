@@ -8,11 +8,7 @@
   "kind": "instance",
   "grade": "with:targets-list",
   "description": "The target list is closed, with targets required (mirroring SessionList) and next_cursor present only when visible targets may follow. A page that is empty is a valid answer, so a surface reads an empty fleet as an empty list and not as a refusal; a cursor is an opaque string a surface never parses, and never a broker path.",
-  "corpus": [
-    "Storage §9",
-    "Storage §10.1a",
-    "Contract §4"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "openapi/tsb.openapi.json#/components/schemas/TargetList",
     "instances": [

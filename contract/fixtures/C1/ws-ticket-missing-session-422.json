@@ -7,10 +7,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "A ticket is bound to one session, so a mint request without session_id is refused with 422: there is no ticket for 'whatever session I attach to next'.",
-  "corpus": [
-    "spine plan.md §3 C1",
-    "decision 5.34"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

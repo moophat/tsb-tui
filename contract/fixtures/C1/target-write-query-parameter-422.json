@@ -10,15 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: TestATargetWriteRefusesAQueryParameter"
+      "test": "core"
     }
   ],
   "description": "Any query parameter on createTarget or replaceTarget returns 422 invalid_request; nothing is written.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Storage \u00a710.1b",
-    "Contract \u00a74"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",
@@ -52,7 +48,7 @@
           "body": {
             "id": "core-router-01",
             "type": "ssh",
-            "host": "192.0.2.10"
+            "host": "192.0.2.199"
           }
         },
         "expect": {
@@ -68,14 +64,17 @@
       {
         "http": {
           "method": "GET",
-          "path": "/targets?name=canary-query-param"
+          "path": "/targets"
         },
         "expect": {
           "status": 200,
           "match": [
             {
-              "pointer": "/targets",
-              "eq": []
+              "pointer": "",
+              "not_contains": [
+                "canary-query-param",
+                "192.0.2.199"
+              ]
             }
           ]
         }

@@ -10,16 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "core/internal/httpapi/device_login_test.go — TestAPromptLoginOnATelnetTargetIs422BeforeAnyWorker: 422 invalid_request for a telnet and an echo target, no worker asked"
+      "test": "core"
     }
   ],
   "description": "A prompt-mode login on a target whose type is not ssh (telnet, echo, serial) is 422 `invalid_request`, fixed text, before any worker is asked: a telnet login is typed in the session, and a telnet `connect` carries no user and no credential. It is a `reference` fixture, as C1/session-create-login-not-ssh-422 is (ruling G2 of release A): the runner has no input that names a non-ssh target, so only the core's own test grades it.",
-  "corpus": [
-    "open_decisions §5",
-    "session-open step 2a",
-    "device-login step 4",
-    "ipc-control connect"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

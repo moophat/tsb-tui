@@ -7,12 +7,7 @@
   "kind": "ws",
   "grade": "live",
   "description": "Token events (development-plan §2 v0.2 C2; PTY §7.1): the control token auto-transfers to the next attached client when its holder disconnects, and every attached client is told. Two sockets of one principal attach; the first holds the token. It leaves; the second receives a token frame with reason detach — the cause, never the destination — and holder naming itself, so it knows it may now type and resize. Nothing went client to server at v0.2: the explicit hand-off is the contract-v0.3 tag's.",
-  "corpus": [
-    "PTY §7.1",
-    "Contract §10",
-    "session model §9 E4",
-    "development-plan.md §2 v0.2"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

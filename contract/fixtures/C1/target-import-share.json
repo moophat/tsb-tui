@@ -10,15 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: TestAnImportsShareListIsItsDestination"
+      "test": "core"
     }
   ],
   "description": "Preview with share echoes list and rows carry share/owner; commit with changed share returns 409 import_preview_stale; commit with matching list succeeds with share and owner in written records.",
-  "corpus": [
-    "Storage §7.4",
-    "Storage §10.1b",
-    "Contract §12"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

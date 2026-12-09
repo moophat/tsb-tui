@@ -38,7 +38,9 @@ from .fixtures import (
     TreeError,
     contract_root,
     contract_version,
+    is_surface_tree,
     load_fixtures,
+    tree_seams,
 )
 from .schema import Registry, SchemaError
 
@@ -94,6 +96,8 @@ def _reference(fx: Fixture, run: Run) -> Result:
     the claim, and nothing failed either, so it is never green. An owed entry never grades.
     """
     entries = _indexed(fx, run)
+    if not entries and is_surface_tree(run.root):  # no index, and no --provider-results to give
+        return Result(fx, UNGRADED, f"graded only by {_graded_by(fx)}, which this runner does not run")
     if not entries:
         return Result(fx, UNGRADED, f"graded only by {_graded_by(fx)}, and no --provider-results cite "
                                     f"that test; give --provider-results for the run's own results")
@@ -190,9 +194,13 @@ def _print_results(results: list[Result], filtered: list[Fixture], run: Run, out
           f"{counts[SKIP]} SKIP, {counts[PROVIDER]} PROVIDER, {counts[UNGRADED]} UNGRADED (profile {run.profile})",
           file=out)
     not_graded = counts[UNGRADED] + len(filtered)
+    # A surface tree takes no provider results: what it cannot grade is graded by a provider's own tests.
+    surface = is_surface_tree(run.root)
+    only_by = ("graded only by a provider's own tests, which this runner does not run" if surface
+               else "graded only by the provider results this run did not include")
     if not_graded:
-        print(f"{not_graded} required-green fixtures not graded by this run: {counts[UNGRADED]} graded only by "
-              f"the provider results this run did not include, {len(filtered)} filtered out by --seams", file=out)
+        print(f"{not_graded} required-green fixtures not graded by this run: {counts[UNGRADED]} {only_by}, "
+              f"{len(filtered)} filtered out by --seams", file=out)
 
     graded, input_missing, ungraded = [], [], []
     for seam in SEAMS:
@@ -203,8 +211,9 @@ def _print_results(results: list[Result], filtered: list[Fixture], run: Run, out
         elif any(r.input_missing for r in mine):
             input_missing.append(f"{seam} ({sum(r.input_missing for r in mine)} fixtures)")
         elif any(r.outcome == UNGRADED for r in mine):
-            ungraded.append(f"{seam} ({sum(r.outcome == UNGRADED for r in mine)} graded only by the "
-                            "provider results)")
+            ungraded.append(f"{seam} ({sum(r.outcome == UNGRADED for r in mine)} "
+                            + ("graded only by a provider's own tests)" if surface
+                               else "graded only by the provider results)"))
         elif mine:
             graded.append(seam)
     print(f"seams graded: {', '.join(graded) or 'none'}", file=out)
@@ -260,16 +269,31 @@ def main(argv: list[str] | None = None, out=None) -> int:
         return _serve.serve(args.bind, args.port, args.static, out)
     try:
         root = contract_root(args.contract_dir)
+        held = tree_seams(root)
     except TreeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_USAGE
-    seams = set(SEAMS)
+    surface = is_surface_tree(root)
+    seams = set(held)
     if args.seams:
         seams = {s.strip().upper() for s in args.seams.split(",") if s.strip()}
         unknown = seams - set(SEAMS)
         if unknown:
             print(f"error: unknown seam(s) {', '.join(sorted(unknown))}", file=sys.stderr)
             return EXIT_USAGE
+        absent = seams - set(held)
+        if absent:
+            print(f"error: seam(s) {', '.join(sorted(absent))} are not in this contract tree "
+                  f"(it holds {', '.join(held)})", file=sys.stderr)
+            return EXIT_USAGE
+    if surface and args.artifacts is not None:
+        print("error: --artifacts is not available: this contract tree holds no seam that collected artefacts grade",
+              file=sys.stderr)
+        return EXIT_USAGE
+    if surface and args.provider_results:
+        print("error: --provider-results is not available: this contract tree holds no reference fixture "
+              "a provider's results grade", file=sys.stderr)
+        return EXIT_USAGE
     provider_tests = frozenset(u.strip().upper() for u in (args.provider_tests or "").split(",") if u.strip())
     if args.list:
         fixtures, errors = load_fixtures(root)
@@ -321,12 +345,14 @@ def main(argv: list[str] | None = None, out=None) -> int:
         # The run's own test results, read before anything is graded: a reference fixture is graded
         # by what they say, and a file that cannot be read stops the run rather than being read as
         # "no tests ran" — which would grade a fixture on nothing.
-        from . import _results
-        provider_results = _results.read(args.provider_results)
-        for problem in _results.PROBLEMS:
-            print(f"error: {problem}", file=sys.stderr)
-        if _results.PROBLEMS:
-            return EXIT_USAGE
+        provider_results = None  # a surface tree has none to read: --provider-results is refused above
+        if not surface:
+            from . import _results
+            provider_results = _results.read(args.provider_results)
+            for problem in _results.PROBLEMS:
+                print(f"error: {problem}", file=sys.stderr)
+            if _results.PROBLEMS:
+                return EXIT_USAGE
         # Grade only a tree that is itself valid: every fixture inside its schema with a well-formed
         # mark, names unique, grades coherent. A malformed fixture must stop the run with a usage
         # error, never crash it, and never collide with another fixture's result.

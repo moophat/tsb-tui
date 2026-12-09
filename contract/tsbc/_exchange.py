@@ -155,12 +155,23 @@ def find_operation(registry: Registry, method: str, path: str) -> Operation | No
     return found[0] if found else None
 
 
-def _deref(registry: Registry, node: Any) -> Any:
+def _resolve_chain(registry: Registry, node: Any) -> Any:
+    """`node` with a chain of `{"$ref": ...}` objects followed to its end; SchemaError if a link does not resolve
+    or the chain is a cycle (or deeper than 8)."""
     for _ in range(8):
         if not (isinstance(node, dict) and set(node) == {"$ref"}):
             return node
         node, _doc = registry.resolve(node["$ref"], OPENAPI)
     raise SchemaError(f"{OPENAPI}: $ref chain too deep")
+
+
+def _deref(registry: Registry, node: Any) -> Any:
+    """`_resolve_chain`, but a chain that does not resolve leaves `{}`: nothing to read from it. The checks that
+    read a response or a parameter go on without a traceback, and `check_openapi` reports the broken chain."""
+    try:
+        return _resolve_chain(registry, node)
+    except SchemaError:
+        return {}
 
 
 def response(registry: Registry, op: Operation, status: int) -> dict | None:
@@ -362,12 +373,24 @@ def check_openapi(ctx: selfcheck.Context) -> None:
     ids = [o.op["operationId"] for o in ops]
     for dup in sorted({i for i in ids if ids.count(i) > 1}):
         report.fail(OPENAPI, f"operationId {dup!r} is not unique")
+    def chain_ok(where: str, node: Any) -> None:
+        try:
+            _resolve_chain(reg, node)
+        except SchemaError as exc:
+            report.fail(OPENAPI, f"{where}: {exc}")
+
     for template, item in doc["paths"].items():
-        declared = {_deref(reg, p)["name"] for p in item.get("parameters", [])}
+        for p in item.get("parameters", []):
+            chain_ok(f"{template}: parameter", p)
+        declared = {_deref(reg, p).get("name") for p in item.get("parameters", [])}
         for method in METHODS:
             if method not in item:
                 continue
-            names = declared | {_deref(reg, p)["name"] for p in item[method].get("parameters", [])}
+            for p in item[method].get("parameters", []):
+                chain_ok(f"{method.upper()} {template}: parameter", p)
+            for status, resp in item[method]["responses"].items():
+                chain_ok(f"{method.upper()} {template} {status}: response", resp)
+            names = declared | {_deref(reg, p).get("name") for p in item[method].get("parameters", [])}
             for needed in re.findall(r"\{([^}]+)\}", template):
                 if needed not in names:
                     report.fail(OPENAPI, f"{method.upper()} {template}: path parameter {needed!r} is not declared")
@@ -1115,7 +1138,7 @@ def execute(fx: Fixture, run: Run) -> None:
 def sweep(run: Run) -> int:
     """After a live run: DELETE every session it created that is still there, best effort, as
     the principal that created it — so repeated runs against a standing core do not pile up
-    connections until the supervisors refuse capacity. A failure is a warning, never a FAIL: the
+    connections until the core refuses capacity. A failure is a warning, never a FAIL: the
     grades are already decided. Returns how many sessions were deleted."""
     created = run.state.get("created_sessions", {})
     clients = run.state.get("clients", {})

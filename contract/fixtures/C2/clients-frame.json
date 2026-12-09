@@ -7,12 +7,7 @@
   "kind": "ws",
   "grade": "live",
   "description": "Attached clients (C2 decision 5): the session record carries the attached-client set, and every attached client gets a `clients` frame on attach, detach and removal. One principal's two sockets attach, so each sees the other in the set after each event. The record's `clients` entries carry client_id, user and may_control (the principal's session.join.rw).",
-  "corpus": [
-    "C2 decision 5",
-    "PTY \u00a77.1",
-    "Frontend \u00a73.4",
-    "Frontend \u00a79"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

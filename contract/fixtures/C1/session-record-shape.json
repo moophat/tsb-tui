@@ -7,16 +7,7 @@
   "kind": "instance",
   "grade": "with:session-create-new",
   "description": "The northbound session record is closed. recording_path, a broker filesystem path that is audit data, must not appear in it. States are the session model's (§10): live and detached, and the two end states, killed (by TSB or through it) and terminated (from outside TSB); there is no disconnected state (decision 5.45). tier is 1–3; an active recording always carries the contract's warning code and text, unaltered. Consumers decode it strictly against this tag and ignore fields a later tag adds.",
-  "corpus": [
-    "Contract §4",
-    "Storage §6",
-    "session model §10",
-    "session model §12",
-    "immortality §3",
-    "decision 5.45",
-    "PTY §4",
-    "open_decisions §5"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/session-record.schema.json",
     "instances": [

@@ -8,10 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "A YAML entry with an out-of-range timer or size is skipped and reported as an invalid row; the valid row keeps its preview and its carried options obey the inventory schema bounds.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

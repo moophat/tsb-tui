@@ -8,10 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "A synthetic single-target YAML preview preserves native reference, tags, vendor and an explicitly empty own prompt. Live execution is owed by U2; a separate provider citation cannot yet be represented for a live fixture.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

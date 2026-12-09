@@ -8,11 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "A login belongs to a new connection only: a reused connection shares the authentication it already has (Contract §15.3), so a create with connection reuse and a login is refused 422 invalid_request, by the closed shape of the reuse branch, before the target is looked at. The message is fixed text and never echoes the login. The password is the synthetic constant, which authenticates nowhere.",
-  "corpus": [
-    "Contract §15.3",
-    "Contract §12",
-    "session-open step 1"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

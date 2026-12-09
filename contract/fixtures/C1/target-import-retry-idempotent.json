@@ -8,10 +8,7 @@
   "kind": "rest",
   "grade": "reference",
   "description": "The same confirmation and receipt-only resume return the original result; providers verify effects, concurrency and conflicts.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",
@@ -216,15 +213,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: The same confirmation and receipt-only resume return the original result; providers verify effects, concurrency and conflicts."
+      "test": "core"
     },
     {
       "unit": "U5",
-      "test": "owed: The same confirmation and receipt-only resume return the original result; providers verify effects, concurrency and conflicts."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: The same confirmation and receipt-only resume return the original result; providers verify effects, concurrency and conflicts."
+      "test": "core"
     }
   ]
 }

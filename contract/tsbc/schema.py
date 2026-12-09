@@ -204,14 +204,25 @@ def check_schema(schema: Any, where: str = "#") -> None:
                 check_schema(sub, f"{where}/{key}/{i}")
 
 
-def iter_refs(node: Any):
-    """Yield every `$ref` string anywhere inside a JSON document."""
+# Schema keywords whose values are data. A `$ref`-shaped string inside one is a literal, not a reference. The
+# generator (tools/surface_contract.py, `LITERAL_KEYS` and `walk_refs`) applies the same rule.
+LITERAL_KEYWORDS = frozenset({"const", "enum", "default", "examples", "example"})
+# Keywords whose object value maps names to schemas: a key there is a name, never a keyword.
+NAME_MAP_KEYWORDS = frozenset({"properties", "patternProperties", "$defs", "definitions"})
+
+
+def iter_refs(node: Any, name_map: bool = False):
+    """Yield every `$ref` string of a JSON document that is a reference: not one inside the value of a literal
+    keyword (`const`, `enum`, `default`, `examples`, `example`), and not a name in a `properties`-like map (a property may be
+    called `const`, or `$ref`)."""
     if isinstance(node, dict):
         for key, value in node.items():
-            if key == "$ref" and isinstance(value, str):
+            if key == "$ref" and isinstance(value, str) and not name_map:
                 yield value
+            elif key in LITERAL_KEYWORDS and not name_map:
+                continue
             else:
-                yield from iter_refs(value)
+                yield from iter_refs(value, name_map=(key in NAME_MAP_KEYWORDS and not name_map))
     elif isinstance(node, list):
         for item in node:
             yield from iter_refs(item)

@@ -8,12 +8,7 @@
   "kind": "ws",
   "grade": "live",
   "description": "A ticket records its kind, and neither kind redeems the other. A session ticket (POST /auth/ws-ticket) presented in `device_login_attach` is closed 4003, and a device-login ticket (the 202's) presented in `attach` is closed 4003, each before anything is placed or dialled. The refusal burns the ticket it was given, as any first presentation does. The device login the second step created is never attached and ends at its ticket's lifetime.",
-  "corpus": [
-    "decision 5.34",
-    "conventions V10",
-    "device-login step 8",
-    "session-attach R3"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

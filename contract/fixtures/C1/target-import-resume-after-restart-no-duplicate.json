@@ -10,22 +10,19 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Provider checks actual crash/restart, receipt-only resume and no duplicate stores or audits."
+      "test": "core"
     },
     {
       "unit": "U5",
-      "test": "owed: Provider checks actual crash/restart, receipt-only resume and no duplicate stores or audits."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: Provider checks actual crash/restart, receipt-only resume and no duplicate stores or audits."
+      "test": "core"
     }
   ],
   "description": "Provider checks actual crash/restart, receipt-only resume and no duplicate stores or audits.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/import-receipt.schema.json",
     "instances": [

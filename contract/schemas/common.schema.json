@@ -6,7 +6,7 @@
     "id": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
-      "description": "Identifier of a session, connection, worker, supervisor, attached client or target. Path-safe on purpose: ids become file and directory names under /tmp/tsb (conn-{id}/, workers/{id}.json) and in the artefacts layout, so no slash and no leading dot."
+      "description": "Identifier of a session, connection, worker, supervisor, attached client or target. Path-safe on purpose: no slash and no leading dot."
     },
     "timestamp": {
       "type": "string",
@@ -103,7 +103,7 @@
         "terminated",
         "unreachable"
       ],
-      "description": "A session's state: one list for the northbound record (C1) and the durable record (C6) — session model §10's four, with immortality §7's unreachable beside them. live: at least one client attached. detached: no client attached; the session lives on. killed: ended by TSB or through it. terminated: ended from outside TSB. unreachable: the worker is alive but the core cannot run C3's handshake with it — at this tag only a v0.1 worker under a v0.2 core (unreachable_reason protocol, immortality §6.4). The core shows what it already has — it neither reads nor records that worker's output — and refuses input to it (decision 5.38). orphan-pending is the worker's state while the core is gone: no core can persist it and no message carries it; its outcome arrives as killed / orphan through the spool. Later tags may add values: a consumer treats a state it does not know as not attachable."
+      "description": "A session's state: one list for the northbound record (C1) and the durable record (C6) — session model §10's four, with immortality §7's unreachable beside them. live: at least one client attached. detached: no client attached; the session lives on. killed: ended by TSB or through it. terminated: ended from outside TSB. unreachable: the worker is alive but the core cannot run C3's handshake with it — at this tag only a v0.1 worker under a v0.2 core (unreachable_reason protocol, immortality §6.4). The core shows what it already has — it neither reads nor records that worker's output — and refuses input to it (decision 5.38). orphan-pending is the worker's state while the core is gone: no core can persist it and no message carries it; its outcome arrives as killed / orphan. Later tags may add values: a consumer treats a state it does not know as not attachable."
     },
     "alert_subjects": {
       "description": "Which of TSB's components an alert names, by its kind — one rule for the audit event and the alert stream: supervisor_unresponsive names its supervisor; worker_unkillable its worker, and the supervisor that could not kill it; vt_unavailable names no component of its own — the VT worker is not a C3 worker — and lists the sessions whose grid it holds, if any, in session_ids; recording_unavailable names exactly one held session in session_ids.",
@@ -138,10 +138,21 @@
         },
         {
           "properties": {
-            "kind": {"const": "recording_unavailable"},
-            "session_ids": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"$ref": "#/$defs/id"}}
+            "kind": {
+              "const": "recording_unavailable"
+            },
+            "session_ids": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 1,
+              "items": {
+                "$ref": "#/$defs/id"
+              }
+            }
           },
-          "required": ["session_ids"]
+          "required": [
+            "session_ids"
+          ]
         }
       ]
     },
@@ -156,27 +167,42 @@
     },
     "credential_ref": {
       "oneOf": [
-        {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
-        {"const": "supplied"}
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        {
+          "const": "supplied"
+        }
       ],
       "description": "From the vault release: a credential's reference, a name its owner chose (a user for a personal credential, a vault administrator for an org one), unique within that owner and never within the deployment, so a personal and an org credential may share a name and are told apart by credential_layer (credential-protection §8.1, §8.2; Storage §10.3). Path-safe and bounded: 1 to 64 characters, ASCII letters and digits first, then letters, digits, '.', '_' and '-'. `supplied` is reserved (session-open step 4: the constant a connection opened with a supplied login or a device login records), so the oneOf refuses it: it matches both branches. A reference is a name a person reads; a surface renders it as text."
     },
     "credential_layer": {
-      "enum": ["personal", "org"],
+      "enum": [
+        "personal",
+        "org"
+      ],
       "description": "From the vault release: which owner a credential_ref belongs to. personal: the principal's own vault entry, reaching a target through the principal's Layer 2a mapping (users/<name>/profiles.yaml, Storage §10.1, §10.3). org: an org-vault credential (credential-protection §8.2), reaching a target through a grant (Layer 2b, Storage §10.1a). A reference names one credential only together with its layer. A receiver that meets a layer it does not know treats the candidate as one it cannot offer."
     },
     "credential_kind": {
-      "enum": ["key", "password", "none"],
+      "enum": [
+        "key",
+        "password",
+        "none"
+      ],
       "description": "From the vault release: what a vault entry carries, readable without an unlock (the plaintext index). key: an unencrypted private key, as its text (ipc-control auth kind key). password: a password (auth kind password). none: no secret, for a target whose login is typed by the operator in the session (a telnet target): nothing is ever sent for it."
     },
     "unlock_class": {
-      "enum": ["user_unlocked", "broker_unlocked"],
-      "description": "From the vault release: an org credential's unlock class (credential-protection §8.2, LOCKED; open_decisions §7). user_unlocked: sealed under the storing administrator's encryption_key, usable for the principals granted it while that administrator holds a vault unlock. broker_unlocked: sealed under the broker's own key, opt-in per deployment. Chosen explicitly by a vault administrator at storage time, never inferred and never derived from what the account may do on a target. A personal credential has no class."
+      "enum": [
+        "user_unlocked",
+        "broker_unlocked"
+      ],
+      "description": "From the vault release: an org credential's unlock class (credential-protection §8.2, LOCKED). user_unlocked: sealed under the storing administrator's encryption_key, usable for the principals granted it while that administrator holds a vault unlock. broker_unlocked: sealed under the broker's own key, opt-in per deployment. Chosen explicitly by a vault administrator at storage time, never inferred and never derived from what the account may do on a target. A personal credential has no class."
     },
     "device_id": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
-      "description": "From the vault release: a trusted device's device_id (credential-protection §4.2: SHA-256 over stable browser and hardware facts, 32 bytes; not a secret) on the wire, written base64url without padding (RFC 4648 §5), 43 characters, because it is a path segment (DELETE /devices/{device_id}) and part of a Redis key. The one byte value the contract writes base64url; every other byte value on the wire is padded base64 (RFC 4648 §4)."
+      "description": "From the vault release: a trusted device's device_id (credential-protection §4.2: SHA-256 over stable browser and hardware facts, 32 bytes; not a secret) on the wire, written base64url without padding (RFC 4648 §5), 43 characters, because it is a path segment (DELETE /devices/{device_id}). The one byte value the contract writes base64url; every other byte value on the wire is padded base64 (RFC 4648 §4)."
     },
     "login_name": {
       "type": "string",
@@ -213,7 +239,10 @@
     },
     "login_prompt_item": {
       "type": "object",
-      "required": ["text", "echo"],
+      "required": [
+        "text",
+        "echo"
+      ],
       "additionalProperties": false,
       "properties": {
         "text": {
@@ -233,7 +262,11 @@
       "type": "array",
       "minItems": 1,
       "maxItems": 16,
-      "items": {"type": "string", "minLength": 0, "maxLength": 1024},
+      "items": {
+        "type": "string",
+        "minLength": 0,
+        "maxLength": 1024
+      },
       "description": "From the device login: the answers to one round, one string per prompt (exactly one for a password request), 1 to 16 strings because a round that takes an answer has a prompt. Each string is 0 to 1024 characters here, and the byte bound is the core's, at most 1024 bytes of UTF-8 (a string past it is `request_refused` `invalid` on C2, and nothing crosses C3). An empty string is an answer: a keyboard-interactive \"press Enter\" prompt takes one. Credential-named (every string of the list is a credential, never logged and never stored, V10): a collection holds only the synthetic constant for each."
     }
   }

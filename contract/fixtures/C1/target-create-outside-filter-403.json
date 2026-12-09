@@ -8,12 +8,7 @@
   "kind": "rest",
   "grade": "reference",
   "description": "A holder of target.edit restricted to tag:lab cannot create this target; no file is written. Core test supplies that policy.",
-  "corpus": [
-    "Storage §3.5",
-    "Storage §9",
-    "Storage §10.1",
-    "Contract §4"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",
@@ -54,7 +49,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "core/internal/httpapi/targets_write_test.go — TestACreateOutsideThePrincipalsFiltersIs403"
+      "test": "core"
     }
   ]
 }

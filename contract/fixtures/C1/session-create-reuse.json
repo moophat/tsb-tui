@@ -7,11 +7,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "connection: reuse opens the second session on a connection the principal already holds to the target, sharing its authentication: same connection_id, different session id. The fixture names the connection with connection_id, so another live session of the same principal cannot make the choice ambiguous. Contract §15.3 makes the choice a create parameter from the first tag because adding it later breaks every pinned surface. Neither choice is isolation.",
-  "corpus": [
-    "Contract §15",
-    "Contract §15.3",
-    "immortality §2.2"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

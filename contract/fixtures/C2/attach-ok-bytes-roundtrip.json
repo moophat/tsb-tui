@@ -7,14 +7,7 @@
   "kind": "ws",
   "grade": "live",
   "description": "The whole attach, the phase-00 first gate's shape: mint a ticket for the session; open GET /ws/attach with nothing in the URL; present the ticket in the first text frame; receive attached — this client now holds the control token and the session is live; then bytes flow both ways, typed bytes reach the target and its output comes back (a terminal echoes what is typed). Closing the socket leaves the session alive, detached, the control token back in escrow.",
-  "corpus": [
-    "Contract §11",
-    "Contract §10",
-    "PTY §7.1",
-    "session model §10",
-    "phase-00 first gate",
-    "decision 5.34"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

@@ -10,21 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2's handler tests in core/ (against C7, over a fake vault); E4 phase 6 (U2: auth, locks and the vault and device HTTP handlers over a fake vault); the test is named in phase 16"
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: U6's tests in vault/; E4 phases 7-9 (U6: vault core, device trust, org tier and grants); the test is named in phase 16"
+      "test": "core"
     }
   ],
   "description": "Change a grant's selectors, a vault administrator only; the cred.scope_change line first, carrying the new and the previous selectors. An unknown grant is 404 grant_not_found.",
-  "corpus": [
-    "Storage §10.1a",
-    "credential-protection §8.3",
-    "credential-protection §8.4",
-    "E4 DEFAULT 8",
-    "E4 DEFAULT 9"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

@@ -8,10 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "Synthetic credential-free securecrt export: verify the native reference and sanitized SSH preview. Broader mapping and loss cases remain owed.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

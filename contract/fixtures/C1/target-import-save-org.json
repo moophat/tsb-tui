@@ -10,18 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Provider checks explicit org class, authorization, unlock and no grant or mapping."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: Provider checks explicit org class, authorization, unlock and no grant or mapping."
+      "test": "core"
     }
   ],
   "description": "Provider checks explicit org class, authorization, unlock and no grant or mapping.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "openapi/tsb.openapi.json#/components/schemas/TargetImportCredentialDisposition",
     "instances": [

@@ -7,17 +7,17 @@
   "kind": "instance",
   "grade": "reference",
   "graded_by": [
-    {"unit": "U2", "test": "owed by the E2 core plan"},
-    {"unit": "U11", "test": "owed by the E2 harness plan"}
+    {
+      "unit": "U2",
+      "test": "core"
+    },
+    {
+      "unit": "U11",
+      "test": "core"
+    }
   ],
   "description": "The stale flow as wire shapes (C2 decision 10; 5.52 ruled; D11, D39): a stale frame in pending and in chosen, for both causes — cause gap carries gap_seq, cause grid_lost does not, because there is no lost seq to name — the holder-only stale_prompt with its four fixed choices and texts, the holder's stale_answer, and request_refused for an answer that is not pending or not allowed. The prompt and the notice texts are fixed by the contract. Until one answer every client input is refused: input_refused reason stale. The live shapes are graded by U2 and U11 (owed by the E2 core and harness plans).",
-  "corpus": [
-    "5.52",
-    "C2 decision 10",
-    "D11",
-    "D39",
-    "F10"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/ws-frames.schema.json",
     "instances": [
@@ -57,7 +57,10 @@
           "gap_seq": 41,
           "at": "2026-10-06T02:00:00Z",
           "choice": "wiggle",
-          "by": {"client_id": "fixture-client-1", "user": "fixture-user"}
+          "by": {
+            "client_id": "fixture-client-1",
+            "user": "fixture-user"
+          }
         },
         "note": "chosen carries the choice and who answered; by has control_holder's shape"
       },
@@ -70,10 +73,22 @@
           "code": "stale.choose",
           "text": "TSB: lost output - the screen may be wrong. Choose:",
           "choices": [
-            {"choice": "wiggle", "text": "Redraw the screen (no guarantee)"},
-            {"choice": "ctrl_l", "text": "Send Ctrl-L (clears the screen, no guarantee)"},
-            {"choice": "continue", "text": "Keep going without a redraw (no guarantee the screen is right)"},
-            {"choice": "fresh_session", "text": "Start a fresh session"}
+            {
+              "choice": "wiggle",
+              "text": "Redraw the screen (no guarantee)"
+            },
+            {
+              "choice": "ctrl_l",
+              "text": "Send Ctrl-L (clears the screen, no guarantee)"
+            },
+            {
+              "choice": "continue",
+              "text": "Keep going without a redraw (no guarantee the screen is right)"
+            },
+            {
+              "choice": "fresh_session",
+              "text": "Start a fresh session"
+            }
           ]
         },
         "note": "all four choices for ssh and echo at this tag; the prompt text is fixed"
@@ -150,7 +165,10 @@
           "code": "stale.choose",
           "text": "TSB: lost output - the screen may be wrong. Choose:",
           "choices": [
-            {"choice": "restart", "text": "Restart the session"}
+            {
+              "choice": "restart",
+              "text": "Restart the session"
+            }
           ]
         },
         "note": "the four choices are fixed; restart is not one"
@@ -164,7 +182,10 @@
           "code": "stale.choose",
           "text": "The screen may be wrong. Choose:",
           "choices": [
-            {"choice": "wiggle", "text": "Redraw the screen (no guarantee)"}
+            {
+              "choice": "wiggle",
+              "text": "Redraw the screen (no guarantee)"
+            }
           ]
         },
         "note": "the prompt text is fixed by the contract"

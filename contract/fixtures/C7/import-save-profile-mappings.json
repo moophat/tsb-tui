@@ -10,18 +10,15 @@
   "graded_by": [
     {
       "unit": "U6",
-      "test": "owed: Provider verifies personal mappings after target publication, deduplication, preserved mappings and no org mappings."
+      "test": "core"
     },
     {
       "unit": "U2",
-      "test": "owed: Provider verifies personal mappings after target publication, deduplication, preserved mappings and no org mappings."
+      "test": "core"
     }
   ],
   "description": "Provider verifies personal mappings after target publication, deduplication, preserved mappings and no org mappings.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "openapi/tsb.openapi.json#/components/schemas/TargetImportCredentialDisposition",
     "instances": [

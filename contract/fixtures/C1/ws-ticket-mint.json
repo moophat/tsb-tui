@@ -7,12 +7,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "A logged-in principal mints a one-time attach ticket for one session. The response is versioned (v) so a later token format can be told apart, and carries its lifetime. The ticket is the only way to open C2, and it travels in the first WebSocket frame, never in a URL.",
-  "corpus": [
-    "spine plan.md §3 C1",
-    "decision 5.34",
-    "decision 5.41",
-    "Contract §2"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

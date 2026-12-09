@@ -1,7 +1,7 @@
 """Go's `path.Match`, ported, for a grant's `host:pattern` selector (Storage §9, reused verbatim).
 
-The core's RBAC filter reads `host:pattern` with Go's `path.Match` over a target's id and then its host
-(`core/internal/rbac/rbac.go`, `matches`), and so does a grant's selector, so the fixture server must match as Go
+The core's RBAC filter reads `host:pattern` with Go's `path.Match` over a target's id and then its host,
+and so does a grant's selector, so the fixture server must match as Go
 does and not as `fnmatch` does: a `*` or `?` never crosses a `/`; a class is `[...]` or `[^...]` of characters and
 `lo-hi` ranges, with `\\` escaping one character; a pattern malformed in any way is `BadPattern`, which the filter reads
 as no match. `tests/test_gopath.py` holds Go 1.22.2's own answers.

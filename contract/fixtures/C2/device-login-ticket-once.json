@@ -8,12 +8,7 @@
   "kind": "ws",
   "grade": "live",
   "description": "A device-login ticket is one-time. It is burned on the first presentation, so a second socket presenting the same ticket is closed 4001 and a second socket cannot take over a device login another one holds. The first socket's first frame depends on the device (a key to accept, a prompt, or a result), so this fixture reads any frame from it and then presents the ticket again.",
-  "corpus": [
-    "decision 5.34",
-    "conventions V10",
-    "device-login step 8",
-    "session-attach R2"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

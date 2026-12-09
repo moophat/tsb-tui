@@ -8,13 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "A connection stays a reuse candidate while its transport is up, whether or not a session is on it: session model §11's connection_linger keeps a connection up for a while after its last session ends, so that a quick reopen reuses the login (§5; a TACACS+ round trip saved). The fixture opens a session on a new connection, ends it, then reuses that connection by connection_id: the new session rides the same connection_id. A connection that has closed, or whose transport was lost, is never a candidate: nothing is reused after a connection dies. Published at e0, required green at e1: at E0 connection_linger is 0 (a knob, decision 5.36), so the connection closes with its last session and no candidate without a session exists; from E1 a connection lingers for connection_linger (5 min by default), far longer than this fixture runs. Closing a session never closes its connection by itself (Contract §15.2): only the empty-connection timer does.",
-  "corpus": [
-    "Contract §15.2",
-    "Contract §15.3",
-    "session model §5",
-    "session model §11",
-    "decision 5.45"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

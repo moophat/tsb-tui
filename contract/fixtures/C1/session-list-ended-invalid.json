@@ -10,16 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: sessions ended-filter provider test"
+      "test": "core"
     }
   ],
   "description": "An invalid ended value is refused with 422 invalid_request; the provider test asserts the response contains no echo of the supplied value. Published e4, required green e5; U2 provider test owed.",
-  "corpus": [
-    "session-list rule 8",
-    "conventions V1",
-    "conventions V4",
-    "conventions V8"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

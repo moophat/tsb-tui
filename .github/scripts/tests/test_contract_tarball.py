@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SHIPPED = {"openapi", "schemas", "fixtures", "protocols", "tsbc", "client", "README.md", "CONTRACT_VERSION", "pyproject.toml", "LICENSE"}
+SHIPPED = {"openapi", "schemas", "fixtures", "protocols", "tsbc", "client", "README.md", "CONTRACT_VERSION", "CONTRACT_SEAMS", "pyproject.toml", "LICENSE"}
 
 
 class ContractTarballAndWheelTest(unittest.TestCase):
@@ -88,7 +88,8 @@ class ContractTarballAndWheelTest(unittest.TestCase):
         (REPO_ROOT / "program/contract/CONTRACT_VERSION").is_file(),
         "program/contract is not populated (the private program checkout is absent; run make contract-init)",
     )
-    def test_contract_wheel_matches_program_contract_wheel(self):
+    def test_contract_wheel_matches_the_surface_generated_at_the_pin(self):
+        """The copy's wheel equals the wheel of the surface contract the pinned release's generator writes."""
         with tempfile.TemporaryDirectory() as tmp_dir:
             dist1 = Path(tmp_dir) / "dist1"
             dist2 = Path(tmp_dir) / "dist2"
@@ -98,7 +99,12 @@ class ContractTarballAndWheelTest(unittest.TestCase):
             copy1 = Path(tmp_dir) / "contract_copy1"
             copy2 = Path(tmp_dir) / "contract_copy2"
             shutil.copytree(REPO_ROOT / "contract", copy1)
-            shutil.copytree(REPO_ROOT / "program/contract", copy2)
+            subprocess.run(
+                ["python3", "-I", str(REPO_ROOT / "program/contract/tools/surface_contract.py"),
+                 str(REPO_ROOT / "program/contract"), str(copy2)],
+                check=True,
+                capture_output=True,
+            )
 
             subprocess.run(
                 ["pip", "wheel", "--no-deps", "--no-build-isolation", "-w", str(dist1), str(copy1)],

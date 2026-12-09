@@ -10,21 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Wire list/single-read behavior and runtime/protocol/target-scoped authorization context."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: Create and inventory share metadata candidate rules; preserve personal-before-org errors and existing create error ordering."
+      "test": "core"
     }
   ],
   "description": "Provider arranges unchanged zero, one and many metadata candidates for hint-zero, hint-one and hint-many respectively, with material available for the one. A fourth target has a missing personal mapping plus a valid org grant: hint unavailable, create retains mapped_credential_missing, not a hint enum. New connection, no supplied login, no explicit choice only. Each named target has an exclusive tag equal to its id; filtered list reads select that row for the field-omission checks.",
-  "corpus": [
-    "Storage §10.1a",
-    "Contract §4",
-    "Contract §12",
-    "inventory-list caller-relative login hint",
-    "session-open step 3"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",
