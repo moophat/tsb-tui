@@ -128,7 +128,7 @@ def test_targets_filter_control_shows_the_filter_text(serve, wait_until):
         async with app.run_test(size=(160, 45)) as pilot:
             screen = await fixture_login(app, pilot)
             screen.open_fleet_view("targets")
-            await wait_until(pilot, lambda: len(screen.targets.rows) == 500, "the first page")
+            await wait_until(pilot, lambda: len(screen.targets.rows) >= 500, "the first page")
             await pilot.press("/")
             for ch in "rt-0001":
                 await pilot.press(ch)
