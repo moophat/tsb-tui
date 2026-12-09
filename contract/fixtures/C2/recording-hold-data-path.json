@@ -10,13 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "core/internal/session/recording-hold_test.go — Held sessions preserve the data path without committing beyond the durable recording frontier."
+      "test": "core"
     }
   ],
   "description": "A held attach receives one lost marker following its retained prefix.",
-  "corpus": [
-    "terminal-output-accounting \u00a75.3"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/ws-frames.schema.json",
     "instances": [

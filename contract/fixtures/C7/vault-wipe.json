@@ -10,20 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2's handler tests in core/ (against C7, over a fake vault); E4 phase 6 (U2: auth, locks and the vault and device HTTP handlers over a fake vault); the test is named in phase 16"
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: U6's tests in vault/; E4 phases 7-9 (U6: vault core, device trust, org tier and grants); the test is named in phase 16"
+      "test": "core"
     }
   ],
   "description": "A vault administrator wipes a user's vault (D16): 204. Without vault.admin, 403 forbidden; an unknown user, 404 user_not_found; a user who stored user-unlocked org credentials, 409 vault_wipe_blocked naming them (O31). The run's login is the administrator here and the peer is not.",
-  "corpus": [
-    "E4 D16",
-    "E4 DEFAULT 46",
-    "credential-protection §7.4",
-    "E4 O31 (ruled 2026-10-29 14:40)"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

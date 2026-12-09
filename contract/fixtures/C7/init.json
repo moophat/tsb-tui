@@ -10,24 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2's handler tests in core/ (against C7, over a fake vault); E4 phase 6 (U2: auth, locks and the vault and device HTTP handlers over a fake vault); the test is named in phase 16"
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: U6's tests in vault/; E4 phases 7-9 (U6: vault core, device trust, org tier and grants); the test is named in phase 16"
+      "test": "core"
     }
   ],
   "description": "Initialisation's second call: after the mint answered the salt, the surface derives master_hash = argon2id(passphrase, user_salt), splits it and sends both halves to POST /vault/init. The core derives encryption_key with the minted salt2, seals a set with no entry, and this login holds an unlock (DEFAULT 35); the salt read then answers initialized true. Init needs only the login (DEFAULT 46) and writes no audit line. A body missing a half is 422; init on a sealed vault is 409 vault_exists.",
-  "corpus": [
-    "credential-protection §4.1",
-    "credential-protection §4.2",
-    "E4 DEFAULT 2",
-    "E4 DEFAULT 35",
-    "E4 DEFAULT 46",
-    "E4 phase 1 OPEN-1.3 (c)",
-    "orchestrator ruling 2026-10-29 21:07 (G1)",
-    "vault-unlock"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

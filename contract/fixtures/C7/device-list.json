@@ -10,19 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2's handler tests in core/ (against C7, over a fake vault); E4 phase 6 (U2: auth, locks and the vault and device HTTP handlers over a fake vault); the test is named in phase 16"
+      "test": "core"
     }
   ],
   "description": "List devices: the caller's own, revoked ones included and marked, never a key; ?user= naming another principal is a vault administrator's question, 403 forbidden to anyone else (the peer here holds no vault.admin).",
-  "corpus": [
-    "credential-protection Amendment 2026-09-14",
-    "credential-protection §5.2",
-    "credential-protection §5.3",
-    "credential-protection §7.2",
-    "device-trust",
-    "credential-protection §7.1",
-    "E4 Q6 (a)"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

@@ -10,15 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: session history session-list-ended-only provider test"
+      "test": "core"
     }
   ],
   "description": "Seed the same visible killed, terminated, detached and live records as session-list-paged. only is exactly the ended-state complement of exclude; filter before filling. Later end states follow the common state registry. Assert the same selection without limit and with continuation. Published e4 so surfaces can build against the shape; required-green e5 so the addition does not retroactively fail the existing e4 provider. A full final page may carry next_cursor; when present, follow it and assert an empty page without next_cursor. No look-ahead is required.",
-  "corpus": [
-    "session-list rules 8\u201310",
-    "conventions V1, V4, V7, V8",
-    "Storage \u00a78.6"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Provider checks allowed not named session views and attach disclose the target ID only."
+      "test": "core"
     },
     {
       "unit": "U7",
@@ -18,10 +18,7 @@
     }
   ],
   "description": "Provider checks allowed not named session views and attach disclose the target ID only.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a74"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/session-record.schema.json",
     "instances": [

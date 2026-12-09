@@ -10,18 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Unauthorized org save is refused without a personal substitution."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: Unauthorized org save is refused without a personal substitution."
+      "test": "core"
     }
   ],
   "description": "Unauthorized org save is refused without a personal substitution.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/error.schema.json",
     "instances": [

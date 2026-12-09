@@ -7,10 +7,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "GET /healthz answers without authentication and says only that the core is up. Its response is closed, so a version string, a host name or an uptime would fail it: a consumer never learns what else runs on the broker host.",
-  "corpus": [
-    "Contract §4",
-    "Contract §3"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [],
     "steps": [

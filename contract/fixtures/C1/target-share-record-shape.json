@@ -10,15 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: TestRecordsCarryShareAndOwnerForEveryNamedViewer"
+      "test": "core"
     }
   ],
   "description": "TargetRecord shape: valid with share and owner, with owner alone, and with reserved role:ops kind; invalid share without owner, empty list, over 256 entries, and private_owner.",
-  "corpus": [
-    "Storage \u00a73.5",
-    "Storage \u00a710.1b",
-    "Contract \u00a74"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "openapi/tsb.openapi.json#/components/schemas/TargetRecord",
     "instances": [

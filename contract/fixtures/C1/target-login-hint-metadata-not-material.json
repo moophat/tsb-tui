@@ -10,21 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Wire list/single-read behavior and runtime/protocol/target-scoped authorization context."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: Structural sealed-record health without decryption; metadata existence is not encrypted material validation; unmapped unsealed vault must not poison org-only candidates."
+      "test": "core"
     }
   ],
   "description": "Stored metadata candidate at hint-missing-material produces saved (or contributes to choice_required when another candidate exists), but new create returns no_resolving_credential for missing material even without metadata changes. Unsealed personal record backing a candidate at hint-unsealed produces unavailable; do not silently choose an org alternative. Unmapped unsealed vault alone permits hint-org-only saved. Each named target has an exclusive tag equal to its id; filtered list reads select that row for the field-omission checks.",
-  "corpus": [
-    "Storage §10.1a",
-    "Contract §4",
-    "Contract §12",
-    "inventory-list caller-relative login hint",
-    "session-open step 3"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

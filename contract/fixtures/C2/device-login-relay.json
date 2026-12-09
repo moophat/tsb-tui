@@ -10,17 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "core/internal/ws/device_login_test.go — TestPromptsReachOnlyTheCreatorsSocketAndTheSocketBecomesTheAttach: the frames above reach the creator's socket only, no other client sees one, and after the result the same socket receives attached"
+      "test": "core"
     }
   ],
-  "description": "What crosses C2 for one device login, as the frames a creator's socket carries, in order: `device_login_attach` redeems the one-time ticket; the device's host key, prompts and banner arrive as `device_login_*` frames the core relays unread (Contract §6: it checks only kinds, counts and lengths); `device_login_answer` goes back; `device_login_result` ends it. The prompts reach only the creator's socket: no other client can see a device login, because it is not a session, is not listed, and its ticket was handed to its creator alone. On `device_login_result` with outcome `connected` the same socket continues in the attach order from `attached`, and the recording warning is shown before any input (session-attach CR6). The answers cross C2 and C3 only: never a data socket, the ring, the VT grid, a log, a manifest or the spool.",
-  "corpus": [
-    "open_decisions §5",
-    "credential §10.1",
-    "Contract §6",
-    "device-login steps 8 to 21",
-    "session-attach CR6"
-  ],
+  "description": "What crosses C2 for one device login, as the frames a creator's socket carries, in order: `device_login_attach` redeems the one-time ticket; the device's host key, prompts and banner arrive as `device_login_*` frames the core relays unread (Contract §6: it checks only kinds, counts and lengths); `device_login_answer` goes back; `device_login_result` ends it. The prompts reach only the creator's socket: no other client can see a device login, because it is not a session, is not listed, and its ticket was handed to its creator alone. On `device_login_result` with outcome `connected` the same socket continues in the attach order from `attached`, and the recording warning is shown before any input (session-attach CR6). The answers cross C2 and C3 only: never a data socket, the ring, the VT grid, a log or a stored record.",
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/ws-frames.schema.json",
     "instances": [

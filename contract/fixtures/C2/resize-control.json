@@ -7,12 +7,7 @@
   "kind": "ws",
   "grade": "live",
   "description": "resize is the one client-to-server control frame at v0.1. From the control-token holder it sets the session's size, which GET /sessions/{id} then reports (resize is out-of-band: surface → core control channel → worker).",
-  "corpus": [
-    "lang-arch §3.2",
-    "lang-arch §7.2",
-    "Contract §10",
-    "PTY §7.2"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

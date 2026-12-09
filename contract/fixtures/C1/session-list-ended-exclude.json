@@ -10,16 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: sessions ended-filter provider test"
+      "test": "core"
     }
   ],
   "description": "Provider seeds four retained, visible sessions: live, detached, killed and terminated. Exclusion returns the live and detached records and neither ended record; it never widens visibility. Published e4, required green e5; U2 provider test owed.",
-  "corpus": [
-    "session-list rule 8",
-    "conventions V1",
-    "conventions V4",
-    "conventions V8"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

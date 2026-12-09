@@ -8,12 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "Me carries permissions as an array of policy permission names; response schema grades the array, not particular members.",
-  "corpus": [
-    "Storage §3.5",
-    "Storage §9",
-    "Storage §10.1",
-    "Contract §4"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

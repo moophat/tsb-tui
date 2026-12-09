@@ -8,12 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "Delete removes the target file and its index entry before answering 204, so a later GET answers 404 target_not_found and a client cannot open a new session on that deleted target.",
-  "corpus": [
-    "Storage §3.5",
-    "Storage §9",
-    "Storage §10.1",
-    "Contract §4"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

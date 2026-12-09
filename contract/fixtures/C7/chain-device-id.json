@@ -9,22 +9,15 @@
   "graded_by": [
     {
       "unit": "U6",
-      "test": "vault/chain2_test.go — TestDeviceIDVector: reproduces the published vector using the core implementation or independent Go test code for a browser-only step"
+      "test": "core"
     },
     {
       "unit": "U11",
-      "test": "harness/rigs/vault-vectors.sh — rig-vault-vectors: runs this vector through the deployed browser module in Chromium and requires every selected case to pass"
+      "test": "core"
     }
   ],
   "description": "Chain step 4: device_id = SHA-256 over the device's facts' canonical bytes (credential-protection §4.2), and its wire form, base64url without padding. Which facts, and their canonical form, are the vault client's plan (DEFAULT 17): this vector fixes one example input, the digest and the encoding.",
-  "corpus": [
-    "credential-protection §4.1",
-    "credential-protection Appendix A",
-    "decision 5.26 (c)",
-    "E4 plan D11",
-    "E4 DEFAULT 55",
-    "credential-protection §4.2"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/vault-vectors.schema.json#/$defs/chain_device_id",
     "instances": [

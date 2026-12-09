@@ -7,11 +7,7 @@
   "kind": "ws",
   "grade": "live",
   "description": "When the session is killed — ended by TSB or through it, here by its owner's DELETE — an attached client learns it as a WebSocket close with code 4010 session_closed and a reason; an end from outside TSB is 4012 (session-ended-unexpectedly). GET /sessions/{id} gives the rest. There is no state frame at v0.1.",
-  "corpus": [
-    "spine plan.md §3 C2",
-    "session model §12",
-    "decision 5.45"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

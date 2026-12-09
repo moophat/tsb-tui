@@ -12,8 +12,8 @@ Inputs come from [`vendor/libghostty-vt/PIN`](../../vendor/libghostty-vt/PIN):
 - Image `golang:1.26.9-bookworm@sha256:d9c68c2c51161e12fd77e4c6320687c9cd86e1af1e3ad6e6cd63ff970641453c`.
 
 The script reads that PIN first. If it lacks required build inputs, it reads
-`vt/third_party/libghostty-vt/PIN` in the sibling tsb-core checkout instead;
-`TSB_CORE_ROOT` can select that checkout. This build needed no fallback.
+the broker's own engine pin in a sibling checkout instead (maintainers only;
+`TSB_CORE_ROOT` selects that checkout). This build needed no fallback.
 Commit and Zig version changes require reviewing the license pins; unsupported
 targets and mismatched inputs fail.
 
@@ -43,7 +43,7 @@ and licenses, plus a separate tar SHA256 file.
 
 [`build-engine.sh`](build-engine.sh) codifies that build and the post-build
 license collection performed on the completed run. It accepts a target argument;
-`x86_64-windows-gnu`, `aarch64-macos` and `x86_64-macos` are accepted. As in tsb-core's build script,
+`x86_64-windows-gnu`, `aarch64-macos` and `x86_64-macos` are accepted. As in the broker's build script,
 it requires `TSB_VT_BUILD_HOST_ROLE=integration-node`. Set that role only on the
 integration node, never on a workstation. It checks active build/loop services,
 holds a node lock, uses a fresh temporary directory, and removes its container

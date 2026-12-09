@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Authenticated catalogue reads, missing template, and no template writes."
+      "test": "core"
     },
     {
       "unit": "U7",
@@ -18,11 +18,7 @@
     }
   ],
   "description": "An authenticated principal reads the release catalogue and one template; a missing vendor is 404. Provider tests cover access without target permissions and absence of template write or instance seed routes.",
-  "corpus": [
-    "Storage \u00a73.6",
-    "Contract \u00a72",
-    "Contract \u00a76"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

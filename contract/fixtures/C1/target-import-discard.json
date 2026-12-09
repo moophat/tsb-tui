@@ -8,10 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "Synthetic Tabby preview, pre-commit abort, discard and receipt-only in-process resume.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

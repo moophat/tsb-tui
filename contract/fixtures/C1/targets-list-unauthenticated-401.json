@@ -8,11 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "GET /targets uses the session cookie like every operation but /healthz: with no cookie the answer is 401 unauthenticated, before any inventory read. The target list is a principal's view, so it is never open to an anonymous caller.",
-  "corpus": [
-    "Storage §9",
-    "Contract §2",
-    "decision 5.34"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [],
     "steps": [

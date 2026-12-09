@@ -8,12 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "PUT and DELETE cannot change another source, and its record remains equal.",
-  "corpus": [
-    "Storage §3.5",
-    "Storage §9",
-    "Storage §10.1",
-    "Contract §4"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

@@ -1,39 +1,38 @@
-# contract — U1
+# contract
 
 The published contract of the Terminal Session Broker: OpenAPI 3.1 for REST (C1), JSON Schema
-2020-12 for WebSocket frames (C2), local IPC (C3), manifests (C5), audit events (C6) and recordings
-(C8), fixtures under `fixtures/C1…C8/`, the stdlib-only runner `python -m tsbc verify`, and the
+2020-12 for WebSocket frames (C2) and the vault's byte shapes (C7), fixtures under `fixtures/<seam>/`, one directory
+per seam the tree carries, the stdlib-only runner `python -m tsbc verify`, and the
 thin client `tsb_contract_client`. Tagged `contract-vX.Y`; each tag ships a release tarball a
 stranger can use without repo access. CODEOWNERS = @moophat. Imports nothing from `core/`.
 
 **Never hand-write a field name from this README.** The schemas and the fixtures are the record;
-this file only says where they are and how to run them. What each tag adds is `CHANGELOG.md`.
+this file only says where they are and how to run them.
 
 ## Layout
 
-    CONTRACT_VERSION        the tag this tree is
-    openapi/tsb.openapi.json  C1, JSON (the stdlib has no YAML parser)
-    schemas/*.schema.json   every other shape; fixture.schema.json is the fixture format itself
-                            (vt-ipc.schema.json and vt-screen.schema.json are C4's)
-    fixtures/C1 … C8/       <name>.json, plus <name>*.bin byte files where bytes are the truth
-    fixtures/graded-by.json the side index: each reference fixture's cited tests, checked
-                            (schemas/graded-by.schema.json)
-    tsbc/                   the runner; tsbc/_serve.py is `python -m tsbc serve`
-    client/tsb_contract_client/   the client
-    tests/                  the runner's and the client's own tests (not shipped)
-    tools/build-tarball.sh  the release tarball (not shipped)
+```
+CONTRACT_VERSION        the tag this tree is
+CONTRACT_SEAMS          (a surface tree only) the seams this tree carries
+openapi/tsb.openapi.json  C1, JSON (the stdlib has no YAML parser)
+schemas/*.schema.json   every other shape; fixture.schema.json is the fixture format itself
+fixtures/<seam>/        <name>.json, plus <name>*.bin byte files where bytes are the truth;
+                        one directory per seam the tree carries
+tsbc/                   the runner; tsbc/_serve.py is `python -m tsbc serve`
+client/tsb_contract_client/   the client
+```
 
 ## Run
 
 Python 3.12, nothing installed. From this directory (or pass `--contract-dir <tree>`, or set
 `TSB_CONTRACT_DIR`):
 
-    python -m tsbc verify --self-check                       # the tree itself, offline
-    python -m tsbc verify --list                             # every fixture: kind, grade, mark
-    python -m tsbc verify https://<core> --profile e2         # C1, C2 against a running core
-    python -m tsbc verify --artifacts DIR --profile e2        # C3, C5, C6, C8 from collected files
-    python -m tsbc verify https://<core> --artifacts DIR --provider-tests U2,U3,U5,U11   # everything
-    python -m tsbc serve [--bind 127.0.0.1] [--port 8787] [--static DIR]   # the fixture server
+```
+python -m tsbc verify --self-check                       # the tree itself, offline
+python -m tsbc verify --list                             # every fixture: kind, grade, mark
+python -m tsbc verify https://<core> --profile e2         # C1, C2 against a running core
+python -m tsbc serve [--bind 127.0.0.1] [--port 8787] [--static DIR]   # the fixture server
+```
 
 The default profile is the epoch this tag pins, e3; `--profile e2` still asserts exactly the
 v0.5.0 set, and `--profile e1` the contract-v0.2.1 set, for a provider built against either.
@@ -112,21 +111,17 @@ No other live fixture depends on one.
 Each fixture's `grade` says how it is graded against a provider:
 
 - `live` — against a URL;
-- `artifacts:<check>` — the named check over an `--artifacts` directory;
 - `with:<fixture>` — the result of that fixture, whose run validates real instances of this
   fixture's shape (a shape fixture leans on the live exchange that produces the shape);
 - `reference` — only a provider's own test can grade it (a first-use host key, a worker's death,
-  a restart). `graded_by` names the unit and the test; `fixtures/graded-by.json` names the test
-  and its file, which `--provider-results` checks against the run's own results.
+  a restart). `graded_by` names the unit and the test.
 
 Self-check validates every fixture offline whatever its grade. A run prints one line per fixture:
 
 - PASS / FAIL — graded by this run;
 - SKIP — only for a fixture that is published but not yet required green in the profile;
-- PROVIDER — a reference fixture every entry `fixtures/graded-by.json` names for it passed in
-  `--provider-results`;
-- UNGRADED — a required-green reference fixture whose cited tests are not in this run's results
-  (absent, or owed), or for which `--provider-results` was not given.
+- UNGRADED — a required-green reference fixture the run did not grade. On a surface tree that is every
+  reference fixture: the runner does not run the provider test that grades it.
 
 A required-green fixture whose input is missing (no URL, no `--artifacts`, an unset variable)
 is FAIL `input missing`, never SKIP. The run ends with the number of required-green fixtures it
@@ -136,75 +131,6 @@ grade.
 Every fixture carries a `mark`: `required-green: eN` (the provider must pass it from epoch eN
 on), `published: eN` (surfaces may build and mock against it from eN), or both. `--profile eN`
 asserts every fixture required green at or before eN; later profiles are supersets. The E3b profile follows e4b and precedes e5, because its import save depends on the real vault. Publishing this profile does not move a consumer’s EPOCH; provider evidence remains owed.
-
-## Artefacts
-
-C3, C5, C6 and C8 live on the broker's filesystem and local sockets. A harness copies them into
-a directory and lists them in `collected.json` — the shape and every path are
-`schemas/artifacts-collected.schema.json` (`x-layout`): worker and supervisor manifests, each
-recording (the `.ttyrec` and its `.dir` sidecar), the audit log, a tap of each session's data
-socket, and the control captures of each connection (`control/<conn_id>.jsonl`) and supervisor
-(`control/supervisors/<supervisor_id>.jsonl`). The runner grades exactly the files listed there,
-and the directory holds regular files only: a symbolic link anywhere in it fails the collection.
-A file that is not UTF-8, or not JSON where JSON is due, fails its fixtures and never stops the
-run.
-
-A required-green check with nothing to grade fails `input missing`, so a collection for e0 must
-show: a first-use host key and a changed one refused, a refused password, the `echo` driver, an
-unknown-command probe (injected by the harness, marked `probe: true`), a shell exiting on the
-target (its channel closed by the target), resize / close_channel /
-disconnect, a torn-down connection, a failed spawn, and at least one killed session, whose
-recording closes with its end marker. From e1 it must also show:
-
-- a core restart with reattach, in run-bounded captures (control-reattach, frames-continuity);
-- a new session's handshake, a lone data-socket re-dial with its replay, and an ended session
-  retained across a core restart, replayed and released (control-reattach);
-- a forced ring overflow: a gap frame in a tap and its gap marker in the recording, with the
-  handshake's numbers (frames-continuity, recordings-gap);
-- a linger close (control-linger);
-- heartbeats both ways, on a connection and on a supervisor (control-heartbeat, supervisor-heartbeat);
-- every connect to a v0.2 worker carrying its timer values and knobs (control-timers);
-- an orphan end, spooled by its worker and written by the returning core (audit-orphan-end);
-- a worker killed while collecting (recordings-worker-death).
-
-From e2, for the stale flow, it must also show: a forced gap whose stale choice is answered
-`ctrl_l`, the broker marker (sidecar code 5) before the `0x0C` input frame in the recording, and
-the `session.stale_choice` audit event (recordings-broker-marker).
-
-From e3 a collection must also show a telnet connection (control-connect-telnet).
-
-From e4 it must also show an `open_shell` toward a worker whose version the collection names
-(control-open-timeout).
-
-The hung-worker kill, the retention bound and the N-1 worker are graded by the providers' own
-tests and rigs (`graded_by`).
-
-**Run boundaries.** A core restart inside a collection is a run boundary. A run is one core process,
-named by its start time as a zero-padded 20-digit count of nanoseconds, so runs order. Control lines
-carry their `run`, and a run-bounded collection taps each session once per run at
-`frames/<run>/<session_id>.bin` (kind `run-frames`); v0.1's `frames/<session_id>.bin` stays for a
-collection with no boundary, which is graded exactly as at v0.1. Across a boundary the checks drop
-the previous run's in-flight state (a command in flight at the kill is not "never answered"), take
-the replay overlap once — a later run's replay supersedes what an earlier run tapped after the
-hello's `last_committed_seq`, a replayed frame must repeat the earlier one exactly, and a superseded
-gap frame still declares the marker the recording kept for it — and cut a torn last line or frame at
-the end of a killed run as the recording's reopen rule cuts a torn tail.
-
-A recording is two files written in order — each frame to the `.ttyrec`, then its code to the
-`.dir` — so a crash or a copy taken while the session is live can leave a torn or uncoded last
-frame. The reopen rule (`schemas/ttyrec.schema.json`, `x-sidecar`) cuts both files to the last
-frame both hold; a writer applies it before appending again, and a harness collects a live
-session's recording only cut by it. The runner fails a torn or uncoded tail.
-
-**Credentials never leave the node.** Before collecting, the harness replaces every credential in
-a capture (`connect.auth.key`, `connect.auth.password`, `login.auth.password` of a create request wherever one was captured, and every string of an `answers` list on C2 `device_login_answer` or C3 `auth_answer`) with the synthetic constant. The runner
-fails the whole collection if any value under a credential-named key is anything else, and scans
-every file in the directory — text, JSON strings, hex, raw bytes — for key material, so sessions
-recorded for a collection must not display any. The rule reaches a recording's login frames too: a collected recording must not hold a code-7
-login answer frame (the username and password a supplied login records, or the user name and answers a device login records, at the head of a recording when the
-`recording.login_input` knob is on), and a collector leaves such a recording out. The runner fails the whole
-collection, naming the file, if a recording's sidecar holds a code 7; a code-6 frame (the device's prompt) is not
-refused. A code-8 frame (TSB's own prompt line, `login as:` or `Password:`) is not refused either: it carries no secret.
 
 ## Senders and receivers
 
@@ -219,13 +145,9 @@ know:
   safe-by-4010, and never auto-reattach from it;
 - a session `state` → treat the session as not attachable;
 - a `session_type` → an opaque type, never an error;
-- a command on a control socket → the worker answers `error` code `unknown_cmd` and keeps the
-  connection; a supervisor answers `error` reason `unknown_cmd`;
 - a token event's `reason` → read `holder`;
 - a countdown's `ends_by` → show `ends_at`;
 - an alert `kind` → show it as TSB's own alert, never as host state;
-- a peer's `proto_version` → send `hello` with the core's own; `unsupported_proto` or `unknown_cmd`
-  in answer makes the session `unreachable` / `protocol`;
 - a `size` frame's `reason` not known → read `cols`/`rows` as the size in effect; a surface shows
   the reason when it is not `applied`; a clamped `size` answer is final until the surface's own
   window changes;
@@ -235,8 +157,6 @@ know:
 - a `device_login_result` `outcome` not known → a failed device login; a `device_login_hostkey` `kind` or a
   `device_login_prompt` `method` not known → send `device_login_cancel`, say the surface is too old for this device
   login, and never offer Accept for an unknown `kind` (Release B; conventions V5);
-- on C3, an `auth_failed` `code` not known → read as `refused`; an `auth_prompt` `method` or a `hostkey_ask` `kind` not
-  known → the core answers `disconnect` and the device login ends `connect_failed` (ipc-control rule 7);
 - a known `t` with an unknown `v` → ignore it like an unknown `t` (the attach first-frame rule
   wins: 4000 on a bad first frame).
 
@@ -256,38 +176,32 @@ A session ends `killed` (by TSB or through it) or `terminated` (from outside TSB
 or a lost worker. There is no `disconnected` state, and nothing in the contract reads an exit
 status or matches a prompt.
 
-Recordings are read as two clocks: output frames carry the worker's timestamps and input frames
-the core's, so a reader never assumes timestamps increase across directions; within a direction
-they never decrease. Output lost before the core recorded it is declared, never spliced: the
-recording holds a gap marker (sidecar code 2), whose data is one fixed-format line a classic
-player prints (`schemas/ttyrec.schema.json`, `x-gap-line`). From contract-v0.3 a recording may
-also carry the broker marker (sidecar code 5), its data the fixed `x-broker-line` a classic player
-prints, standing for a stale-screen choice the core made (`wiggle`, `ctrl_l`, `continue`,
-`fresh_session`) — a v0.2 reader refuses it, as a v0.1 reader refused code 2.
-From the release that adds `SessionCreateRequest.login`, a recording may also carry the login frames
-(sidecar codes 6, a login prompt, and 7, a login answer), written only when the deployment's
-`recording.login_input` knob is on: the username and the password of a login supplied on session create,
-at the head of the recording, each one printable row (`schemas/ttyrec.schema.json`, `x-login-line`: a
-backslash and every C0, C1 and DEL character of the text is escaped). A reader of an earlier tag refuses
-them, as a v0.2 reader refused code 5.
-
 ## Client
 
-    from tsb_contract_client import Client
-    c = Client("https://<core>", ca_file=None)
-    c.login(user, password)
-    created = c.create_session(target_id, "new", "xterm-256color", 120, 40)
-    page = c.list_sessions(ended="only", limit=100)  # one history page; copy next_cursor to continue
-    att = c.attach(created["session"]["id"])        # blocking: scripts, rigs
-    att = await c.async_attach(session_id)           # asyncio: inside an event loop (Textual)
-    await att.resize(100, 30)                        # the C2 resize frame: the one resize path
-    item = await att.recv_message(5)                  # output (bytes), or a server frame (dict)
-    await att.answer_quiet_prompt(prompt_id, kill=False)   # the owner's answer to "Kill the session?"
-    for alert in c.alerts(read_timeout=60):           # GET /alerts, for a broker.health holder
-        ...
+```
+from tsb_contract_client import Client
+c = Client("https://<core>", ca_file=None)
+c.login(user, password)
+created = c.create_session(target_id, "new", "xterm-256color", 120, 40)
+# before any attach: show created["session"]["recording"]["warning_text"] when its "active" is true, and
+# created["hostkey"]["fingerprint"], when present, until the operator acknowledges it (below)
+page = c.list_sessions(ended="only", limit=100)  # one history page; copy next_cursor to continue
+att = c.attach(created["session"]["id"])        # blocking: scripts, rigs
+# or, inside an event loop (Textual), the same attach in asyncio:
+att = await c.async_attach(created["session"]["id"])
+await att.resize(100, 30)                        # the C2 resize frame: the one resize path
+item = await att.recv_message(5)                  # output (bytes), or a server frame (dict)
+await att.answer_quiet_prompt(prompt_id, kill=False)   # the owner's answer to "Kill the session?"
+for alert in c.alerts(read_timeout=60):           # GET /alerts, for a broker.health holder
+    ...
+```
 
-A surface shows `session.recording.warning_text`, and `hostkey.fingerprint` when present, before
-it attaches. From the vault release the client has one method per vault, device and lock operation
+The client needs no install: run from this directory with `client/` on the import path
+(`PYTHONPATH=client`), or install it with `python -m pip install .` here (see "Stdlib only").
+
+A surface shows `session.recording.warning_text` when `session.recording.active` is true, and
+`hostkey.fingerprint` when present until the operator acknowledges it, before it attaches. From the vault release
+the client has one method per vault, device and lock operation
 (`vault_salt`, `vault_unlock_untrusted`, `device_challenge`, `register_device`, `store_credential`,
 `map_profiles`, `screen_unlock`, …): it sends the byte values its caller derived, as given, and
 computes no argon2id and signs nothing; `create_session(..., credential=(ref, layer))` carries the
@@ -310,10 +224,10 @@ fails the stream with `HttpError` past either.
 
 ## Stdlib only
 
-Nothing under `contract/` imports a third-party package: not `jsonschema`, not `websockets`, not
+Nothing in this tree imports a third-party package: not `jsonschema`, not `websockets`, not
 `requests`, not `yaml`. The repo's import-lint enforces it. Tests may import `unittest` (stdlib)
-and `pytest`. `pip install ./contract` installs both packages with no dependencies; an installed
-`tsbc` carries no schemas or fixtures, so point it at a tree with `--contract-dir`.
+and `pytest`. `python -m pip install .`, run from this directory, installs both packages with no
+dependencies; an installed `tsbc` carries no schemas or fixtures, so point it at a tree with `--contract-dir`.
 
 ## Validator subset
 
@@ -345,26 +259,8 @@ and from the vault release `part1`, `part2`, `master_hash`, `storage_key`, `encr
 that is neither one of those constants nor a `${placeholder}`, and never quotes the value. The
 published C7 vector files, `fixtures/C7/kat-*.json` and `fixtures/C7/chain-*.json`, are exempt
 from that rule by path and by nothing else: they hold the hex values a known-answer or chain test
-needs, which are fixtures, not secrets. They are written by tsb-program's
-`tools/author-c7-vectors.py`, outside this tree: it needs third-party packages, ships in no
-tarball and is run by no CI, and nothing here imports it. It
+needs, which are fixtures, not secrets. They are written by a tool outside this tree: it needs third-party
+packages, ships in no tarball and is run by no CI, and nothing here imports it. Self-check
 also scans the fixtures, the schemas, the OpenAPI document and this README, as text, as decoded
 JSON strings, as hex payloads and as raw bytes, and fails on a PEM header, an OpenSSH private-key
 marker, or a run of 40 or more base64 characters above 4.5 bits of entropy per character.
-
-## Tests and the tarball
-
-    python -m unittest discover contract/              # from the repo root
-    bash contract/tools/build-tarball.sh [OUT_DIR]     # → OUT_DIR/tsb-<CONTRACT_VERSION>.tar.gz (default ./dist)
-
-The build runs self-check first and packs only the shipped paths, reproducibly.
-
-## Terminal output accounting
-
-[Terminal output accounting](protocols/terminal-output-accounting.md) specifies C3 0.8 sealing and accounted disposal, code-9
-incompleteness and linked audit facts, including explicit unrecorded context and unknown-on-close.
-An older reader refuses code 9. Comparison/export includes the integrity facts with the recording. All new terminal fixtures are published/required-green e4; reference provider tests remain owed.
-
-A recording quarantined by a sync failure may continue in an audit-linked pair. Chain-aware reading requires the complete linked audit history and each predecessor's quarantine notice. It presents the predecessor suffix as raw, durability-unconfirmed evidence while effective output comes from the linked replay; input comparison can be unconfirmed. Legacy single-pair readers cannot establish chain completeness. The core and worker provider obligations, including held-ring behavior, remain owed (terminal-output-accounting §5.3).
-
-For chain collections, `collected.json` supplies `recording_chains` with the captured `session_record`, ordered `pairs` paths and session `audit` facts. The collector validates every generation below the recorded next generation and linked quarantine notices; missing evidence fails closed. `recording-chains-complete` alone grades chain sessions. Legacy recording and audit checks grade only sessions without a recording chain, excluding chain sessions' pairs, taps and audit facts. A legacy grader handed a chain session's pairs as an ordinary recording still refuses them; a collection with no ordinary evidence cannot satisfy a legacy check.

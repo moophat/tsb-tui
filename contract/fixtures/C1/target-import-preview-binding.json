@@ -8,10 +8,7 @@
   "kind": "rest",
   "grade": "reference",
   "description": "Changed export bytes invalidate confirmation; providers verify canonical plan, caller, scope, counter and choice-independent binding.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",
@@ -142,11 +139,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Changed export bytes invalidate confirmation; providers verify canonical plan, caller, scope, counter and choice-independent binding."
+      "test": "core"
     },
     {
       "unit": "U5",
-      "test": "owed: Changed export bytes invalidate confirmation; providers verify canonical plan, caller, scope, counter and choice-independent binding."
+      "test": "core"
     }
   ]
 }

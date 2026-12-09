@@ -10,21 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Wire list/single-read behavior and runtime/protocol/target-scoped authorization context."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: One request context, one profile read and grant scan per eligible full page; no material/unlock reads or extension; structural sealed health and zero/one/many evaluation."
+      "test": "core"
     }
   ],
   "description": "One distinct stored metadata candidate; list includes all four fixed values and each has a single-read sample. Saved does not prove material or unlock availability. Each named target has an exclusive tag equal to its id; filtered list reads select that row for the field-omission checks.",
-  "corpus": [
-    "Storage §10.1a",
-    "Contract §4",
-    "Contract §12",
-    "inventory-list caller-relative login hint",
-    "session-open step 3"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

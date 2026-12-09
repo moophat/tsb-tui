@@ -212,9 +212,346 @@
           "minimum": 0
         },
         "definition": {
-          "$ref": "inventory-target.schema.json",
+          "title": "C5 inventory target file",
+          "description": "The parsed document of one target file. The top level and `options` are OPEN, with the exceptions of the refused keys below: a target file forgives field changes (Storage §2.1: \"YAML per-file forgives field changes … Add a field, existing files still load\"), and the reader ignores every field it does not use. This is the one contract shape that is not closed. Rule 10: a reader parses the file as YAML and checks the JSON form in which every scalar of a key that the schema types as a string is that scalar's text, so an unquoted last_seen 2026-03-18T10:30:00Z is the string \"2026-03-18T10:30:00Z\" and an unquoted `on` in a name is the string \"on\". A login script (`options.scripts`, `login_scripts`) loads and is ignored at this release: no script runs.",
+          "type": "object",
           "required": [
+            "id",
+            "type",
             "import_ref"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id",
+              "description": "The target's id."
+            },
+            "type": {
+              "enum": [
+                "ssh",
+                "telnet",
+                "serial",
+                "echo"
+              ],
+              "description": "The target's protocol (Storage §3.1). ssh and telnet connect from this release; serial loads and is deferred, so a file that exists today stays valid; echo is the lab loopback test driver. The top-level oneOf branches on type: each branch states the options its type acts on."
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "^[^\u0000-\u001f-]+$",
+              "description": "The display name (Storage §3.1). A surface renders it as text, never as markup or terminal escapes, so control characters are refused (the bound 256 is a sanity bound). The pattern refuses every control character: U+0000-U+001F and U+007F-U+009F."
+            },
+            "prompt_pattern": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 256,
+              "pattern": "^[^\u0000-\u001f-]*$",
+              "description": "An own I-Regexp (RFC 9485); empty disables detection and detaches the vendor template. Absent follows a known vendor template. Presence survives reload and rebuild. A surface may check the cursor's row against before sending a line. XSD matching is whole-string: it matches the whole row with trailing spaces trimmed, or does not match. The core loads, stores and serves it as written, never compiles, checks or acts on it (Contract §6). The schema checks length and characters only; a surface that cannot use a pattern fails closed on its own side. Not a credential."
+            },
+            "group": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "^[^\u0000-\u001f-]+$",
+              "description": "The target's group (Storage §3.1). Text, rendered as text: the same rule and pattern as name."
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[^,\u0000-\u001f-]+$"
+              },
+              "description": "Fleet filtering and RBAC scoping tags (Storage §3.1, §3.5). An empty tag is refused. The comma is excluded because it is the index's TAG separator; each bound (128) is a sanity bound. Control characters are refused: text a surface renders."
+            },
+            "vendor": {
+              "$ref": "common.schema.json#/$defs/id",
+              "description": "Open vendor identifier pointing to release-owned prompt data; no inferred fallback."
+            },
+            "share": {
+              "type": "array",
+              "items": {
+                "$ref": "common.schema.json#/$defs/share_entry"
+              },
+              "minItems": 1,
+              "maxItems": 256,
+              "description": "On a user's own target: the usernames who see it, the owner always among them. Absent means the shared inventory. Stored and answered in ascending order."
+            },
+            "private_owner": {
+              "$ref": "common.schema.json#/$defs/username",
+              "description": "Core-owned private source owner; validated against its source and not publicly exposed."
+            },
+            "import_ref": {
+              "type": "object",
+              "required": [
+                "format",
+                "source_ref"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "format": {
+                  "enum": [
+                    "tabby",
+                    "securecrt",
+                    "mobaxterm",
+                    "yaml"
+                  ]
+                },
+                "source_ref": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "^[^\u0000-\u001f-]+$"
+                }
+              },
+              "description": "Core-owned native reference, compared exactly within the qualified destination."
+            },
+            "discovered_by": {
+              "$ref": "common.schema.json#/$defs/id",
+              "description": "Which source wrote this file (Storage §3.1, §3.5)."
+            },
+            "last_seen": {
+              "$ref": "common.schema.json#/$defs/timestamp_any_zone",
+              "description": "Discovery freshness (Storage §3.1). A string under rule 10: an unquoted YAML date-time is its text. The core writes it in UTC with Z when the file has one."
+            },
+            "options": {
+              "type": "object",
+              "description": "The target's options (Storage §3.2-§3.4). Required for ssh and telnet, whose branches below name the keys each type acts on; open, so a field the reader does not use loads and is ignored. The shared overrides are listed here once; each type branch adds its own keys. All the integer-seconds overrides run to 9007199254740: the largest whole second the wire's duration_ms holds.",
+              "properties": {
+                "keepaliveInterval": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740,
+                  "description": "Integer seconds. 0 turns link_timeout off — the escape for gear that never answers a TIMING-MARK (session model §11: \"0 = off, per target\")."
+                },
+                "connection_linger": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740,
+                  "description": "Integer seconds. On a telnet target it bounds only a connection that never carried a session: a telnet connection closes with its one session."
+                },
+                "keepaliveProbeInterval": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740,
+                  "description": "Integer seconds, how often the worker probes a silent link (session model §11)."
+                },
+                "orphan_timeout": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740,
+                  "description": "Integer seconds: what the worker runs while the core is gone (session model §11)."
+                },
+                "idle": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740,
+                  "description": "Integer seconds: no byte either way (session model §11)."
+                },
+                "unattended": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740,
+                  "description": "Integer seconds: no client byte (session model §11)."
+                },
+                "expiry_notice": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740,
+                  "description": "Integer seconds: the session countdown's notice (session model §11)."
+                },
+                "quiet_prompt": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740,
+                  "description": "Integer seconds: the quiet prompt's window (session model §11)."
+                },
+                "keepaliveCountMax": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991,
+                  "description": "Integer missed keepalives, 1 to 2^53-1."
+                },
+                "open_timeout": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740,
+                  "description": "Integer seconds: the bound on a shell's open, how long the worker waits for the target to open a shell (config.yaml's worker.open_timeout, which a target's own value overrides)."
+                },
+                "login_timeout": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 1800,
+                  "description": "Integer seconds, 10 to 1800 (30 min): the bound on a device login, how long the worker waits from C3 connect to its terminal answer, the probe and the human's answers included (config.yaml's worker.login_timeout, which a target's own value overrides)."
+                },
+                "size_floor": {
+                  "type": "object",
+                  "required": [
+                    "cols",
+                    "rows"
+                  ],
+                  "properties": {
+                    "cols": {
+                      "$ref": "common.schema.json#/$defs/cols"
+                    },
+                    "rows": {
+                      "$ref": "common.schema.json#/$defs/rows"
+                    }
+                  },
+                  "description": "The target's size floor, {cols, rows} (terminal-size §3): the same rules as config.yaml's size.floor."
+                },
+                "size_ceiling": {
+                  "type": "object",
+                  "required": [
+                    "cols",
+                    "rows"
+                  ],
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "cols": {
+                          "const": 0
+                        },
+                        "rows": {
+                          "const": 0
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "cols": {
+                          "$ref": "common.schema.json#/$defs/cols"
+                        },
+                        "rows": {
+                          "$ref": "common.schema.json#/$defs/rows"
+                        }
+                      }
+                    }
+                  ],
+                  "description": "The target's size ceiling, {cols, rows} (terminal-size §3): the same rules as config.yaml's size.ceiling. {0, 0} turns it off; one side 0 alone is refused."
+                },
+                "password": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 0,
+                  "description": "refused: secrets never live in inventory, and a credential is resolved per principal (Storage §3.5, §4, §10.1a)"
+                },
+                "privateKeys": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 0,
+                  "description": "refused: secrets never live in inventory, and a credential is resolved per principal (Storage §3.5, §4, §10.1a)"
+                },
+                "credential_ref": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 0,
+                  "description": "refused: secrets never live in inventory, and a credential is resolved per principal (Storage §3.5, §4, §10.1a)"
+                }
+              }
+            },
+            "password": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 0,
+              "description": "refused: secrets never live in inventory, and a credential is resolved per principal (Storage §3.5, §4, §10.1a)"
+            },
+            "privateKeys": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 0,
+              "description": "refused: secrets never live in inventory, and a credential is resolved per principal (Storage §3.5, §4, §10.1a)"
+            },
+            "credential_ref": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 0,
+              "description": "refused: secrets never live in inventory, and a credential is resolved per principal (Storage §3.5, §4, §10.1a)"
+            }
+          },
+          "oneOf": [
+            {
+              "properties": {
+                "type": {
+                  "const": "ssh"
+                },
+                "options": {
+                  "required": [
+                    "host"
+                  ],
+                  "properties": {
+                    "host": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 253,
+                      "description": "The SSH host (Storage §3.2). Required."
+                    },
+                    "port": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535,
+                      "description": "When absent, 22."
+                    },
+                    "user": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "description": "The SSH user; when the target names none, the resolver falls back to config's target_user."
+                    }
+                  }
+                }
+              },
+              "required": [
+                "options"
+              ],
+              "description": "ssh: host (required), port (22 when absent), user are acted on; Storage §3.2's other keys load and are ignored. reuseSession must never be acted on: reuse is the requester's choice (Contract §15.3)."
+            },
+            {
+              "properties": {
+                "type": {
+                  "const": "telnet"
+                },
+                "options": {
+                  "required": [
+                    "host"
+                  ],
+                  "properties": {
+                    "host": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 253,
+                      "description": "The telnet host (Storage §3.3). Required. A telnet target names no account: the operator types the login, recorded verbatim."
+                    },
+                    "port": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535,
+                      "description": "When absent, 23 (RFC 854's port)."
+                    }
+                  }
+                }
+              },
+              "required": [
+                "options"
+              ],
+              "description": "telnet: host (required) and port are acted on. Storage §3.3's other keys (inputMode, inputNewlines, outputMode, outputNewlines, input.backspace) load and are ignored at this release; the output pair could never be applied."
+            },
+            {
+              "properties": {
+                "type": {
+                  "const": "serial"
+                }
+              },
+              "description": "serial: no options key is acted on at this release. The type loads, so files that exist today stay valid; Storage §3.4's keys are documented as not acted on: serial is deferred. options.port here is a device path on the broker host, and it stays off every northbound shape (Contract §4)."
+            },
+            {
+              "properties": {
+                "type": {
+                  "const": "echo"
+                }
+              },
+              "description": "echo: the loopback test driver (lab only). No options key is acted on."
+            }
           ]
         },
         "credentials": {
@@ -439,7 +776,13 @@
           "$ref": "common.schema.json#/$defs/username"
         },
         "share": {
-          "$ref": "inventory-target.schema.json#/properties/share"
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/share_entry"
+          },
+          "minItems": 1,
+          "maxItems": 256,
+          "description": "On a user's own target: the usernames who see it, the owner always among them. Absent means the shared inventory. Stored and answered in ascending order."
         },
         "format": {
           "enum": [
@@ -498,7 +841,7 @@
           "$ref": "common.schema.json#/$defs/timestamp"
         }
       },
-      "description": "Secret-free receipt in import_receipts keyed by import ID. The digest is SHA-256 of RFC 8785 JCS {share, format, plan, not_carried}; plan credentials are choice-independent and carry no layer. Store choice beside the digest. Never retain export bytes, foreign ciphertext, secrets or export commitments."
+      "description": "Secret-free receipt. The digest is SHA-256 of RFC 8785 JCS {share, format, plan, not_carried}; plan credentials are choice-independent and carry no layer. Store choice beside the digest. Never retain export bytes, foreign ciphertext, secrets or export commitments."
     },
     "ImportPublication": {
       "type": "object",

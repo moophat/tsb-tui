@@ -1,0 +1,17 @@
+{
+ "chunks": [
+  {
+   "feed": "b25lIHR3byB0aHJlZSBmb3VyDQo="
+  },
+  {
+   "resize": [
+    100,
+    30
+   ]
+  },
+  {
+   "feed": "Zml2ZSBzaXggc2V2ZW4gZWlnaHQNCg=="
+  }
+ ],
+ "from": "contract C4/golden-resize-mid-stream at v0.27.0"
+}

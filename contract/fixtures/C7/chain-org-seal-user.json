@@ -9,21 +9,15 @@
   "graded_by": [
     {
       "unit": "U6",
-      "test": "vault/org_resolve_test.go — TestOrgSealVectors: reproduces the published vector using the core implementation or independent Go test code for a browser-only step"
+      "test": "core"
     },
     {
       "unit": "U11",
-      "test": "harness/rigs/pylib/tests/test_vaultclient.py — test_chain_seals_reproduce_and_open: independently reproduces the core-only vector using the Python reference client, never the authoring script"
+      "test": "core"
     }
   ],
   "description": "Chain step 9b: the same blob as a user-unlocked org credential, sealed under the storing administrator's encryption_key (this chain's), associated data naming the reference and user_unlocked (Q5 (a)).",
-  "corpus": [
-    "credential-protection §4.1",
-    "credential-protection Appendix A",
-    "decision 5.26 (c)",
-    "E4 plan D11",
-    "E4 DEFAULT 55"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/vault-vectors.schema.json#/$defs/chain_seal",
     "instances": [

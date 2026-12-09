@@ -1,0 +1,43 @@
+{
+  "seam": "C7",
+  "name": "revoke-part2-store-down-succeeds",
+  "mark": {
+    "published": "e4",
+    "required-green": "e4"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    },
+    {
+      "unit": "U6",
+      "test": "core"
+    },
+    {
+      "unit": "U11",
+      "test": "core"
+    }
+  ],
+  "description": "A revocation with the Part 2 store down answers 204 once the revocation is recorded and the logins have ended, and logs the store's failure loudly: the Part 2 left behind is unreachable (every Part 2 read sits behind the allowlist) and expires by its TTL (DEFAULT 48).",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "DELETE",
+          "path": "/devices/FIXTURE-DEVICE-ID-AAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "expect": {
+          "status": 204
+        }
+      }
+    ]
+  }
+}

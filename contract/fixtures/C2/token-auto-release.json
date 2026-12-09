@@ -7,15 +7,13 @@
   "kind": "instance",
   "grade": "reference",
   "graded_by": [
-    {"unit": "U2", "test": "owed by the E2 core plan"}
+    {
+      "unit": "U2",
+      "test": "core"
+    }
   ],
   "description": "Taking the keyboard back and giving it up again (C2 decision 6; 5.53; D31, D32): a handoff moves the control token — the frame that moves it is one of handoff (to a client_id, to null to revoke to escrow) or an owner's handoff to itself — and, when the auto-release knob is above 0, the token returns to the client that held it before the take-over N seconds after the owner's last keystroke, with reason release. With the knob 0 it never returns by itself; 0 is the default and a config.yaml knob, never a schema default. Every token move is a session.control audit event. The live shapes are graded by U2 (owed by the E2 core plan).",
-  "corpus": [
-    "C2 decision 6",
-    "5.53",
-    "D31",
-    "D32"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/ws-frames.schema.json",
     "instances": [
@@ -69,7 +67,10 @@
           "t": "token",
           "v": 1,
           "kind": "control",
-          "holder": {"client_id": "fixture-client-2", "user": "fixture-user"},
+          "holder": {
+            "client_id": "fixture-client-2",
+            "user": "fixture-user"
+          },
           "reason": "release"
         },
         "note": "auto-release returned the token to the previous holder"
@@ -80,7 +81,10 @@
           "t": "token",
           "v": 1,
           "kind": "control",
-          "holder": {"client_id": "fixture-client-1", "user": "fixture-user"},
+          "holder": {
+            "client_id": "fixture-client-1",
+            "user": "fixture-user"
+          },
           "reason": "takeover"
         },
         "note": "the token went to the owner per taking the keyboard back"
@@ -102,7 +106,10 @@
           "t": "token",
           "v": 1,
           "kind": "control",
-          "holder": {"client_id": "fixture-client-2", "user": "fixture-user"},
+          "holder": {
+            "client_id": "fixture-client-2",
+            "user": "fixture-user"
+          },
           "reason": "auto_release"
         },
         "note": "the reason is release, one spelling (F17)"

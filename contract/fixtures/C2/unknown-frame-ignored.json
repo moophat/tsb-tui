@@ -7,11 +7,7 @@
   "kind": "ws",
   "grade": "live",
   "description": "Frames carry v and a receiver ignores a t it does not know, so later tags add frame types — token events at v0.2, the attach prefix frame added at contract-v0.3 — without breaking a v0.1 peer. At v0.1 the attach prefix was empty; the prefix frame and its dump arrived with contract-v0.3. After an unknown frame the server keeps the socket open and keeps streaming.",
-  "corpus": [
-    "spine plan.md §3 C2",
-    "development-plan.md §2 v0.3 (frames versioned and extensible)",
-    "immortality §6.4"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

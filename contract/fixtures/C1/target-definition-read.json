@@ -8,12 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "An editor reads user in a tsb definition only; public records carry no user and another source is forbidden.",
-  "corpus": [
-    "Storage §3.5",
-    "Storage §9",
-    "Storage §10.1",
-    "Contract §4"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

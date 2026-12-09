@@ -10,19 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Reserved generated IDs cannot be supplied to shared creation; provider tests verify both generated scopes, uniqueness and legacy IDs."
+      "test": "core"
     },
     {
       "unit": "U5",
-      "test": "owed: Reserved generated IDs cannot be supplied to shared creation; provider tests verify both generated scopes, uniqueness and legacy IDs."
+      "test": "core"
     }
   ],
   "description": "Reserved generated IDs cannot be supplied to shared creation; provider tests verify both generated scopes, uniqueness and legacy IDs.",
-  "corpus": [
-    "Storage \u00a73.5",
-    "Storage \u00a79",
-    "Contract \u00a74"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

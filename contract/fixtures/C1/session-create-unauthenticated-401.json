@@ -7,10 +7,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "Session endpoints require the login cookie: without one, a create is refused with 401 unauthenticated and nothing is opened.",
-  "corpus": [
-    "decision 5.34",
-    "Contract §4"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [],
     "steps": [

@@ -32,6 +32,28 @@ def _git(cmd: list[str], cwd: Path, env: dict | None = None) -> subprocess.Compl
     )
 
 
+# A stand-in for tsb-program's contract/tools/surface_contract.py: it copies the contract without any file
+# whose name starts with "internal", without tools/, and prints the git tree id of what it wrote, the way the
+# real generator does. The bump tests are about the pin procedure, not about what the surface holds.
+STUB_GENERATOR = r'''
+import shutil, subprocess, sys, tempfile
+from pathlib import Path
+src, out = Path(sys.argv[1]), Path(sys.argv[2])
+out.mkdir(parents=True)
+for p in sorted(src.rglob("*")):
+    rel = p.relative_to(src)
+    if p.is_file() and rel.parts[0] != "tools" and not p.name.startswith("internal"):
+        (out / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(p, out / rel)
+with tempfile.TemporaryDirectory() as t:
+    subprocess.run(["git", "init", "-q", t], check=True)
+    shutil.copytree(out, Path(t) / "x")
+    subprocess.run(["git", "-C", t, "add", "x"], check=True)
+    tree = subprocess.run(["git", "-C", t, "write-tree", "--prefix=x/"], check=True, capture_output=True, text=True)
+print("surface-tree: " + tree.stdout.strip())
+'''
+
+
 class ContractBumpSequenceTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -53,6 +75,9 @@ class ContractBumpSequenceTest(unittest.TestCase):
         srs_dir.mkdir(parents=True)
         (contract_dir / "CONTRACT_VERSION").write_text("v0.1.0\n")
         (contract_dir / "README.md").write_text("# Contract v0.1.0\n")
+        (contract_dir / "internal-edge.md").write_text("# not for surfaces\n")
+        (contract_dir / "tools").mkdir()
+        (contract_dir / "tools" / "surface_contract.py").write_text(STUB_GENERATOR)
         (srs_dir / "architecture-contract.md").write_text("# SRS\n")
         _git(["add", "-A"], cwd=prog_work)
         _git(["commit", "-m", "release v0.1.0"], cwd=prog_work)
@@ -125,6 +150,27 @@ class ContractBumpSequenceTest(unittest.TestCase):
         result = subprocess.run(["bash", "tools/contract-pin.sh", "copy-check"],
                                 cwd=work, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_copy_is_the_generated_surface_not_the_whole_contract(self):
+        """The copy holds what the release's generator writes, never the pinned contract tree as it stands."""
+        work = self._setup_consumer_repo()
+        self.assertTrue((work / "contract" / "README.md").is_file())
+        self.assertFalse((work / "contract" / "internal-edge.md").exists(), "the copy carries a file the surface excludes")
+        self.assertFalse((work / "contract" / "tools").exists(), "the copy carries the generator itself")
+
+    def test_check_refuses_an_internal_file_put_back_by_hand(self):
+        """A copy that is not exactly the generated surface fails check, even with a matching pin edited by hand."""
+        work = self._setup_consumer_repo()
+        (work / "contract" / "internal-edge.md").write_text("# not for surfaces\n")
+        _git(["add", "contract"], cwd=work)
+        tree = _git(["write-tree", "--prefix=contract"], cwd=work).stdout.strip()
+        pin = work / "contract.pin"
+        pin.write_text("\n".join(f"tree: {tree}" if line.startswith("tree:") else line
+                                 for line in pin.read_text().splitlines()) + "\n")
+        _git(["add", "contract.pin"], cwd=work)
+        result = subprocess.run(["bash", "tools/contract-pin.sh", "check"], cwd=work, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("generated at the pin", result.stderr)
 
     def test_documented_seven_step_bump_succeeds(self):
         work = self._setup_consumer_repo()

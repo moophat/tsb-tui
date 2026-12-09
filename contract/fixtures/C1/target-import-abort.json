@@ -8,10 +8,7 @@
   "kind": "rest",
   "grade": "reference",
   "description": "A successful abort spends the token, so later abort or commit is stale; conflicting abort cannot undo a commit.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",
@@ -195,11 +192,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: verify spent abort token, stale retry and conflicting abort cannot undo commit."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: verify spent abort token, stale retry and conflicting abort cannot undo commit."
+      "test": "core"
     }
   ]
 }

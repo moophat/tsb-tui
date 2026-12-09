@@ -10,17 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2's handler tests in core/ (against C7, over a fake vault); E4 phase 6 (U2: auth, locks and the vault and device HTTP handlers over a fake vault); the test is named in phase 16"
+      "test": "core"
     }
   ],
   "description": "The lock settings' shape. That the vault idle timer never exceeds the hard cap is config load's rule (config.schema.json), not this shape's.",
-  "corpus": [
-    "credential-protection §5.5",
-    "Frontend §10.4",
-    "E4 D9",
-    "E4 D14",
-    "E4 H5 (b)"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "openapi/tsb.openapi.json#/components/schemas/LockSettings",
     "instances": [

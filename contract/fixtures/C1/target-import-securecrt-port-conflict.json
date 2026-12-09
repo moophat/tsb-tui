@@ -8,10 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "Inconsistent SecureCRT port aliases have no winner: the session is reported as an invalid row, never silently resolved by document order; the agreeing session keeps its preview.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

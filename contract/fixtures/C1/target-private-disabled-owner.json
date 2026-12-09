@@ -10,18 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Provider checks disabled owner hides from everyone named despite stale index and re-enable preserves IDs."
+      "test": "core"
     },
     {
       "unit": "U5",
-      "test": "owed: Provider checks disabled owner hides from everyone named despite stale index and re-enable preserves IDs."
+      "test": "core"
     }
   ],
   "description": "Provider checks disabled owner hides from everyone named despite stale index and re-enable preserves IDs.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a74"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "openapi/tsb.openapi.json#/components/schemas/TargetRecord",
     "instances": [

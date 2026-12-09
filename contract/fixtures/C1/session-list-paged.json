@@ -10,15 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: session history session-list-paged provider test"
+      "test": "core"
     }
   ],
   "description": "Seed four visible records in the illustrated creation order, including a timestamp tie with ids b then a, plus invisible records between them. Fill pages after visibility and ended filtering. Cursor example bytes are illustrative, not a prescribed encoding: save the provider cursor and use it unchanged. Assert no duplicates, strict descending (created_at, id) order, full first page, a full final page either without next_cursor or with a cursor whose next page is empty, no cursor on a short or empty page, and continuation after removal of the boundary record without checking its existence. Re-evaluate changed visibility and filter on each page; unsigned cursor grants nothing and survives a core restart. Published e4 so surfaces can build against the shape; required-green e5 so the addition does not retroactively fail the existing e4 provider. For ended=exclude, prove the answer cost does not grow with retained ended history; the live view is sorted in the same order.",
-  "corpus": [
-    "session-list rules 8\u201310",
-    "conventions V1, V4, V7, V8",
-    "Storage \u00a78.6"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

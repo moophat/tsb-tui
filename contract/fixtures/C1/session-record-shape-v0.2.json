@@ -7,12 +7,7 @@
   "kind": "instance",
   "grade": "with:session-countdown",
   "description": "The session record at contract-v0.2, additive on v0.1 (immortality §6.4): every v0.1 record stays valid. It gains the countdown — ends_at, ends_by and ending, all three together, on every record not yet ended and on none that has — and the state unreachable, with unreachable_reason present exactly then. The live run of session-countdown validates real records against the same shape.",
-  "corpus": [
-    "session model §10",
-    "session model §11",
-    "immortality §6.4",
-    "decision 5.38"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/session-record.schema.json",
     "instances": [

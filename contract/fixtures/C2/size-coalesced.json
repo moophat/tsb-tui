@@ -7,15 +7,13 @@
   "kind": "instance",
   "grade": "reference",
   "graded_by": [
-    {"unit": "U2", "test": "owed by the E2 core plan"}
+    {
+      "unit": "U2",
+      "test": "core"
+    }
   ],
   "description": "The core coalesces a burst of size requests, last wins (C2 decision 8; 5.50; D37): it applies the last request of a burst, then answers every request of the burst, in request order, each with the size that applied and the reason that size got. So the answers all say the same final size, and obeying any of them is obeying the last. The clamp reasons name why the final size is what it is. The live shape is graded by U2 (owed by the E2 core plan).",
-  "corpus": [
-    "C2 decision 8",
-    "5.50",
-    "D37",
-    "terminal-size-and-control.md §3"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/ws-frames.schema.json",
     "instances": [

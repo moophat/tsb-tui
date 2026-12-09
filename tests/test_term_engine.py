@@ -11,6 +11,8 @@ that replies are answered once and never while muted (DT3), and that the text re
 
 from __future__ import annotations
 
+import base64
+import json
 from pathlib import Path
 
 import pytest
@@ -18,7 +20,9 @@ import pytest
 from tsb_tui.term import VTBackend, load
 from tsb_tui.term import ghostty as G
 
-GOLDENS = Path(__file__).resolve().parents[1] / "contract" / "fixtures" / "C4"
+# The goldens are the TUI's own test data: output bytes and resizes in order, converted once from the
+# contract's C4 golden fixtures (each file names the fixture and the release it came from).
+GOLDENS = Path(__file__).resolve().parent / "data" / "term"
 
 # Every golden is opened at 80×24 with scrollback 4194304 — the values every C4 sequence fixture's
 # `open` carries (VT plan DV17, plan DT18).
@@ -31,33 +35,19 @@ def lib(term_so: Path):
 
 
 def _decode(name: str):
-    """Decode a golden's `.bin` into its C4 messages with the contract's own codec (`tsbc._binfmt`).
+    """A golden's chunks in order: ("feed", bytes), ("resize", (cols, rows)) or ("blob", bytes).
 
-    DT6 and Rule 8: the fixtures are decoded by the published codec, never re-parsed here, so the
-    test reads the fixture exactly as the worker does. F14d: a kind-1 `resize` control message is
-    applied as it comes.
+    F14d: a resize is applied as it comes, between the feeds around it.
     """
-    from tsbc._binfmt import (
-        VT_KIND_CONTROL,
-        VT_KIND_FRAME,
-        decode_control,
-        decode_frames_vt,
-        decode_output_frame,
-    )
-
-    raw = (GOLDENS / f"{name}.bin").read_bytes()
-    messages, trailing = decode_frames_vt(raw)
-    assert not trailing, f"{name}: trailing bytes after the last message"
     chunks = []
-    for msg in messages:
-        if msg.kind == VT_KIND_FRAME:
-            chunks.append(("feed", decode_output_frame(msg).frame.payload))
-        elif msg.kind == VT_KIND_CONTROL:
-            control = decode_control(msg)
-            assert control.get("cmd") == "resize", f"{name}: unhandled control {control.get('cmd')!r}"
-            chunks.append(("resize", (control["cols"], control["rows"])))
+    for chunk in json.loads((GOLDENS / f"{name}.json").read_text())["chunks"]:
+        ((kind, value),) = chunk.items()
+        if kind == "resize":
+            chunks.append(("resize", tuple(value)))
         else:
-            chunks.append(("blob", msg.body))
+            assert kind in ("feed", "blob"), f"{name}: unknown chunk {kind!r}"
+            chunks.append((kind, base64.b64decode(value)))
+    assert chunks, f"{name}: no chunks"
     return chunks
 
 

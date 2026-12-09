@@ -7,10 +7,7 @@
   "kind": "ws",
   "grade": "live",
   "description": "A ticket the core never minted is refused with close 4001. The ticket is checked first in the attach order, so the answer does not depend on which session the frame names.",
-  "corpus": [
-    "decision 5.34",
-    "Contract §2"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

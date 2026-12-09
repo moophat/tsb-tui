@@ -10,16 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2's handler tests in core/ (against C7, over a fake vault); E4 phase 6 (U2: auth, locks and the vault and device HTTP handlers over a fake vault); the test is named in phase 16"
+      "test": "core"
     }
   ],
   "description": "The salt answer's shape (the read and the mint): initialized true with user_salt; initialized false with the salt of a minted vault, or with none.",
-  "corpus": [
-    "credential-protection §4.1",
-    "credential-protection §5.1",
-    "credential-protection §5.4",
-    "vault-unlock"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "openapi/tsb.openapi.json#/components/schemas/VaultSalt",
     "instances": [

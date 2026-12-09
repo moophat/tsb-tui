@@ -10,18 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: resolve broad and narrow selectors on private targets, including choice and storing-admin lock."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: resolve broad and narrow selectors on private targets, including choice and storing-admin lock."
+      "test": "core"
     }
   ],
   "description": "The candidate error shape remains unchanged; providers verify private-target selector resolution and ordinary org lock behavior.",
-  "corpus": [
-    "Storage \u00a710.3",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/error.schema.json",
     "instances": [

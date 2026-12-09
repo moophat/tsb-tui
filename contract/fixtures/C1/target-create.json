@@ -8,12 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "Create an ssh target, return the indexed record with default port, then read exactly that record and delete it.",
-  "corpus": [
-    "Storage §3.5",
-    "Storage §9",
-    "Storage §10.1",
-    "Contract §4"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

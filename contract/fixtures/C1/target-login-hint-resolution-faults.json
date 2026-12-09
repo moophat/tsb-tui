@@ -10,21 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Wire list/single-read behavior and runtime/protocol/target-scoped authorization context."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: Preserve stage errors and precedence; target-specific missing mapping must not poison unrelated targets; profile-read failure affects all eligible targets; grant errors cannot override a personal error."
+      "test": "core"
     }
   ],
   "description": "Provider arranges missing mapped reference plus valid org alternative, dangling matching org reference, and malformed caller grant selector/record on present runtime targets. Each answers unavailable, never none or saved by fallback. Create retains its existing refusals and error order. Each named target has an exclusive tag equal to its id; filtered list reads select that row for the field-omission checks.",
-  "corpus": [
-    "Storage §10.1a",
-    "Contract §4",
-    "Contract §12",
-    "inventory-list caller-relative login hint",
-    "session-open step 3"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

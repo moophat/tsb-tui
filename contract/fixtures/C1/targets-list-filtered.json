@@ -10,15 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed by the E3 U2 plan"
+      "test": "core"
     }
   ],
   "description": "Each filter alone, and `tag` named twice, narrow the list to the targets that carry them: `type`, `tag`, `group` and `discovered_by` are exact matches on the index, and every tag named must be on the target. A parameter the operation does not declare, and `limit` 0, are 422 invalid_request, so a surface cannot widen its view with a parameter the contract does not define, and no page is unbounded. Graded against the core by the U2 plan's test, which is owed.",
-  "corpus": [
-    "Storage §9",
-    "Storage §3.5",
-    "Storage §10.1a"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

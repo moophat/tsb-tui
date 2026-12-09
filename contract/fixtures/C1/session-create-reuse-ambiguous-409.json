@@ -7,10 +7,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "When the principal holds two or more connections to the target that reuse could pick, a reuse without connection_id is refused with 409 connection_choice_required: the broker presents the choice and never picks one (GET /sessions lists each session's connection_id). Naming one with connection_id reuses exactly that connection; naming a connection that is not a candidate is 422.",
-  "corpus": [
-    "Contract §12",
-    "Contract §15.3"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

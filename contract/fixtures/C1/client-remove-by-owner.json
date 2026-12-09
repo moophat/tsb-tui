@@ -7,13 +7,7 @@
   "kind": "ws",
   "grade": "live",
   "description": "The owner removes another attached client: DELETE /sessions/{id}/clients/{client_id} returns 204, the removed client's socket closes with 4014 `removed` (the session lives on), and the other attached clients receive a `clients` frame with the reduced set. The owner's token move is a detach; the session's remaining client keeps control. Needs a peer login with session.join.rw (inputs peer_user, peer_password) to attach a second client.",
-  "corpus": [
-    "Contract \u00a710",
-    "C1 decision 2",
-    "PTY \u00a77.1",
-    "Frontend \u00a79",
-    "session model \u00a715"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

@@ -9,14 +9,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: the target handlers serve prompt_pattern as the target file wrote it"
+      "test": "core"
     }
   ],
   "description": "A target record carrying prompt_pattern has the northbound shape; the field is served as the target file wrote it.",
-  "corpus": [
-    "Contract §6",
-    "V2"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "openapi/tsb.openapi.json#/components/schemas/TargetRecord",
     "instances": [

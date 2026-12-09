@@ -7,10 +7,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "A target the principal cannot see is not found: 404 target_not_found, the same answer as for a target that does not exist, so the visibility gate never confirms a target's existence.",
-  "corpus": [
-    "Storage §10.1a",
-    "Storage §9"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

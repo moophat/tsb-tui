@@ -9,18 +9,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "core/internal/worker/manager_test.go — a hostkey event puts hostkey{} in the create response"
+      "test": "core"
     },
     {
       "unit": "U11",
-      "test": "harness/rigs/hostkey-persist.sh — first use on a fresh target, none after"
+      "test": "core"
     }
   ],
   "description": "When opening the session's connection accepted a target host key on first use, the create response carries hostkey {fingerprint, first_use: true}, and every surface shows the fingerprint and asks for acknowledgement before it attaches: accept, warn, record. A reused or already-known connection carries no hostkey. First use happens once per target, so this cannot be reproduced on demand against a standing core: only a provider's test and the harness's host-key rig grade it; the C3 capture of the same event is graded from artefacts (hostkey-event).",
-  "corpus": [
-    "decision 5.18",
-    "spine plan.md §5 5.18"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "openapi/tsb.openapi.json#/components/schemas/SessionCreateResponse",
     "instances": [

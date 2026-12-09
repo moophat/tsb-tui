@@ -8,12 +8,7 @@
   "kind": "instance",
   "grade": "with:target-create",
   "description": "The write answer record returned by target create and replace is closed and carries no caller-relative annotations; login_hint is refused by the schema.",
-  "corpus": [
-    "Storage §3.5",
-    "Storage §9",
-    "Contract §4",
-    "V5"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "openapi/tsb.openapi.json#/components/schemas/TargetWriteRecord",
     "instances": [

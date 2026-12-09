@@ -10,15 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: TestAReorderedShareListIsAnAuditedNoOp"
+      "test": "core"
     }
   ],
   "description": "PUT on an own target preserves omitted share, refuses null share and owner omission, refuses share on a shared target, and sorts a reordered list.",
-  "corpus": [
-    "Storage §7.4",
-    "Storage §10.1b",
-    "Contract §4"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

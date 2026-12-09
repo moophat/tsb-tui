@@ -10,15 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Own-target supplied IDs are refused; providers verify owner-only writes and the \u00a74 order."
+      "test": "core"
     }
   ],
-  "description": "Own-target supplied IDs are refused; providers verify owner-only writes and the \u00a74 order.",
-  "corpus": [
-    "Storage \u00a73.5",
-    "Storage \u00a79",
-    "Contract \u00a74"
-  ],
+  "description": "Own-target supplied IDs are refused; providers verify owner-only writes and the §4 order.",
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

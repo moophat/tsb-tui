@@ -10,15 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: TestAWriteOnAnUnnamedOwnTargetIs404"
+      "test": "core"
     }
   ],
   "description": "A named peer cannot PUT, DELETE or read definition of an own target: all return 403 forbidden.",
-  "corpus": [
-    "Storage §9",
-    "Storage §10.1b",
-    "Contract §4"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

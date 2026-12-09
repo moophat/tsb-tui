@@ -10,21 +10,15 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Runtime lookup and captured runtime view; no index/runtime comparison signal and no metadata resolution on missing runtime."
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: No metadata read/preparation for missing-runtime omission."
+      "test": "core"
     }
   ],
   "description": "Visible indexed SSH target is absent from the runtime store: list and single return the indexed row with login_hint omitted, never unavailable. No synchronization-lag enum or index-derived matching fallback. Each named target has an exclusive tag equal to its id; filtered list reads select that row for the field-omission checks.",
-  "corpus": [
-    "Storage §10.1a",
-    "Contract §4",
-    "Contract §12",
-    "inventory-list caller-relative login hint",
-    "session-open step 3"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

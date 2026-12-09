@@ -10,16 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "core/internal/ws/device_login_test.go — TestAnUnwritableHostKeyAuditLineEndsTheLoginConnectFailedAnd4016: the result is connect_failed, never hostkey_refused, and the close is 4016"
+      "test": "core"
     }
   ],
-  "description": "The pane's half of the ruling on derived 23: when the core cannot write `target.hostkey_accepted` for a key the operator accepted, the device login ends with `device_login_result` `outcome: connect_failed` and the socket closes 4016 `device_login_ended`. Not `hostkey_refused`: nobody refused, and the failure is TSB's own. The worker is sent C3 `disconnect` (C3/hostkey-audit-unwritable-disconnects), and no `target.hostkey_refused` is written.",
-  "corpus": [
-    "decision 5.18",
-    "open_decisions §5",
-    "device-login step 13",
-    "conventions V3"
-  ],
+  "description": "The pane's half of the ruling on derived 23: when the core cannot write `target.hostkey_accepted` for a key that the operator accepted, the device login ends with `device_login_result` `outcome: connect_failed` and the socket closes 4016 `device_login_ended`. Not `hostkey_refused`: nobody refused, and the failure is TSB's own. The worker is sent C3 `disconnect` (C3/hostkey-audit-unwritable-disconnects), and no `target.hostkey_refused` is written.",
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/ws-frames.schema.json",
     "instances": [

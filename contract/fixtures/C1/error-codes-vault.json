@@ -10,19 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2's handler tests in core/ (against C7, over a fake vault); E4 phase 6 (U2: auth, locks and the vault and device HTTP handlers over a fake vault); the test is named in phase 16"
+      "test": "core"
     }
   ],
   "description": "Every error code the vault release adds, in the error body (V4: one status per code, error.schema.json x-codes), and the three fields only one code each carries. A consumer meets an unknown code by its HTTP status.",
-  "corpus": [
-    "conventions V4",
-    "E4 phase 1 OPEN-1.4 (ruled 2026-10-29 18:55)",
-    "E4 DEFAULT 13",
-    "E4 DEFAULT 43",
-    "E4 DEFAULT 47",
-    "E4 DEFAULT 67",
-    "E4 O30-O32"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "openapi/tsb.openapi.json#/components/schemas/Error",
     "instances": [

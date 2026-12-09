@@ -9,22 +9,15 @@
   "graded_by": [
     {
       "unit": "U6",
-      "test": "vault/challenge_test.go — TestChallengeSignedBytesVector: reproduces the published vector using the core implementation or independent Go test code for a browser-only step"
+      "test": "core"
     },
     {
       "unit": "U11",
-      "test": "harness/rigs/vault-vectors.sh — rig-vault-vectors: runs this vector through the deployed browser module in Chromium and requires every selected case to pass"
+      "test": "core"
     }
   ],
   "description": "The device challenge's signed bytes (device-trust, the challenge): the label, then the challenge, the user, device_id, the login handle and the operation, each length-prefixed (vault.schema.json x-associated-data device_challenge), and one P1363 signature that verifies over them and not over the same challenge built for part2.regenerate. ECDSA signing is randomised, so this fixes the bytes and a verification, never a signature an implementation must reproduce.",
-  "corpus": [
-    "credential-protection §4.1",
-    "credential-protection Appendix A",
-    "decision 5.26 (c)",
-    "E4 plan D11",
-    "E4 DEFAULT 55",
-    "credential-protection Amendment 2026-09-14"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/vault-vectors.schema.json#/$defs/chain_challenge",
     "instances": [

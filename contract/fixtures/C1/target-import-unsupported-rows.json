@@ -10,14 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Provider verifies unsupported rows and options are dropped and never executed."
+      "test": "core"
     }
   ],
   "description": "Provider verifies unsupported rows and options are dropped and never executed.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/import-receipt.schema.json#/$defs/issue",
     "instances": [

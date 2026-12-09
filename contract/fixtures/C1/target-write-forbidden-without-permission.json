@@ -8,12 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "Peer has target.discover but not target.edit; all four operations are forbidden and no target is created.",
-  "corpus": [
-    "Storage §3.5",
-    "Storage §9",
-    "Storage §10.1",
-    "Contract §4"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

@@ -13,16 +13,12 @@ There are three nouns. Everything else is an attribute of one of them.
 
 | Term | What it is | Identified by |
 |---|---|---|
-| **component** | A box in [`docs/system-architecture.md` in tsb-core](https://github.com/moophat/tsb-core/blob/main/docs/system-architecture.md). Kinds: **process** (core, protocol worker, VT worker, supervisor, discovery worker), **store** (files, bbolt, Redis, disk: written and read, never a dialogue), **external** (surface, target: not TSB's) | a two-letter code (below) |
 | **edge** | A pair of components that exchange messages (the graph word: components are the nodes, a protocol's path is a walk over edges). One edge carries several TSB protocols. Its transport is an attribute, never a reason to split it | the two codes, `XX-YY` |
 | **TSB protocol** | A flow with one purpose, whose path crosses one or more edges, written as numbered steps | a plain name in kebab-case that says what the flow does, using the contract's or the corpus's own term where one exists (`typing-ownership`, `quiet-prompt`); never a code, never an edge prefix; the file has the same name |
 
 The attributes:
 
 - **step**, a record: `n · edge · from → to · transport · message · role · effect · refusal · told`.
-  - **transport**: HTTPS (the alert stream, server-sent events, is HTTPS too), the WebSocket, a unix socket, a file,
-    a bbolt write, a Redis command (E3), SSH, telnet, serial; and, on edge SV-PW only (inside U3, not contract), fork
-    and exec with an inherited socketpair, and a signal, then the reap.
   - Three special forms: a step inside one component (the core clamps, decides, computes) has edge `—` and
     from = to; a step that runs another protocol has message `→ <name>`; a step built at a later epoch than its
     protocol carries its own status tag. A message that belongs to another protocol but matters here keeps its real
@@ -39,7 +35,7 @@ The attributes:
   contract is re-cut. It is not a fourth naming scheme.
 
 "Lane" is not used here: in the spine and the root README a lane is a parallel line of work. An edge is always
-written with its ID ("edge CO-PW"), so it never reads as the corpus's "the edge", the estate of devices TSB reaches.
+written with its ID ("edge SF-CO"), so it never reads as the corpus's "the edge", the estate of devices TSB reaches.
 
 ## Component codes
 
@@ -47,15 +43,6 @@ written with its ID ("edge CO-PW"), so it never reads as the corpus's "the edge"
 |---|---|---|
 | SF | surface (TUI, web, desktop, any API client) | external |
 | CO | core | process |
-| SV | supervisor | process |
-| PW | protocol worker | process |
-| VT | VT worker | process |
-| DW | discovery worker | process |
-| TG | target | external |
-| FS | files (`config.yaml`, `policy.yaml`, inventory YAML, manifests, spool; the worker's `known_hosts`, which has no contract shape) | store |
-| BB | bbolt | store |
-| RD | Redis | store |
-| DK | disk (recordings and the audit log) | store |
 
 nginx terminates TLS and passes traffic through. It is not an edge end.
 
@@ -64,31 +51,26 @@ nginx terminates TLS and passes traffic through. It is not an edge end.
 | Edge | Between | Seam today |
 |---|---|---|
 | SF-CO | surface ↔ core, through nginx | C1, C2; C7 from E4 |
-| CO-SV | core ↔ supervisor | C3 |
-| SV-PW | supervisor ↔ protocol worker (inside U3; not contract) | — |
-| CO-PW | core ↔ protocol worker | C3 |
-| CO-VT | core ↔ VT worker | C4 |
-| PW-TG | protocol worker ↔ target (the devices' own protocols) | — |
-| SV-FS, PW-FS | supervisor, protocol worker → files (manifests, spool; the worker's `known_hosts`) | C5 |
-| DW-FS | discovery worker → files (inventory) | C5 |
-| CO-FS | core ↔ files (`config.yaml` has the knob shape `config.schema.json`; the target file has `inventory-target.schema.json`) | C1 (`policy.yaml`), C5 |
-| CO-RD | core ↔ Redis (the target index; the vault's Part 2 from E4) | C6; built, and the index is U5's own, with no contract shape; Part 2 is contract (`vault.schema.json` `x-redis`) |
-| CO-DK | core ↔ disk (the core also reads it: a recording's end found on restart, the alert set rebuilt from the audit log) | C8; C6 (audit) |
 
 ## A protocol document
 
-1. **Header**: ID, purpose in one sentence, status tag, corpus clauses, seam(s), and links to its schemas in
+1\. **Header**: ID, purpose in one sentence, status tag, corpus clauses, seam(s), and links to its schemas in
    `contract/schemas/` at the pinned tag. The schemas stay the shape of every message; a document never restates a
    field list. OPEN — links or paths: every draft names its schemas as code paths, not links, because this
    checkout's `contract/` is not the pinned tag and a relative link would land on the wrong version; whether the
    headers become links when the set moves into `contract/` is the operator's.
-2. **Path**: the edges it crosses, in order — one line, read off the step table, never written independently of it.
-3. **Steps**: the step table.
-4. **Refusals and who is told**, where the step table does not already say it.
-5. **Security considerations**: only when the protocol touches a credential, who may type, or the host boundary
-   (Contract §4).
-6. **Open items**: questions the operator has not ruled. An open item is written as open, never as a default.
-7. **Picture**: the architecture drawing with this protocol's path highlighted and its steps numbered, generated from
+
+2\. **Path**: the edges it crosses, in order — one line, read off the step table, never written independently of it.
+
+3\. **Steps**: the step table.
+
+4\. **Refusals and who is told**, where the step table does not already say it.
+
+5\. **Security considerations**: only when the protocol touches a credential, who may type, or the host boundary.
+
+6\. **Open items**: questions the operator has not ruled. An open item is written as open, never as a default.
+
+7\. **Picture**: the architecture drawing with this protocol's path highlighted and its steps numbered, generated from
    the step table into `<name>.png` beside the document. Pending until the generator exists.
 
 Plain words. A wire term is explained the first time it appears.
@@ -96,8 +78,7 @@ Plain words. A wire term is explained the first time it appears.
 ## Normative words
 
 - **MUST / MUST NOT** (RFC 2119 and RFC 8174, in capitals only when a requirement is meant) for every provider
-  requirement: core, protocol worker, VT worker, supervisor. What legitimately varies is a `config.yaml` knob
-  (spine 5.36), never the implementer's judgment.
+  requirement: core, protocol worker, VT worker, supervisor. What legitimately varies is a knob, never the implementer's judgment.
 - **Consumer side** (surfaces, any API client): MUST for what keeps the system correct; **MAY** only where the corpus
   gives a surface freedom, and every MAY cites that clause.
 - **No SHOULD.**
@@ -121,8 +102,8 @@ Plain words. A wire term is explained the first time it appears.
 
 ## Index
 
-37 protocols, the conventions every one obeys, and 13 edge catalogues. Each protocol is one flow; its path crosses
-the edges named in its steps. Status: `built` or the epoch that builds it.
+The protocols, the conventions every one obeys, and the edge catalogues this tree carries. Each
+protocol is one flow; its path crosses the edges named in its steps. Status: `built` or the epoch that builds it.
 
 **Signing in and finding targets and sessions**
 
@@ -164,20 +145,14 @@ the edges named in its steps. Status: `built` or the epoch that builds it.
 
 | ID | What it does | Status |
 |---|---|---|
-| [worker-placement](worker-placement.md) | get a protocol worker for a new connection from a supervisor | built |
 | [reattach-handshake](reattach-handshake.md) | the handshake: bring a session's data path to live, loss declared as a gap | built; grows E2 |
 | [data-socket-redial](data-socket-redial.md) | a lone data-socket loss: re-dial once, refuse input meanwhile | built |
-| [link-liveness](link-liveness.md) | the link to the target stopped answering: probe, report, end | built; grows E2, E3 |
-| [connection-linger](connection-linger.md) | keep an empty connection briefly for reuse, then close it | built |
-| [hung-worker](hung-worker.md) | a worker that stops answering is killed through its supervisor | built |
-| [orphan-session](orphan-session.md) | while the core is gone: the worker keeps sessions `orphan-pending` and runs their timers; an end goes to its end protocol | built |
 | [core-restart](core-restart.md) | stop the core without ending a session; on start, take everything back | built; grows E2 |
 
 **The screen** — the VT worker
 
 | ID | What it does | Status |
 |---|---|---|
-| [grid-snapshot](grid-snapshot.md) | snapshot the grid and move the commit point in one write | E2 |
 | [grid-restore](grid-restore.md) | keep every grid through a VT worker's death or a core restart | E2 |
 
 **The vault and the locks** — C7, and C1's E4 operations
@@ -194,26 +169,12 @@ the edges named in its steps. Status: `built` or the epoch that builds it.
 | ID | What it does | Status |
 |---|---|---|
 | [operator-alerts](operator-alerts.md) | TSB's own operator alerts, to `broker.health` holders only | built; grows E2 |
-| [config-reload](config-reload.md) | apply a changed `policy.yaml` (built) or `config.yaml` (E3) | built; E3 |
-| [fleet-discovery](fleet-discovery.md) | a discovery worker writes what devices exist as target files; the core indexes each change | E3 |
+| [config-reload](config-reload.md) | apply a changed policy (built) or configuration (E3) | built; E3 |
 
 **Every protocol obeys** [conventions.md](conventions.md) (V1–V16).
 
-**Edge catalogues** — every message on an edge and which protocols use it:
-[SF-CO](edges/SF-CO.md) · [CO-SV](edges/CO-SV.md) · [SV-PW](edges/SV-PW.md) · [CO-PW](edges/CO-PW.md) ·
-[CO-VT](edges/CO-VT.md) · [PW-TG](edges/PW-TG.md) · [SV-FS](edges/SV-FS.md) · [PW-FS](edges/PW-FS.md) ·
-[DW-FS](edges/DW-FS.md) · [CO-FS](edges/CO-FS.md) · [CO-BB](edges/CO-BB.md) · [CO-RD](edges/CO-RD.md) ·
-[CO-DK](edges/CO-DK.md)
+**The surface edge's catalogue** — every message on it and which protocols use it:
+[SF-CO](edges/SF-CO.md).
 
 **Not in the contract yet** (named, no document until their tag): file-transfer, command-exec (E5) ·
 recording-playback (v1.0) · ownership-transfer (not placed).
-
-**Open items** in every document are parked for the contract-v0.3 approval step:
-tsb-core `plans/reports/queue-261007-operator-decisions.md`.
-
-## Terminal output accounting
-
-[Terminal output accounting](terminal-output-accounting.md) specifies C3 0.8 PTY sealing and accounted disposal, code-9
-incompleteness and linked audit facts, including explicit unrecorded context and unknown-on-close.
-An older reader refuses code 9. Comparison/export includes the integrity facts with the recording.
-All new terminal fixtures are published/required-green e4; reference provider tests remain owed.

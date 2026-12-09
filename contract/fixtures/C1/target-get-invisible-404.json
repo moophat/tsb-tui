@@ -10,15 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed by the E3 U2 plan"
+      "test": "core"
     }
   ],
   "description": "A target outside the principal's filters is answered 404 target_not_found with the same body as a target no file has: the visibility gate never confirms that a target exists, so a probe of ids cannot map the fleet a principal is not allowed to see. No live input names such a target, so this is graded by the U2 plan's test, which is owed.",
-  "corpus": [
-    "Storage §10.1a",
-    "Storage §9",
-    "session-open step 2"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

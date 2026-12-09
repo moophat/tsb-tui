@@ -10,18 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2's handler tests in core/ (against C7, over a fake vault); E4 phase 6 (U2: auth, locks and the vault and device HTTP handlers over a fake vault); the test is named in phase 16"
+      "test": "core"
     }
   ],
   "description": "The activity signal is counted at most once per login per locks.activity_interval; the rest are ignored, never refused (DEFAULT 34).",
-  "corpus": [
-    "credential-protection §5.5",
-    "credential-protection §10.2",
-    "E4 D9",
-    "E4 DEFAULT 31",
-    "E4 DEFAULT 32",
-    "E4 DEFAULT 34"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

@@ -7,11 +7,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "Every session record not yet ended carries the countdown (session model §11 expiry_notice): ends_at, when the soonest timer that will end it fires if nothing resets it; ends_by, which timer that is; ending, whether it is inside a warning window. The core computes them, so a user who logs in sees each session and when it will be killed; a surface only renders them. The fixture asserts that they are there, never what they are, so it holds whatever the timer values are.",
-  "corpus": [
-    "session model §11",
-    "session model §15",
-    "development-plan.md §2 v0.2"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

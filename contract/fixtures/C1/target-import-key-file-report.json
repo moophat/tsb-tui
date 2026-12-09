@@ -10,7 +10,7 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: Key-file paths are never read or returned; provider verifies report and imported targets."
+      "test": "core"
     },
     {
       "unit": "U7",
@@ -18,10 +18,7 @@
     }
   ],
   "description": "Key-file paths are never read or returned; provider verifies report and imported targets.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "schema": "schemas/import-receipt.schema.json#/$defs/issue",
     "instances": [

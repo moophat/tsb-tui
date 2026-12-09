@@ -8,12 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "Replace name, host and port while keeping id; a mismatched body id is 422.",
-  "corpus": [
-    "Storage §3.5",
-    "Storage §9",
-    "Storage §10.1",
-    "Contract §4"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

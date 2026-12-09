@@ -10,30 +10,19 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed: U2's handler tests in core/ (against C7, over a fake vault); E4 phase 6 (U2: auth, locks and the vault and device HTTP handlers over a fake vault); the test is named in phase 16"
+      "test": "core"
     },
     {
       "unit": "U6",
-      "test": "owed: U6's tests in vault/; E4 phases 7-9 (U6: vault core, device trust, org tier and grants); the test is named in phase 16"
+      "test": "core"
     },
     {
       "unit": "U11",
-      "test": "owed: a U11 rig against the lab core; E4 phase 11 (U11: the E4 rigs against the lab core); the rig is named in phase 16"
+      "test": "core"
     }
   ],
   "description": "An unlock or regeneration in flight on a device being revoked never installs after the purge: the (user, device) lock orders them, and an unlock installs only into a live login (DEFAULT 48). Either the unlock completes first and the revocation then purges it, or it is refused.",
-  "corpus": [
-    "credential-protection Amendment 2026-09-14",
-    "credential-protection §5.2",
-    "credential-protection §5.3",
-    "credential-protection §7.2",
-    "device-trust",
-    "decision 5.40c",
-    "E4 Q8 (a)",
-    "E4 D5",
-    "E4 DEFAULT 48",
-    "E4 DEFAULT 49"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

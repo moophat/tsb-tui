@@ -54,7 +54,7 @@ def _glob(pattern: str, name: str) -> bool:
 
 def _compiles(pattern: str) -> bool:
     """Whether a `host:` pattern is well formed: the core's policy load refuses one for which `path.Match(pattern, "")`
-    errs (`validate` in `rbac.go`), and a grant's selectors are held to the same."""
+    errs, and a grant's selectors are held to the same."""
     try:
         match(pattern, "")
     except BadPattern:
@@ -187,8 +187,8 @@ class VaultMixin:
         `device_id` ends (cookie void, unlock purged, tie dropped), its unredeemed tickets are void and its attached
         clients close with 4015, as do the device logins it created that are still in progress (`_dl_login_ended`;
         a session a device login opened is one of its clients). A login of another principal tied to a device with
-        the same id is not touched: the devices bucket is keyed by user and device. (The stub holds no alert stream open: an answer to
-        `GET /alerts` is one finite body, so a revoked login has none to end.)"""
+        the same id is not touched. (The stub holds no alert stream open: an answer to `GET /alerts` is one finite
+        body, so a revoked login has none to end.)"""
         ended = {c for c, d in self.tied.items() if d == device_id and self.logins.get(c) == user}
         for c in ended:
             self.logins.pop(c, None)

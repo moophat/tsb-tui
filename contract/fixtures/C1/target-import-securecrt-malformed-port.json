@@ -8,10 +8,7 @@
   "kind": "rest",
   "grade": "live",
   "description": "One session with a nonnumeric port is skipped and reported as an invalid row; the export's other sessions keep their preview, so a bad port never aborts the whole request.",
-  "corpus": [
-    "Storage \u00a77.4",
-    "Contract \u00a712"
-  ],
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

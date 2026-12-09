@@ -10,15 +10,11 @@
   "graded_by": [
     {
       "unit": "U2",
-      "test": "owed by the E3 U2 plan"
+      "test": "core"
     }
   ],
-  "description": "With the inventory index down, both read operations answer 503 inventory_unavailable, and session create still works: the index serves listing, not opening, so a Redis outage takes the target picker away and leaves a running session, and a create on a known target id, alive. Graded by the U2 plan's test, which is owed.",
-  "corpus": [
-    "Storage §2.2",
-    "Storage §9",
-    "session-open step 2"
-  ],
+  "description": "With the inventory index down, both read operations answer 503 inventory_unavailable, and session create still works: the index serves listing, not opening, so an index outage takes the target picker away and leaves a running session, and a create on a known target id, alive. Graded by the U2 plan's test, which is owed.",
+  "corpus": "withheld",
   "case": {
     "inputs": [
       "user",

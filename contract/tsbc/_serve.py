@@ -9,8 +9,8 @@ provider goes red live only in `tests/`, never here.
 Scenarios are selected by the session's `target_id`:
 
     normal       the default: a session whose dump is whatever output it has recorded
-    alt-screen   a session whose dump already carries the alternate-screen modes a C4 golden
-                 entry/exit leaves behind, so a reattaching client renders the alt screen at once
+    alt-screen   a session whose dump already carries the alternate-screen modes a terminal
+                 enter/exit leaves behind, so a reattaching client renders the alt screen at once
     stale-pending one whose first attach is told a `grid_lost` stale state awaits a choice
     two-client   a session that admits two clients and moves the token on hand-off (the stub
                  already does); the scenario just names it
@@ -44,9 +44,9 @@ from pathlib import Path
 from typing import Any
 
 from . import _wsframe as wf
-from ._binfmt import rfc3339_ns
 from ._serve_import import ImportMixin
 from ._serve_vault import VaultMixin
+from ._timefmt import rfc3339_ns
 
 WARNING = "This session is recorded byte-perfect. Anything typed will be stored as-is."
 # A per-recipient send bound: a broadcast holds the app lock, so a client that stops reading must
@@ -79,7 +79,7 @@ CEIL_COLS, CEIL_ROWS = 200, 60
 # Scenario target ids. `normal` (and any other id) is the plain stub session; the others carry a
 # canned preamble dump and, for stale-pending, a stale state announced on the first attach.
 SCENARIOS = ("normal", "alt-screen", "stale-pending", "two-client", "telnet-scenario")
-# The alternate-screen modes a C4 golden enter/exit leaves: the sequence a fresh surface must
+# The alternate-screen modes a terminal enter/exit leaves: the sequence a fresh surface must
 # render to show the screen the target is on (C2 decision 3, F7).
 ALT_SCREEN_DUMP = b"\x1b[?1049h\x1b[?1h\x1b[?2004h\x1b[?1000h\x1b[?1006h\x1b[?1004h\x1b=\x1b[H\x1b[2J"
 # The largest request body the fixture server reads; a larger Content-Length is refused 422.
@@ -484,7 +484,7 @@ class ServeApp(ImportMixin, VaultMixin, App):
         # what the create asks consent for, is the effective value (`login_recorded`).
         self.login_input = login_input
         # config.yaml `worker.device_logins_max` (1 to 64): the device logins one principal may have in progress.
-        # 8 is the config template's value (C5/config-device-logins-max); `tsbc serve` takes no knobs and runs it.
+        # 8 is the config template's value; `tsbc serve` takes no knobs and runs it.
         self.device_logins_max = device_logins_max
         self.ticket_ttl = ticket_ttl
         self.linger = linger
