@@ -72,6 +72,24 @@ shape_ok() {
   [ "$(cfg remote.origin.partialclonefilter)" = blob:none ] || "$want" "$SUB/ is not a blob:none partial clone (remote.origin.partialclonefilter)"
 }
 
+# surface_tree OUT: generate the surface contract from program/contract at the pinned commit into OUT,
+# with the release's own generator, and print the git tree id the generator reports. The surface
+# contract is what a surface builds against (contract/SURFACE in tsb-program); this repo carries it,
+# never the whole contract.
+surface_tree() {
+  local out="$1" src gen log id
+  src="$(mktemp -d)"
+  git -C "$SUB" archive HEAD:contract | tar -x -C "$src"
+  gen="$src/tools/surface_contract.py"
+  [ -f "$gen" ] || fail "the pinned release has no contract/tools/surface_contract.py: pin a release that carries the surface contract"
+  log="$(python3 -I "$gen" "$src" "$out" 2>&1)" || fail "the surface generator failed:"$'\n'"$log"
+  rm -rf "$src"
+  id="$(grep -Eo '^surface-tree: [0-9a-f]{40}$' <<<"$log" | awk '{print $2}' | tail -n1)"
+  [ -n "$id" ] && [ -n "$(ls -A "$out" 2>/dev/null)" ] ||
+    fail "the surface generator wrote no tree or reported no surface-tree id:"$'\n'"$log"
+  printf '%s\n' "$id"
+}
+
 if [ "$mode" = copy ]; then
   gitmodules_ok
   shape_ok
@@ -80,10 +98,11 @@ if [ "$mode" = copy ]; then
     fail "no release tag at the pinned commit $(git -C "$SUB" rev-parse --short=12 HEAD): need an annotated vX.Y.Z tag by tsb-release; found: ${tags:-none}"
   tag="$(grep -Eo '^v[0-9.]+' <<<"$tags" | head -n1)"
   commit="$(git -C "$SUB" rev-parse HEAD)"
-  tree="$(git -C "$SUB" rev-parse HEAD:contract)"
 
+  out="$(mktemp -d)/contract"
+  tree="$(surface_tree "$out")"
   rm -rf contract
-  git -C "$SUB" archive --prefix=contract/ HEAD:contract | tar -x
+  mv "$out" contract
 
   cat > contract.pin <<EOF
 tag: $tag
@@ -91,7 +110,7 @@ commit: $commit
 tree: $tree
 EOF
 
-  echo "contract-copy: copied contract/ at $tag ($tree)"
+  echo "contract-copy: copied the surface contract at $tag ($tree)"
   exit 0
 fi
 
@@ -190,9 +209,12 @@ if [ "$mode" = check ]; then
   [ "$pin_tag" = "$prog_tag" ] ||
     fail "contract.pin tag ($pin_tag) does not match release tag ($prog_tag)"
 
-  program_tree="$(git -C "$SUB" rev-parse HEAD:contract)"
+  # The copy is the surface contract generated at the pin, so regenerate it and compare ids.
+  regen="$(mktemp -d)/contract"
+  program_tree="$(surface_tree "$regen")"
+  rm -rf "$(dirname "$regen")"
   [ "$pin_tree" = "$program_tree" ] ||
-    fail "contract.pin tree ($pin_tree) does not match program/contract ($program_tree)"
+    fail "contract.pin tree ($pin_tree) does not match the surface contract generated at the pin ($program_tree)"
 
   git diff --quiet -- contract contract.pin ||
     fail "working tree differs from index for contract/ or contract.pin"
@@ -203,7 +225,7 @@ if [ "$mode" = check ]; then
   index_tree="$(git write-tree --prefix=contract 2>/dev/null || true)"
   [ -n "$index_tree" ] || fail "contract/ is not in the index"
   [ "$index_tree" = "$program_tree" ] ||
-    fail "index contract tree ($index_tree) does not match program/contract ($program_tree)"
+    fail "index contract tree ($index_tree) does not match the surface contract generated at the pin ($program_tree)"
 
   if [ "${CONTRACT_COMMITTED:-0}" = 1 ]; then
     git diff --quiet HEAD -- contract contract.pin ||

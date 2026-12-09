@@ -277,7 +277,7 @@ builder touches them; builders implement a specified design, never derive one.
 5. **NEVER put phase-level detail in MANIFEST** - Use plan files
 6. **NEVER leave completed work in WORK_TRACKER** - Archive it monthly
 7. **Do not preserve parallel obsolete architectures longer than necessary** - Delete superseded render paths after parity is verified
-8. **NEVER hand-write schema/contract definitions from scratch** - Read the project's authoritative schema source first (here: `contract/`, equal to `program/contract/`, at the release this branch pins — see the TSB section below). Hand-writing caused a ghost alias bug (2026-03-30) that silently dropped data for a full session.
+8. **NEVER hand-write schema/contract definitions from scratch** - Read the project's authoritative schema source first (here: `contract/`, the surface contract generated from `program/contract/` at the release this branch pins — see the TSB section below). Hand-writing caused a ghost alias bug (2026-03-30) that silently dropped data for a full session.
 
 ---
 
@@ -297,7 +297,8 @@ unit plan the orchestrator writes for one unit and one epoch.
 | `tsb_tui/`, `tests/`, `bench/` | U7 — the TUI: a first-party shipped surface and the core's verification instrument | imports only the published contract client (the import lint) |
 | `packaging/` (when it lands) | U12 — client builds: the TUI as one zip per OS, built on Linux | `../tsb-program/spine/track-client-builds.md` |
 
-`contract/` is the repo's copy of the contract, byte-for-byte equal to `program/contract/` at the pinned release.
+`contract/` is the repo's copy of the surface contract: what the pinned release's generator
+(`program/contract/tools/surface_contract.py`) writes from `program/contract/`, byte for byte, never the whole contract.
 `program/` — tsb-program as a sparse submodule: `program/srs/` the corpus, `program/contract/` the contract copy source, at a pinned
 release; read-only here.
 
@@ -315,7 +316,8 @@ nothing. Read `program/srs/` at the pinned release, never the vault and never a 
 
 ## Contract discipline
 
-- The contract is `contract/`, equal to `program/contract/`.
+- The contract is `contract/`, the surface contract generated at the pin (`make contract-copy`); `make contract-check`
+  regenerates it and refuses any difference.
 - `make contract-init` populates `program/` at the release this branch pins (`tools/contract-pin.sh`), in every clone
   and worktree; `make contract-check` proves the pin and the copy.
 - The bump procedure:

@@ -1,0 +1,14 @@
+{
+ "chunks": [
+  {
+   "feed": "dGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZyBhbmQga2VlcHMgb24gcnVubmluZyBwYXN0IHRoZSBlZGdlDQo="
+  },
+  {
+   "resize": [
+    40,
+    12
+   ]
+  }
+ ],
+ "from": "contract C4/golden-reflow at v0.27.0"
+}

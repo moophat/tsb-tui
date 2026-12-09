@@ -277,7 +277,7 @@ To install, log in, open a session and drive it as an agent from scratch, follow
 From a phone: SSH to the integration node, then `zellij`, then the command above inside it.
 
 Non-interactive smoke path (what the deploy hook runs after every deploy, alongside
-`tsb-core/harness/rigs/smoke.sh` — `tsb-core/deploy/manage.sh verify` runs only the latter, never the TUI):
+the broker's own smoke rig, which is all the broker's `verify` runs, never the TUI):
 
     TSB_SUPERADMIN_USER=<user> TSB_SUPERADMIN_PASSWORD_FILE=<file> \
       tsb-tui --smoke --broker https://<host> --target ID [--ca-file PEM]
@@ -328,10 +328,10 @@ Inject it from a throwaway copy of `contract/`, never in place — building writ
     cp -r contract /tmp/contract-$$   # throwaway; pip then builds inside the copy
     pipx inject tsb-tui /tmp/contract-$$
 
-`tsb-core/deploy/manage.sh up`'s post-deploy hook does exactly this, for the operator who ran `sudo`: it
+The broker's deploy runs exactly this after `up`, for the operator who ran `sudo`: it
 installs `tsb-tui`, injects a throwaway copy of `contract/` (so pip's own `build/`
 and `*.egg-info` never land in the tracked contract tree), then runs
-`tsb-core/harness/rigs/smoke.sh` and `tsb-tui --smoke` against the instance it just brought up.
+its own smoke rig and `tsb-tui --smoke` against the instance it just brought up.
 
 ### Tests and lint
 
@@ -350,7 +350,7 @@ The Makefile holds the repository's gates (`make` alone runs `lint`):
 
 `tests/conftest.py` needs `contract/` populated (`make contract-copy`) and the engine at
 `vendor/libghostty-vt/libghostty-vt.so` (vendored at its PIN; `TSB_TUI_TERM_LIBRARY` may override it locally), and fails loudly on either rather than
-skipping silently. No test is skipped (the harness's rule, `tsb-core/harness/README.md` "No skips"). Every test talks to the contract's in-process
+skipping silently. No test is skipped (the broker harness's "No skips" rule). Every test talks to the contract's in-process
 fixture server (`tsbc._serve`) or to `tests/stub_server.py`, never to a real sshd, a node or the workstation.
 
 * **The consumer MUSTs.** `tests/test_consumer_musts.py` holds the table of the plan's consumer MUSTs with the test that
@@ -430,7 +430,7 @@ line on stdout. Its commands (`login`, `sessions`, `attach`, `switch`, `read`, `
 person would fire, the owner's brake works headless (a take-over fails a pending wait within 100 ms of the `token`
 frame), and the input guard (`input.guard`, Frontend §9) refuses a viewer's `type` locally. **The guide is the
 reference**: `tsb_tui/drive/GUIDE.md`, printed by `--guide` and listed by `--help`. It is the harness's scenario
-language too (tsb-core’s `harness/` rigs drive the TUI through it).
+language too (the broker's test rigs drive the TUI through it).
 
 Two profiles are for it. `drive` acts for the agent on nothing (no automatic size requests, no mouse). `harness` has the
 mouse on and counts output; its `input.guard` is on by default like every profile (D52 was ruled on 2026-10-12), so a

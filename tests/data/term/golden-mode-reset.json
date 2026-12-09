@@ -1,0 +1,11 @@
+{
+ "chunks": [
+  {
+   "feed": "G1s/MWgbWz8yMDA0aBtbPzEwMDBoG1s/MTAwNGgbWz82aBtbNGgkIA=="
+  },
+  {
+   "feed": "G1s/MWwbWz8yMDA0bBtbPzEwMDBsG1s/MTAwNGwbWz82bBtbNGwkIA=="
+  }
+ ],
+ "from": "contract C4/golden-mode-reset at v0.27.0"
+}
