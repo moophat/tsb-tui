@@ -83,5 +83,12 @@
       },
       "description": "Layer 2b (Storage §10.1a), (user × selectors) → an org credential."
     }
+  },
+  "x-associated-data": {
+    "encoding": "The associated data of every vault blob, and the device challenge's signed bytes, are one encoding: a sequence of fields, each written as its length in bytes, a 16-bit unsigned big-endian integer, then the field's bytes; the first field is a fixed ASCII label naming the blob's kind and version. A text field is its UTF-8 bytes; a byte field (device_id, challenge) is its raw bytes, never its base64 or hex text.",
+    "credential_set": "fields: \"tsb.vault.set.v1\", user_id. The personal credential set (vault_user.encrypted_credentials), sealed under the user's encryption_key. Vector: C7/chain-set-seal.",
+    "part1": "fields: \"tsb.vault.part1.v1\", user_id, device_id (32 raw bytes). The sealed Part 1 the browser keeps (cred §3.1), sealed under storage_key; never on the server. Vector: C7/chain-part1-seal.",
+    "org_credential": "fields: \"tsb.vault.org.v1\", reference, unlock_class (its enum value as text). An org credential's blob (org_credential.sealed), sealed under the broker key (broker_unlocked) or under the storing administrator's encryption_key (user_unlocked), so a blob cannot move to another reference or class. Vectors: C7/chain-org-seal-broker, C7/chain-org-seal-user.",
+    "device_challenge": "fields: \"tsb.device.challenge.v1\", challenge (32 raw bytes), user_id, device_id (32 raw bytes), login_handle, operation. The bytes a device signs (device-trust, the challenge), built by the core from its own record of the challenge only. Vector: C7/chain-challenge-signed-bytes."
   }
 }

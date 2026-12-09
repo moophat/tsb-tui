@@ -8,6 +8,7 @@ lives in this object's memory only and is never written anywhere (decision 5.34)
 from __future__ import annotations
 
 import asyncio
+import base64
 import urllib.parse
 from collections.abc import Iterator
 from typing import Any
@@ -35,7 +36,7 @@ def _target_record(record: dict) -> dict:
 class ApiError(Exception):
     """A non-2xx answer. `code` is the contract's error code (schemas/error.schema.json).
     `detail` holds the error body's members beside `code` and `message` — `candidates`, `attempts_remaining`,
-    `connection_ids`, `credential_refs`, `credential_ref` — as the JSON decoded them; {} when the body carries
+    `connection_ids`, `credential_refs`, `credential_ref`, `import_progress` — as the JSON decoded them; {} when the body carries
     none, is not JSON, or has no `error` object."""
 
     def __init__(self, status: int, code: str | None, message: str, detail: dict | None = None) -> None:
@@ -52,10 +53,25 @@ class Client:
         self.timeout = timeout
 
     def _call(self, method: str, path: str, body: Any = None, *, expect: int) -> Any:
-        if body is None:
-            resp = self._http.request(method, path)
-        else:
-            resp = self._http.request(method, path, body=body)
+        # The body may carry a password or an export: drop it once sent, and raise a transport failure
+        # afresh, outside the handler, so no frame of the request that held it rides on the error.
+        failure = None
+        invalid = None
+        try:
+            if body is None:
+                resp = self._http.request(method, path)
+            else:
+                resp = self._http.request(method, path, body=body)
+        except _http.HttpError as exc:
+            failure = str(exc)
+        except TypeError as exc:
+            invalid = str(exc)
+        finally:
+            del body
+        if invalid is not None:
+            raise TypeError(invalid)
+        if failure is not None:
+            raise _http.HttpError(failure)
         data = None
         if resp.body.strip():
             try:
@@ -447,6 +463,99 @@ class Client:
         """Delete a tsb target without ending its open sessions."""
         self._call("DELETE", f"/targets/{_segment(target_id)}", expect=204)
 
+    # -- the vendor prompt catalogue (E3b, target-write) --
+
+    def vendor_prompt_templates(self) -> list[dict]:
+        """GET /vendor-prompt-templates: the release catalogue, each `{"vendor", "prompt_pattern"}`.
+        Read-only product data any valid login may read; the core does not compile the patterns."""
+        return self._call("GET", "/vendor-prompt-templates", expect=200)["templates"]
+
+    def get_vendor_prompt_template(self, vendor: str) -> dict:
+        """GET /vendor-prompt-templates/{vendor}: one template. An unknown vendor has no fallback:
+        ApiError vendor_template_not_found (404)."""
+        return self._call("GET", f"/vendor-prompt-templates/{_segment(vendor)}", expect=200)
+
+    # -- the target import (E3b, target-import) --
+    #
+    # POST /target-imports in its four actions. export_bytes is the raw export as the user supplied
+    # it; the client sends it as padded RFC 4648 base64 in the request body and nowhere else, and
+    # never logs it, keeps it or puts it in an exception. The surface holds the export only for the
+    # call and supplies it again for the commit. Keep the import_id from the preview onward: every
+    # result repeats it. A 409 import_conflict, a 500 or a 503 carries the import's progress, with the
+    # ID to resume, only when the server reports progress: a 503 before any effect carries none. Read
+    # it as `ApiError.detail.get("import_progress")`, never `detail["import_progress"]`. Every answer
+    # is no-store.
+
+    def preview_import(self, format: str, export_bytes: bytes, *, share: list[str] | None = None) -> dict:
+        """The preview: a TargetImportPreview, with `import_id` and the opaque `preview_token`. Nothing
+        is written. `format` is the declared format (tabby, securecrt, mobaxterm, yaml), never guessed
+        from a file name. `share` makes it an own import with that share list; absent, a shared one."""
+        try:
+            encoded = _base64(export_bytes)
+        except TypeError as exc:
+            invalid = str(exc)
+        else:
+            invalid = None
+        del export_bytes
+        if invalid is not None:
+            raise TypeError(invalid)
+        body = _drop_none({"action": "preview", "format": format, "share": share,
+                           "export_bytes": encoded})
+        del encoded  # no frame an error passes through keeps the export or its body
+        try:
+            return self._call("POST", "/target-imports", body, expect=200)
+        finally:
+            del body
+
+    def commit_import(self, preview_token: str, format: str, export_bytes: bytes, *,
+                      share: list[str] | None = None, credential_choice: str | None = None,
+                      credential_destination: str | None = None, unlock_class: str | None = None) -> dict:
+        """The commit of a preview: the same format, share list and export, byte for byte, with its
+        token. A TargetImportResult with outcome `written`.
+
+        credential_choice (save or discard) is the operator's explicit confirmation whenever the
+        preview listed `credentials`: put it to them, never choose for them. Without it a new commit
+        of such a preview is ApiError invalid_request (422); with no readable credential it is
+        ignored. credential_destination (personal or org) and unlock_class (org only) go with save;
+        absent destination means personal. Each is sent only when given; the core refuses a
+        combination the contract does not allow. A save may need the vault unlocked (409 vault_locked).
+
+        A commit whose import already has a receipt, a retry of one the core recorded, uses the
+        recorded choice and continues from the receipt: the retry needs no new choice, and a
+        different one is ApiError import_conflict (409). Once the token no longer holds (a restart,
+        an expiry), resume_import(import_id) continues the import without it."""
+        try:
+            encoded = _base64(export_bytes)
+        except TypeError as exc:
+            invalid = str(exc)
+        else:
+            invalid = None
+        del export_bytes
+        if invalid is not None:
+            raise TypeError(invalid)
+        body = _drop_none({"action": "commit", "preview_token": preview_token, "format": format,
+                           "share": share, "export_bytes": encoded,
+                           "credential_choice": credential_choice,
+                           "credential_destination": credential_destination,
+                           "unlock_class": unlock_class})
+        del encoded  # no frame an error passes through keeps the export or its body
+        try:
+            return self._call("POST", "/target-imports", body, expect=200)
+        finally:
+            del body
+
+    def abort_import(self, preview_token: str) -> dict:
+        """Abort a preview: a TargetImportResult with outcome `aborted`, spending the token. It never
+        undoes a commit: after one it is ApiError import_conflict (409)."""
+        return self._call("POST", "/target-imports", {"action": "abort", "preview_token": preview_token},
+                          expect=200)
+
+    def resume_import(self, import_id: str) -> dict:
+        """Resume a committed import by its ID alone, with no export, token, unlock or new choice,
+        after a failure or a core restart: the TargetImportResult of the recorded choice. An ID with
+        no receipt of this caller is ApiError import_preview_stale (409)."""
+        return self._call("POST", "/target-imports", {"action": "resume", "import_id": import_id}, expect=200)
+
     # -- attach --
 
     def _attach_url(self) -> str:
@@ -475,6 +584,11 @@ class Client:
 
 def _drop_none(body: dict) -> dict:
     return {k: v for k, v in body.items() if v is not None}
+
+
+def _base64(data: bytes) -> str:
+    """Padded RFC 4648 base64, the standard alphabet: the wire form of an export."""
+    return base64.b64encode(data).decode("ascii")
 
 
 def _segment(value: str) -> str:

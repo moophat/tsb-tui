@@ -52,7 +52,7 @@ the attach stream's `attached` frame (→ session-attach) (`session-record.schem
    included (the schema's `oneOf` and `anyOf`), and every list against `SessionList`. Fixtures:
    `C1/session-record-shape` (e0), `C1/session-record-shape-v0.2` (e1), `C1/session-record-shape-v0.3` (e2),
    `C1/session-unreachable` (e1, reference). The runner also validates each
-   live answer of `C1/session-list-get` against its response schema (`contract/tsbc/_exchange.py`, top).
+   live answer of `C1/session-list-get` against its response schema (`tsbc/_exchange.py`, top).
 
 5\. On every record of a session not ended, the core MUST put the countdown, and from contract-v0.3 also `clients`,
    `resizable` and `pinned`. On an ended record it MUST put no countdown

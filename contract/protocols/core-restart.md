@@ -6,7 +6,7 @@
 | **Purpose** | Stop the core without ending any session, and on start take back every session that survived: spool, rediscovery, the recording's end, handshake, grids, escrow, timers. |
 | **Status** | built (E1); grows E2 |
 | **Seams** | C1, C2 |
-| **Schemas** (`contract/schemas/` at contract-v0.3) | `session-record.schema.json` (`state`, `unreachable_reason`, `control_holder`, `clients`); `ws-frames.schema.json#/$defs/input_refused`, `#/x-close-codes` (4011) |
+| **Schemas** (`schemas/` at contract-v0.3) | `session-record.schema.json` (`state`, `unreachable_reason`, `control_holder`, `clients`); `ws-frames.schema.json#/$defs/input_refused`, `#/x-close-codes` (4011) |
 
 **Words used here.**
 

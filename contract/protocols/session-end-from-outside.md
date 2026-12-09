@@ -6,7 +6,7 @@
 | **Purpose** | Learn that a session ended from outside TSB — the target closed it, the connection was lost, or the worker died — and finalize it: record, recording, audit, grid and clients; while the core is gone, from the spool when the core returns. |
 | **Status** | built (E0–E1); grows E2; telnet ends from this release; serial ends with a later release |
 | **Seams** | C1 (the record), C2 (close 4012) |
-| **Schemas** (`contract/schemas/` at contract-v0.3) | `session-record.schema.json` (`state`); `common.schema.json#/$defs/session_state`; `ws-frames.schema.json#/x-close-codes` |
+| **Schemas** (`schemas/` at contract-v0.3) | `session-record.schema.json` (`state`); `common.schema.json#/$defs/session_state`; `ws-frames.schema.json#/x-close-codes` |
 
 **Words used here.**
 

@@ -1,0 +1,57 @@
+{
+  "seam": "C1",
+  "name": "reuse-connection-own-missing-mapping",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "A previously listed personal-credential connection is named after its own mapped credential has been removed from the vault index. The retry is refused with mapped_credential_missing and names that reference.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password",
+      "target_id"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "POST",
+          "path": "/sessions",
+          "body": {
+            "target_id": "${target_id}",
+            "connection": "reuse",
+            "term": "xterm-256color",
+            "cols": 120,
+            "rows": 40,
+            "connection_id": "fixture-conn-1"
+          }
+        },
+        "expect": {
+          "status": 409,
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "mapped_credential_missing"
+            }
+          ],
+          "example": {
+            "error": {
+              "code": "mapped_credential_missing",
+              "message": "a mapping names a credential that is not in your vault",
+              "credential_ref": "lab-switch"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

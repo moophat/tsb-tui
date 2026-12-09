@@ -16,7 +16,7 @@
       "test": "core"
     }
   ],
-  "description": "Chain step 3: the split, disjoint halves: part1 = master_hash[0:16], part2 = master_hash[16:32]; the core reconstructs by concatenation (credential-protection §4.1, Appendix A). On the wire each half is padded base64.",
+  "description": "Chain step 3: the split, disjoint halves: part1 = master_hash[0:16], part2 = master_hash[16:32]; the core reconstructs by concatenation (credential-protection §4.1). On the wire each half is padded base64.",
   "corpus": "withheld",
   "case": {
     "schema": "schemas/vault-vectors.schema.json#/$defs/chain_split",

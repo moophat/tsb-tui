@@ -6,7 +6,7 @@
 | **Purpose** | End one client's attachment to a session, tell the clients still attached, and hand any move of the keyboard to typing-ownership; the session lives. |
 | **Status** | built (E0–E1); grows E2 |
 | **Seams** | C2 |
-| **Schemas** (`contract/schemas/` at contract-v0.3) | `ws-frames.schema.json` top (heartbeat), `#/$defs/clients`, `#/$defs/token`, `#/x-close-codes` (4011); `session-record.schema.json#/properties/state`, `#/properties/clients`, `#/properties/control_holder` |
+| **Schemas** (`schemas/` at contract-v0.3) | `ws-frames.schema.json` top (heartbeat), `#/$defs/clients`, `#/$defs/token`, `#/x-close-codes` (4011); `session-record.schema.json#/properties/state`, `#/properties/clients`, `#/properties/control_holder` |
 
 **Words used here.**
 

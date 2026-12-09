@@ -6,7 +6,7 @@
 | **Purpose** | Give one client older output when it asks: whole raw output frames before a seq, starting where the terminal parser was clean, never across a gap, touching nothing else. |
 | **Status** | E5: published at E2 (an E2 core answers 501 `not_implemented`), required at E5 |
 | **Seams** | C1, C2 |
-| **Schemas** (contract-v0.3) | `contract/openapi/tsb.openapi.json`: `GET /sessions/{id}/output` (`outputPage`), `#/components/parameters/SessionId`, `#/components/parameters/BeforeSeq`, `#/components/parameters/MaxBytes`, `#/components/responses/Unauthenticated`, `#/components/responses/Forbidden`, `#/components/responses/SessionNotFound`, `#/components/responses/InvalidRequest`, `#/components/responses/NotImplemented`; `contract/schemas/ws-frames.schema.json#/$defs/prefix/properties/scrollback`; `contract/schemas/common.schema.json#/$defs/u64`; `contract/schemas/error.schema.json` `x-codes` (`unauthenticated`, `forbidden`, `session_not_found`, `invalid_request`, `not_implemented`) |
+| **Schemas** (contract-v0.3) | `openapi/tsb.openapi.json`: `GET /sessions/{id}/output` (`outputPage`), `#/components/parameters/SessionId`, `#/components/parameters/BeforeSeq`, `#/components/parameters/MaxBytes`, `#/components/responses/Unauthenticated`, `#/components/responses/Forbidden`, `#/components/responses/SessionNotFound`, `#/components/responses/InvalidRequest`, `#/components/responses/NotImplemented`; `schemas/ws-frames.schema.json#/$defs/prefix/properties/scrollback`; `schemas/common.schema.json#/$defs/u64`; `schemas/error.schema.json` `x-codes` (`unauthenticated`, `forbidden`, `session_not_found`, `invalid_request`, `not_implemented`) |
 
 Words used below:
 
@@ -105,7 +105,7 @@ Consumers:
    gap "Pages after a core restart start at the replay — the ring is not yet rebuilt across a restart at E2" means
    E5: the ring is not rebuilt across a core restart, and afterwards pages reach back only to the worker's replay of
    seqs above the commit point (→ reattach-handshake, core-restart). Text to fix: that line under "Known gaps" in
-   the contract-v0.3 entry of `contract/CHANGELOG.md`; the verifier's wording is "From E5: … older history comes from
+   the contract-v0.3 entry of `CHANGELOG.md`; the verifier's wording is "From E5: … older history comes from
    recordings".
 
 2\. **Older history from recordings**. The ruled default: from
