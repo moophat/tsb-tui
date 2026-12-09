@@ -35,7 +35,7 @@ from tsb_tui.app import TsbTuiApp
 from tsb_tui.screens.terminal import TerminalScreen
 from tsb_tui.term import VTBackend, load
 
-GOLDEN_NAMES = sorted(p.stem for p in GOLDENS.glob("golden-*.bin"))
+GOLDEN_NAMES = sorted(p.stem for p in GOLDENS.glob("golden-*.json"))
 OPEN = (80, 24)  # every golden is opened at 80x24 (their fixtures' `open`)
 WINDOW = (70, 22)  # smaller than the session's grid, so the canvas pans and the window could "follow" if it were wrong
 
@@ -56,8 +56,8 @@ def _snapshot(backend: VTBackend, *, sync: bool = False) -> tuple:
 
 
 def test_every_c4_golden_is_replayed_here() -> None:
-    """DT6. The goldens come from the pinned contract, never from memory: if the contract at the pin has more or fewer,
-    this test says so instead of silently testing a different set."""
+    """DT6. The goldens are the TUI's own copies of the C4 goldens (`tests/data/term/`), never from memory: if a file
+    is added or lost, this test says so instead of silently testing a different set."""
     assert GOLDEN_NAMES == ["golden-alt-screen", "golden-input-modes", "golden-mode-reset", "golden-reflow",
                             "golden-resize-mid-stream", "golden-sgr", "golden-wide-chars"]
 
