@@ -68,7 +68,7 @@ hostname. Messages from inside the broker do carry host detail. The core MUST NO
 
 **The permission** (policy `permission`; conventions V9). Seeing TSB's internals is itself a
 permission. `broker.health` is granted per user, and the deploy's template grants
-it to the seeded superadmin alone (`C1/policy-broker-health`). The stream is authenticated by the login cookie,
+it to the seeded superadmin alone. The stream is authenticated by the login cookie,
 never by a ticket or a token in a URL (conventions V10). The right is checked for the stream's whole life (step 15).
 
 **No action through TSB.** operator-alerts only tells. Acting on an alert at the host level, such as restarting a supervisor or

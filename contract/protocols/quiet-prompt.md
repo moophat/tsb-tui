@@ -6,7 +6,7 @@
 | **Purpose** | When typed input goes unanswered on a live link, ask the owner "Kill the session?" and act only on the owner's answer. |
 | **Status** | built (E1) |
 | **Seams** | C2 |
-| **Schemas** (contract-v0.3) | `contract/schemas/ws-frames.schema.json#/$defs/quiet_prompt`, `#/$defs/quiet_prompt_answer`; `contract/schemas/common.schema.json#/$defs/ticket`. Read, owned elsewhere: `contract/schemas/session-record.schema.json` `owner`, `clients` |
+| **Schemas** (contract-v0.3) | `schemas/ws-frames.schema.json#/$defs/quiet_prompt`, `#/$defs/quiet_prompt_answer`; `schemas/common.schema.json#/$defs/ticket`. Read, owned elsewhere: `schemas/session-record.schema.json` `owner`, `clients` |
 
 - **E1**: the core forwards at least one byte from the keyboard holder's client to the worker as an input data frame.
   **E2**: the core receives an output data frame of at least one byte for the session.

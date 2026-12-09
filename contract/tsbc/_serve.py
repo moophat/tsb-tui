@@ -162,13 +162,18 @@ class ServerWS:
         self.assembler = wf.MessageAssembler()
         self.pending: list[wf.Frame] = []
         self.closed = False
+        # Every frame goes out under `_write_lock`: a data frame's check and its write, and the close's mark and its
+        # write, so no data frame follows the close and exactly one close is written (`send`, `send_close`). Reads,
+        # and the wait for the peer's close, stay outside it.
+        self.close_sent = False
+        self._write_lock = threading.Lock()
 
     def fail(self, code: int, reason: str = "") -> wf.Message:
         """End the connection after a malformed client frame: send one close frame carrying `code`
         (best effort) and mark the socket closed, so the handler runs its normal client cleanup."""
         if not self.closed:
             try:
-                self.send(wf.OP_CLOSE, wf.encode_close(code, reason))
+                self.send_close(code, reason)
             except OSError:
                 pass
             self.closed = True
@@ -280,7 +285,10 @@ class ServerWS:
             sock.settimeout(previous)
 
     def send(self, opcode: int, payload: bytes, *, fin: bool = True) -> None:
-        self.send_raw(wf.encode_frame(opcode, payload, fin=fin, mask=False))
+        with self._write_lock:
+            if self.close_sent and opcode not in wf.CONTROL_OPCODES:
+                raise TimeoutError("close already sent")  # no data frame follows a close (RFC 6455 §5.5.1)
+            self.send_raw(wf.encode_frame(opcode, payload, fin=fin, mask=False))
 
     def send_text(self, text: str) -> None:
         self.send(wf.OP_TEXT, text.encode("utf-8"))
@@ -288,9 +296,23 @@ class ServerWS:
     def send_binary(self, data: bytes) -> None:
         self.send(wf.OP_BINARY, data)
 
+    def send_close(self, code: int | None, reason: str = "") -> bool:
+        """Send this socket's one close frame, whether it starts the close or answers the peer's (`code` None: no
+        status). The socket is marked `close_sent` and the frame written under `_write_lock`, so a second caller
+        (the reader answering the peer's echo of a close another thread sent, or failing on a malformed frame)
+        waits for that write, then finds it marked and sends nothing: after sending a close an endpoint answers no
+        close (RFC 6455 §5.5.1). False, and nothing sent, when a close was already sent or the socket is closed."""
+        with self._write_lock:
+            if self.closed or self.close_sent:
+                return False
+            self.close_sent = True
+            self.send_raw(wf.encode_frame(wf.OP_CLOSE, wf.encode_close(code, reason), mask=False))
+        return True
+
     def close(self, code: int, reason: str = "") -> wf.Message:
         """Send a close frame and wait for the client's answer."""
-        self.send(wf.OP_CLOSE, wf.encode_close(code, reason))
+        if not self.send_close(code, reason):
+            raise TimeoutError("socket already closed")
         while True:
             message = self.recv()
             if message.kind == "close":
@@ -1434,7 +1456,7 @@ class ServeApp(ImportMixin, VaultMixin, App):
         self.client_logins.pop(client_id, None)
         if ws is not None:
             try:
-                ws.send(wf.OP_CLOSE, wf.encode_close(code, reason))
+                ws.send_close(code, reason)
             except OSError:
                 pass
             ws.closed = True
@@ -1595,18 +1617,23 @@ class ServeApp(ImportMixin, VaultMixin, App):
             # Session-open step 3, at its head too: a reuse that names no connection and no credential first gathers the
             # principal's own prompted connections to this target. With one or more, no credential refusal of step 3
             # answers (a target no credential resolves for, a choice to make, a mapping to a missing entry). The
-            # candidates are those plus, when exactly one stored credential resolves, the connections opened with it.
+            # candidates are those plus the connections opened with every stored credential that resolves.
             candidates = self._own_prompted_connections(user, target)
             if candidates:
                 resolving = self.vault_candidates(user, target)
-                if len(resolving) == 1:
-                    candidates = sorted(candidates + self._candidates(user, target, next(iter(resolving))))
+                for credential in resolving:
+                    candidates.extend(self._candidates(user, target, credential))
+                candidates.sort()
                 if len(candidates) > 1:
                     status, headers, reply = self._err(409, "connection_choice_required",
                                                        "several connections could be reused; name one")
                     reply["error"]["connection_ids"] = candidates
                     return status, headers, reply
                 return self._session_on(user, target, body, candidates[0])
+        if body["connection"] == "reuse" and "connection_id" in body and "credential_ref" not in body:
+            for candidate_credential in self.vault_candidates(user, target):
+                if body["connection_id"] in self._candidates(user, target, candidate_credential):
+                    return self._session_on(user, target, body, body["connection_id"])
         mapped = self.vault_create_refusal(user, body)
         if mapped is not None:
             return mapped
@@ -1707,7 +1734,7 @@ class ServeApp(ImportMixin, VaultMixin, App):
         for client_id, ws in list(self.clients.pop(sess["id"], {}).items()):
             self.client_logins.pop(client_id, None)
             try:
-                ws.send(wf.OP_CLOSE, wf.encode_close(4010, "session killed"))
+                ws.send_close(4010, "session killed")
             except OSError:
                 pass
             ws.closed = True
@@ -1834,7 +1861,7 @@ class ServeApp(ImportMixin, VaultMixin, App):
             if close is not None:
                 # Not `ws.close`, which waits for the peer's answer: the lock is held, and the handler thread
                 # blocked in `recv` is the one that reads it.
-                ws.send(wf.OP_CLOSE, wf.encode_close(close, reason))
+                ws.send_close(close, reason)
                 ws.closed = True
         except OSError:
             ws.closed = True
@@ -1955,7 +1982,7 @@ class ServeApp(ImportMixin, VaultMixin, App):
         if gone:
             if not ws.closed:
                 try:
-                    ws.send(wf.OP_CLOSE, wf.encode_close(None))     # the answer to a close frame, as the read loop gives it
+                    ws.send_close(None)     # the answer to a close frame, as the read loop gives it
                 except OSError:
                     pass
             return None
@@ -1983,7 +2010,7 @@ class ServeApp(ImportMixin, VaultMixin, App):
                     self._dl_end(dl, "cancelled", tell=False, close=None)     # the pane's socket closed
                 if not ws.closed:
                     try:
-                        ws.send(wf.OP_CLOSE, wf.encode_close(message.close_code if message.close_code != 1005 else None))
+                        ws.send_close(message.close_code if message.close_code != 1005 else None)
                     except OSError:
                         pass
                 return False
@@ -2098,7 +2125,7 @@ class ServeApp(ImportMixin, VaultMixin, App):
             if message.kind == "close":
                 if not ws.closed:
                     try:
-                        ws.send(wf.OP_CLOSE, wf.encode_close(message.close_code if message.close_code != 1005 else None))
+                        ws.send_close(message.close_code if message.close_code != 1005 else None)
                     except OSError:
                         pass
                 return

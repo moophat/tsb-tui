@@ -53,10 +53,10 @@ check that a credential resolves and its candidates: the core resolves no stored
   for, a choice among several, or a mapping to a missing entry does not make it a 409.
 - **Offered back.** The create names no connection and carries no `credential_ref`. The core gathers the principal's own
   prompted connections to the target, still up, and when there is at least one, no refusal of session-open step 5 answers either. The
-  candidates are those connections and, when exactly one stored credential resolves, the connections opened with it; one
-  candidate is reused, several answer 409 `connection_choice_required` listing them in `connection_ids`. With two or more
-  stored credentials resolving and no choice, the prompted connections alone are the candidates: a caller who wants a new
-  connection asks for `new` and meets the credential choice then. With no prompted connection, session-open step 5 runs as
+  candidates are those connections and the connections opened with every stored credential that resolves for the principal
+  and target, or none of those when none resolves; one candidate is reused, several answer 409
+  `connection_choice_required` listing them in `connection_ids`. A caller who wants a new connection asks for `new` and
+  meets the credential choice then. With no prompted connection, session-open step 5 runs as
   it does for any request.
 
 A prompted connection is offered only to the principal who opened it, and is no candidate beside a `credential_ref`: a

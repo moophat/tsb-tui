@@ -6,7 +6,7 @@
 | **Purpose** | End one session through TSB — its owner or an admin over REST, the owner's yes to "Kill the session?", or a timer (`idle`, `unattended`, `orphan`) — closing that one channel, finishing its recording and audit record, and closing every attached client with 4010; while the core is gone, the worker ends and spools it, also tells a core that reads its control socket at the end (`channel_closed` `by: worker`), and the returning or present core records it. |
 | **Status** | built (E0–E1); grows E2 |
 | **Seams** | C1, C2 |
-| **Schemas** (`contract/schemas/` and `contract/openapi/` at contract-v0.3) | OpenAPI `DELETE /sessions/{id}` (`closeSession`), `#/components/responses/Unauthenticated`, `#/components/responses/Forbidden`, `#/components/responses/SessionNotFound`; `session-record.schema.json`; `ws-frames.schema.json#/x-close-codes` (4010) |
+| **Schemas** (`schemas/` and `openapi/` at contract-v0.3) | OpenAPI `DELETE /sessions/{id}` (`closeSession`), `#/components/responses/Unauthenticated`, `#/components/responses/Forbidden`, `#/components/responses/SessionNotFound`; `session-record.schema.json`; `ws-frames.schema.json#/x-close-codes` (4010) |
 
 **Words used here.**
 

@@ -21,7 +21,7 @@
       "test": "core"
     }
   ],
-  "description": "A reuse needs no unlock: with the vault locked, a create with connection reuse on a live connection opens (it sends no credential; credential-protection §10.2).",
+  "description": "A reuse of an existing connection needs no unlock: with the vault locked, a create with connection reuse on a live connection opens (it sends no credential; credential-protection §10.2).",
   "corpus": "withheld",
   "case": {
     "inputs": [

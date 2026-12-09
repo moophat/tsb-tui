@@ -6,7 +6,7 @@
 | **Purpose** | When output was lost, or a grid cannot be rebuilt, tell every client the screen is stale, refuse input, and let the keyboard holder choose the remedy; record the choice as broker-originated. |
 | **Status** | E2. PTY `shell` sessions only: no other session type has a grid |
 | **Seams** | C2 |
-| **Schemas** (`contract/schemas/` at contract-v0.3) | `ws-frames.schema.json#/$defs/stale`, `#/$defs/stale_prompt`, `#/$defs/stale_answer`, `#/$defs/stale_choice`, `#/$defs/stale_choice_text`, `#/$defs/request_refused`, `#/$defs/input_refused`, `#/x-attach-order` |
+| **Schemas** (`schemas/` at contract-v0.3) | `ws-frames.schema.json#/$defs/stale`, `#/$defs/stale_prompt`, `#/$defs/stale_answer`, `#/$defs/stale_choice`, `#/$defs/stale_choice_text`, `#/$defs/request_refused`, `#/$defs/input_refused`, `#/x-attach-order` |
 
 **Words used here.**
 

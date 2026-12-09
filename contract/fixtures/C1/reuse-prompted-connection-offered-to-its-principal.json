@@ -13,7 +13,7 @@
       "test": "core"
     }
   ],
-  "description": "A prompted connection is offered back to the principal who opened it. A `reuse` create with no `connection_id`, no login and no credential choice takes that principal's own prompted connections to the target as candidates, with the connections opened with the one stored credential that resolves (when exactly one does): the 409 lists them all, and a lone candidate is reused (201). It is never a candidate for another principal, nor beside a credential choice, and a `reuse` that names it together with `credential_ref` is 422 (no stored credential opened it). Here the principal holds a prompted connection `fixture-conn-1` and two stored-credential connections: the 409 lists all three.",
+  "description": "A prompted connection is offered back to the principal who opened it. A `reuse` create with no `connection_id`, no login and no credential choice takes that principal's own prompted connections to the target as candidates, with the connections opened with every stored credential that resolves: the 409 lists them all, and a lone candidate is reused (201). It is never a candidate for another principal, nor beside a credential choice, and a `reuse` that names it together with `credential_ref` is 422 (no stored credential opened it). Here the principal holds a prompted connection `fixture-conn-1` and two connections opened with different resolving stored credentials: the 409 lists all three. The operator can retry each listed connection_id without choosing a credential separately.",
   "corpus": "withheld",
   "case": {
     "inputs": [
@@ -55,6 +55,143 @@
                 "fixture-conn-2",
                 "fixture-conn-3"
               ]
+            }
+          }
+        },
+        "save": {
+          "connection_0": "/error/connection_ids/0",
+          "connection_1": "/error/connection_ids/1",
+          "connection_2": "/error/connection_ids/2"
+        }
+      },
+      {
+        "http": {
+          "method": "POST",
+          "path": "/sessions",
+          "body": {
+            "target_id": "${target_id}",
+            "connection": "reuse",
+            "term": "xterm-256color",
+            "cols": 120,
+            "rows": 40,
+            "connection_id": "${connection_0}"
+          }
+        },
+        "expect": {
+          "status": 201,
+          "match": [
+            {
+              "pointer": "/session/connection_id",
+              "eq": "${connection_0}"
+            }
+          ],
+          "example": {
+            "session": {
+              "id": "fixture-session-a",
+              "target_id": "fixture-target",
+              "connection_id": "fixture-conn-1",
+              "session_type": "shell",
+              "state": "detached",
+              "tier": 1,
+              "owner": "fixture-user",
+              "control_holder": null,
+              "created_at": "2026-09-23T12:00:00Z",
+              "term": "xterm-256color",
+              "cols": 120,
+              "rows": 40,
+              "recording": {
+                "active": true,
+                "warning_code": "recording.active",
+                "warning_text": "This session is recorded byte-perfect. Anything typed will be stored as-is."
+              }
+            }
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "POST",
+          "path": "/sessions",
+          "body": {
+            "target_id": "${target_id}",
+            "connection": "reuse",
+            "term": "xterm-256color",
+            "cols": 120,
+            "rows": 40,
+            "connection_id": "${connection_1}"
+          }
+        },
+        "expect": {
+          "status": 201,
+          "match": [
+            {
+              "pointer": "/session/connection_id",
+              "eq": "${connection_1}"
+            }
+          ],
+          "example": {
+            "session": {
+              "id": "fixture-session-a",
+              "target_id": "fixture-target",
+              "connection_id": "fixture-conn-2",
+              "session_type": "shell",
+              "state": "detached",
+              "tier": 1,
+              "owner": "fixture-user",
+              "control_holder": null,
+              "created_at": "2026-09-23T12:00:00Z",
+              "term": "xterm-256color",
+              "cols": 120,
+              "rows": 40,
+              "recording": {
+                "active": true,
+                "warning_code": "recording.active",
+                "warning_text": "This session is recorded byte-perfect. Anything typed will be stored as-is."
+              }
+            }
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "POST",
+          "path": "/sessions",
+          "body": {
+            "target_id": "${target_id}",
+            "connection": "reuse",
+            "term": "xterm-256color",
+            "cols": 120,
+            "rows": 40,
+            "connection_id": "${connection_2}"
+          }
+        },
+        "expect": {
+          "status": 201,
+          "match": [
+            {
+              "pointer": "/session/connection_id",
+              "eq": "${connection_2}"
+            }
+          ],
+          "example": {
+            "session": {
+              "id": "fixture-session-a",
+              "target_id": "fixture-target",
+              "connection_id": "fixture-conn-3",
+              "session_type": "shell",
+              "state": "detached",
+              "tier": 1,
+              "owner": "fixture-user",
+              "control_holder": null,
+              "created_at": "2026-09-23T12:00:00Z",
+              "term": "xterm-256color",
+              "cols": 120,
+              "rows": 40,
+              "recording": {
+                "active": true,
+                "warning_code": "recording.active",
+                "warning_text": "This session is recorded byte-perfect. Anything typed will be stored as-is."
+              }
             }
           }
         }

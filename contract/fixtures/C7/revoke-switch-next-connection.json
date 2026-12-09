@@ -21,7 +21,7 @@
       "test": "core"
     }
   ],
-  "description": "Under devices.revocation next_connection a revocation leaves the device's logins up, and each one's next create on a new connection is refused 403 device_not_trusted at the allowlist check; a reuse still opens (it sends no credential).",
+  "description": "Under devices.revocation next_connection a revocation leaves the device's logins up, and each one's next create on a new connection is refused 403 device_not_trusted at the allowlist check; a reuse of an existing connection still opens (it sends no credential).",
   "corpus": "withheld",
   "case": {
     "inputs": [

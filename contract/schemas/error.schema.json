@@ -59,7 +59,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 1000,
-          "description": "With unlock_failed only, from the vault release: how many more failed passphrase attempts this principal has in the current window before unlock answers 429 rate_limited (credential-protection Appendix B: \"X attempts remaining\"). A count, never a hint about the passphrase."
+          "description": "With unlock_failed only, from the vault release: how many more failed passphrase attempts this principal has in the current window before unlock answers 429 rate_limited. A count, never a hint about the passphrase."
         },
         "credential_refs": {
           "type": "array",
@@ -345,7 +345,7 @@
     },
     "vault_locked": {
       "status": 409,
-      "meaning": "From the vault release: the personal credential this create needs for a new connection carries a secret, and this login holds no vault unlock (an unlock belongs to the login that made it, credential-protection §5.5). Unlock (POST /vault/unlock) and repeat the create. Decided before any worker is asked; a reuse of an existing connection never gets it, since it sends no credential, and a reuse that finds no candidate opens a new connection and can. Also a store or delete on a vault this login has not unlocked, and an org store of class user_unlocked by an administrator whose vault this login has not unlocked."
+      "meaning": "From the vault release: the personal credential this create needs for a new connection carries a secret, and this login holds no vault unlock (an unlock belongs to the login that made it, credential-protection §5.5). When the revocation switch also refuses this login, 403 device_not_trusted answers first. Unlock (POST /vault/unlock) and repeat the create. Decided before any worker is asked; a reuse of an existing connection never gets it, since it sends no credential, and a reuse that finds no candidate opens a new connection and can. Also a store or delete on a vault this login has not unlocked, and an org store of class user_unlocked by an administrator whose vault this login has not unlocked."
     },
     "vault_not_initialized": {
       "status": 409,
@@ -357,15 +357,15 @@
     },
     "unlock_failed": {
       "status": 409,
-      "meaning": "From the vault release: the halves did not open the credential set (a wrong passphrase, or a corrupted sealed Part 1 on the device: credential-protection Appendix B). Counted against the principal's passphrase limit; carries attempts_remaining. Never 401: the login is not lost."
+      "meaning": "From the vault release: the halves did not open the credential set (a wrong passphrase, or a corrupted sealed Part 1 on the device). Counted against the principal's passphrase limit; carries attempts_remaining. Never 401: the login is not lost."
     },
     "part2_missing": {
       "status": 409,
-      "meaning": "From the vault release: a trusted unlock found no Part 2 for this device (Redis lost it, or its TTL ran out). Not counted against the passphrase limit, and never a sign that the device is not trusted: regenerate Part 2 (POST /vault/part2) with the passphrase the surface already holds (credential-protection Appendix B, §9)."
+      "meaning": "From the vault release: a trusted unlock found no Part 2 for this device (Redis lost it, or its TTL ran out). Not counted against the passphrase limit, and never a sign that the device is not trusted: regenerate Part 2 (POST /vault/part2) with the passphrase the surface already holds (credential-protection §9)."
     },
     "device_not_trusted": {
       "status": 403,
-      "meaning": "From the vault release: the device is not on the allowlist (never registered, or revoked); checked before any other challenge check. The one answer on which a browser drops its stored device key and sealed Part 1 (credential-protection Appendix B). Under policy.yaml devices.revocation next_connection it also answers a create on a new connection by a login tied to a revoked device."
+      "meaning": "From the vault release: the device is not on the allowlist (never registered, or revoked); checked before any other challenge check. The one answer on which a browser drops its stored device key and sealed Part 1 (device-trust). Under policy.yaml devices.revocation next_connection it also answers a create on a new connection by a login tied to a revoked device."
     },
     "challenge_failed": {
       "status": 409,
@@ -413,11 +413,11 @@
     },
     "mapped_credential_missing": {
       "status": 409,
-      "meaning": "From the vault release: the principal's Layer 2a mapping for this target names a reference that is not in the principal's vault; credential_ref names it. The create opened nothing, and the broker never skips the mapping silently (Contract §12). Map the target again or remove the mapping (POST /profiles/batch), then repeat."
+      "meaning": "From the vault release: the principal's Layer 2a mapping for this target names a reference that is not in the principal's vault; credential_ref names it. For a new connection the broker never skips the mapping silently (Contract §12). An eligible named reuse without a credential choice bypasses an unrelated broken mapping; if the connection's own mapped credential is missing, it is refused with `mapped_credential_missing`. A refused create opened nothing; map the target again or remove the mapping (POST /profiles/batch), then repeat."
     },
     "org_credential_locked": {
       "status": 409,
-      "meaning": "From the vault release: the org credential this create needs for a new connection is of class user_unlocked, and no login of its storing administrator holds an unlock. A user-unlocked org credential is usable for the operators granted it while that administrator holds an unlock, and it locks with that administrator's vault (credential-protection §8.2, LOCKED); an unlock belongs to the login that made it (§5.5), so any login of the administrator will do, and the caller's own unlock never matters for it. The operator's passphrase cannot help: the surface says that the credential's administrator must unlock, never asks for the passphrase, and the create may be repeated once they have. Decided before any worker is asked; a reuse of an existing connection never gets it, and a reuse that finds no candidate opens a new connection and can. Carries no field (ruling 2026-10-30 00:58, DEFAULT)."
+      "meaning": "From the vault release: the org credential this create needs for a new connection is of class user_unlocked, and no login of its storing administrator holds an unlock. A user-unlocked org credential is usable for the operators granted it while that administrator holds an unlock, and it locks with that administrator's vault (credential-protection §8.2, LOCKED); an unlock belongs to the login that made it (§5.5), so any login of the administrator will do, and the caller's own unlock never matters for it. When the revocation switch also refuses this login, 403 device_not_trusted answers first. The operator's passphrase cannot help: the surface says that the credential's administrator must unlock, never asks for the passphrase, and the create may be repeated once they have. Decided before any worker is asked; a reuse of an existing connection never gets it, and a reuse that finds no candidate opens a new connection and can. Carries no field (ruling 2026-10-30 00:58, DEFAULT)."
     },
     "target_id_taken": {
       "status": 409,

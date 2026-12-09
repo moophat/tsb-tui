@@ -13,7 +13,7 @@
       "test": "core"
     }
   ],
-  "description": "The pane's half of the ruling on derived 23: when the core cannot write `target.hostkey_accepted` for a key that the operator accepted, the device login ends with `device_login_result` `outcome: connect_failed` and the socket closes 4016 `device_login_ended`. Not `hostkey_refused`: nobody refused, and the failure is TSB's own. The worker is sent C3 `disconnect` (C3/hostkey-audit-unwritable-disconnects), and no `target.hostkey_refused` is written.",
+  "description": "The pane's half of the ruling on derived 23: when the core cannot write `target.hostkey_accepted` for a key that the operator accepted, the device login ends with `device_login_result` `outcome: connect_failed` and the socket closes 4016 `device_login_ended`. Not `hostkey_refused`: nobody refused, and the failure is TSB's own. The connection is closed, and no `target.hostkey_refused` is written.",
   "corpus": "withheld",
   "case": {
     "schema": "schemas/ws-frames.schema.json",

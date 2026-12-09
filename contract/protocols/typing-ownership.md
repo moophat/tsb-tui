@@ -6,7 +6,7 @@
 | **Purpose** | Decide which one attached client may type and request the target's size, and move that right: escrow, pass-on, hand-off, the owner's revoke and reassign, the owner's take-over, and auto-release. |
 | **Status** | built (E0: escrow at creation, grant at attach; E1: escrow after a restart, pass-on at a detach, `token` reasons `attach` and `detach`); grows E2 (hand-off, revoke and reassign, take-over and the ordering rule, auto-release, `request_refused`, `input_refused` `not_typist`, `may_control`) |
 | **Seams** | C2 |
-| **Schemas** (`contract/schemas/` at contract-v0.3) | `ws-frames.schema.json` top (the ordering rule), `#/$defs/handoff`, `#/$defs/token`, `#/$defs/request_refused`, `#/$defs/input_refused`, `#/$defs/attached`, `#/$defs/clients`; `session-record.schema.json#/properties/owner`, `#/properties/control_holder`, `#/properties/clients` |
+| **Schemas** (`schemas/` at contract-v0.3) | `ws-frames.schema.json` top (the ordering rule), `#/$defs/handoff`, `#/$defs/token`, `#/$defs/request_refused`, `#/$defs/input_refused`, `#/$defs/attached`, `#/$defs/clients`; `session-record.schema.json#/properties/owner`, `#/properties/control_holder`, `#/properties/clients` |
 
 **Words used here.**
 
@@ -201,7 +201,7 @@ A consumer (surface, any API client). No fixture grades a consumer, so each MUST
 15\. **Unspecified — a take-over while input is refused for another reason.** Under `stale` the token
     moves and the keystroke is refused (stale-screen rule 5); under `replaying`
     or `unreachable` nothing says whether the token moves. The v0.3 plan's "an owner frame applied after [a release]
-    is refused `not_typist`" contradicts the contract's take-over by typing; it is not in `contract/`.
+    is refused `not_typist`" contradicts the contract's take-over by typing; it is not in ``.
 
 16\. **OPEN, the contract against itself — what escrow is.** session-record `control_holder`: null
     "when the token is in broker escrow because no attached client may hold it — none is attached, or only view-only

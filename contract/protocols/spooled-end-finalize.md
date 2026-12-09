@@ -6,7 +6,7 @@
 | **Purpose** | The core finalizes an end a worker spooled that no core has audited, on its return or, while it runs, when a re-dial or a handshake finds the entry, or a `connection_lost` lists a session with an entry: it reads the spool entry, replays a retained session, writes the record, the recording's markers and the audit event once, releases the session, deletes the entry, and a running core closes the session's attached clients. |
 | **Status** | built (E1) |
 | **Seams** | C2 (a running core's close) |
-| **Schemas** (`contract/schemas/` at contract-v0.3) | `ws-frames.schema.json#/x-close-codes` (4010, 4012) |
+| **Schemas** (`schemas/` at contract-v0.3) | `ws-frames.schema.json#/x-close-codes` (4010, 4012) |
 
 **Words used here.**
 

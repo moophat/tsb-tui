@@ -24,7 +24,7 @@ from .client import ApiError, Client
 from .device_login import AsyncDeviceLogin, DeviceLoginError
 from .events import AlertStream
 
-CONTRACT_VERSION = "v0.31.2"
+CONTRACT_VERSION = "v0.32.1"
 
 __all__ = [
     "CONTRACT_VERSION",
