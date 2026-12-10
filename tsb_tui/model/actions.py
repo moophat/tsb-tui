@@ -75,6 +75,8 @@ class Facts:
 
 
 Blocked = Callable[[Facts], "str | None"]
+# Either right lets a login write targets: shared ones (`target.edit`) or its own (`target.private`).
+TARGET_WRITE_RIGHTS = ("target.edit", "target.private")
 
 
 @dataclass(frozen=True)
@@ -89,7 +91,8 @@ class Action:
     blocked: Blocked
     glyph: str = ""  # the mark that leads its hint (`≡ Menu ^\`), when it has one
     in_menu: bool = True
-    permission: str | None = None
+    # The right the action needs; a tuple: any one of them.
+    permission: str | tuple[str, ...] | None = None
     # Older names the Menu's search still finds the action by (the Menu's label moved: Credentials is Vault now).
     aliases: tuple[str, ...] = ()
     # The key that runs it without the leader, when it has one (Detach is Ctrl+]); the leader letter still works but
@@ -282,6 +285,10 @@ ACTIONS: tuple[Action, ...] = (
            _another_open),
     Action("prev", "Previous open session", "the previous session open here", "←", GROUP_FLEET,
            SCOPE_SESSION, None, _another_open),
+    Action("target_import", "Import targets…", "from a Tabby, SecureCRT, MobaXterm or YAML export: preview, then write",
+           "I", GROUP_FLEET, SCOPE_SESSION, None, _always, permission=TARGET_WRITE_RIGHTS),
+    Action("target_import_resume", "Resume import…", "finish an import by its ID", None, GROUP_FLEET,
+           SCOPE_SESSION, None, _always, permission=TARGET_WRITE_RIGHTS),
     Action("event_log", "Event log", "what this session's frames told this client, newest last", "h",
            GROUP_VIEW, SCOPE_SESSION, None, _attached),
     Action("scroll", "Scroll back", "older output this client holds; Esc returns to live", "[", GROUP_VIEW,
@@ -410,4 +417,9 @@ def menu_actions() -> tuple[Action, ...]:
 
 
 def permitted(action: Action, facts: Facts) -> bool:
-    return action.permission is None or action.permission in facts.permissions
+    needed = action.permission
+    if needed is None:
+        return True
+    if isinstance(needed, str):
+        return needed in facts.permissions
+    return any(right in facts.permissions for right in needed)

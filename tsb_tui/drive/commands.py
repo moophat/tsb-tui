@@ -53,7 +53,7 @@ if TYPE_CHECKING:
 # Every op, in the order the guide lists them.
 OPS = ("login", "login_status", "sessions", "targets",
        "account_list", "account_new", "account_disable", "account_enable", "account_password", "password_change",
-       "target_new", "target_edit", "target_delete", "new", "attach", "switch", "read", "type", "keys", "wait", "hand_back", "hand", "take", "ask_to_type",
+       "target_new", "target_edit", "target_delete", "target_import", "new", "attach", "switch", "read", "type", "keys", "wait", "hand_back", "hand", "take", "ask_to_type",
        "answer", "size", "detach", "end", "logout", "snapshot", "click", "press", "resize",
        "login_hostkey", "login_answer", "login_cancel", "quit")
 READS = ("screen", "reply", "history", "who")
@@ -760,6 +760,89 @@ class Commands:
         except (HttpError, OSError) as exc:
             raise DriveError("request_failed", str(exc)) from None
         return {"target": target}
+
+    async def op_target_import(self, cmd: dict[str, Any]) -> dict[str, Any]:
+        """Drive the import screen, one step at a time: `preview` opens it on a file and a declared format, `commit`
+        and `abort` act on the preview it holds, `resume` continues an import by its ID. The preview token never
+        leaves the TUI; a save on a locked vault answers the core's vault_locked and nothing more is sent."""
+        from ..screens.target_import import (
+            FORMAT_NAMES,
+            UNLOCK_CLASSES,
+            TargetImportScreen,
+        )
+
+        if self.d.app.screen_lock.locked or self.d.screen_lock.check():
+            raise DriveError("not_available", "the screen is locked")
+        self._screen()
+        app = self.d.app
+        step = _field(cmd, "step", str)
+        if step not in ("preview", "commit", "abort", "resume"):
+            raise DriveError("bad_request", "step: expected preview, commit, abort or resume")
+        screen = app.screen if isinstance(app.screen, TargetImportScreen) else None
+        if step in ("commit", "abort") and (screen is None or not screen.holds_preview):
+            raise DriveError("bad_request", "no preview is open: send step preview first")
+        if step in ("preview", "resume") and screen is not None and screen.holds_preview:
+            raise DriveError("bad_request", "a preview is open: commit or abort it first")
+        if step == "preview":
+            path = _field(cmd, "path", str)
+            fmt = _field(cmd, "format", str)
+            if fmt not in FORMAT_NAMES:
+                raise DriveError("bad_request", f"format: expected one of {', '.join(FORMAT_NAMES)}")
+            share = cmd.get("share")
+            if share is not None and (not isinstance(share, list) or any(
+                    not isinstance(name, str) or not name.strip() or "," in name for name in share)):
+                raise DriveError("bad_request", "share: expected a list of usernames, each nonempty and without commas")
+            if screen is not None:
+                await app.pop_screen()
+            screen = TargetImportScreen()
+            await app.push_screen(screen)
+            try:
+                screen.fill(path, fmt, share)
+            except ValueError as exc:
+                raise DriveError("bad_request", str(exc)) from None
+            answer = await screen.preview()
+            if answer.value is None:
+                raise self._import_refused(answer)
+            return {"preview": answer.value}
+        if step == "abort":
+            answer = await screen.abort()
+        elif step == "resume":
+            import_id = _field(cmd, "import_id", str)
+            if screen is None:
+                screen = TargetImportScreen()
+                await app.push_screen(screen)
+            answer = await screen.resume(import_id)
+        else:
+            choice = _field(cmd, "choice", str, required=False)
+            destination = _field(cmd, "destination", str, required=False)
+            unlock_class = _field(cmd, "class", str, required=False)
+            if not screen.lists_credentials:
+                if choice is not None or destination is not None or unlock_class is not None:
+                    raise DriveError("bad_request", "this preview lists no credentials: send no choice")
+            elif choice not in ("save", "discard"):
+                raise DriveError("bad_request", "choice: this preview lists credentials: send save or discard")
+            if destination not in (None, "personal", "org") or (destination is not None and choice != "save"):
+                raise DriveError("bad_request", "destination: personal or org, with choice save")
+            if destination == "org":
+                if unlock_class not in UNLOCK_CLASSES:
+                    raise DriveError("bad_request", f"class: expected one of {', '.join(UNLOCK_CLASSES)}")
+                if not screen.offers_org:
+                    raise DriveError("bad_request", "destination org needs vault.admin")
+            elif unlock_class is not None:
+                raise DriveError("bad_request", "class goes with destination org")
+            answer = await screen.commit(choice, "org" if destination == "org" else None, unlock_class, unlock=False)
+        if answer.value is None:
+            raise self._import_refused(answer)
+        return {"result": answer.value}
+
+    @staticmethod
+    def _import_refused(answer: Any) -> DriveError:
+        """A refused import step: a local refusal is bad_request; the core's answer keeps its code and words, and its
+        progress as `import_progress` when it carries one."""
+        if answer.local:
+            return DriveError("bad_request", answer.message)
+        extra = {"import_progress": answer.progress} if answer.progress is not None else {}
+        return DriveError(answer.code or "request_failed", answer.message, **extra)
 
     async def _supplied_login(self, cmd: dict[str, Any]) -> dict[str, Any] | None:
         """The `login` of a `new` that supplies one (login-at-connect, rulings A11 and 15:36 (6)), or None for a `new`

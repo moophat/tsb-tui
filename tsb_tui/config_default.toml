@@ -244,6 +244,10 @@ events = ["gate", "token", "input_refused", "clients", "stale", "notice", "size"
 output_events = "off"
 switch_on_action = true
 
+[import]
+# The largest export file the import screen reads, in bytes (16 MiB); a larger file is refused before it is read.
+max_file_bytes = 16777216
+
 [profiles.phone]
 size.auto_request = false
 view.chrome = "compact"

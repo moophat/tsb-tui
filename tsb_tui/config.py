@@ -210,6 +210,7 @@ KNOB_TYPES: dict[str, type] = {
     "drive.events": list,
     "drive.output_events": str,
     "drive.switch_on_action": bool,
+    "import.max_file_bytes": int,
 }
 # `[keys.leader_map]`: one letter per action that takes a key after the leader (design §2.4).
 KNOB_TYPES.update({f"keys.leader_map.{action_id}": str for action_id in LEADER_MAP_IDS})
@@ -335,6 +336,7 @@ KNOB_OWNERS: dict[str, int] = {
     "drive.events": 9,
     "drive.output_events": 9,
     "drive.switch_on_action": 9,
+    "import.max_file_bytes": 10,
 }
 KNOB_OWNERS.update({f"keys.leader_map.{action_id}": 5 for action_id in LEADER_MAP_IDS})
 # The letters of the actions phase 7 adds to the table (Switch to…, next and previous open session).
@@ -886,6 +888,8 @@ def _check_fleet_knobs(values: Mapping[str, Any]) -> None:
         raise ConfigError(f"sessions.id_min_hex = {values['sessions.id_min_hex']}: expected at least 1")
     _check_view_knobs(values)
     _check_drive_knobs(values)
+    if values["import.max_file_bytes"] < 1:
+        raise ConfigError(f"import.max_file_bytes = {values['import.max_file_bytes']}: expected at least 1")
     if values["fleet_view.refresh_s"] < 0:
         raise ConfigError(f"fleet_view.refresh_s = {values['fleet_view.refresh_s']}: expected 0 (manual) or more")
 
