@@ -262,6 +262,7 @@ def test_no_match_add_row_opens_the_form_prefilled_and_continues(serve, wait_unt
             assert form.query_one("#target-host").value == "router.example"
             assert form.query_one("#target-name").value == "" and form.query_one("#target-port").value == ""
             assert form.query_one("#target-user").value == ""
+            form.set_own(False)  # Own is preselected for both target-write rights: a typed Id is a shared create
             form.query_one("#target-id").value = "new-gear"
             form.query_one("#target-host").value = "192.0.2.77"
             form.query_one("#target-save").press()
@@ -326,12 +327,41 @@ def test_permission_revoked_after_the_form_opens_shows_the_refusal_and_creates_n
             await pilot.press("enter")
             await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "the target form")
             served.revoke = True
+            app.screen.set_own(False)  # Own is preselected for both target-write rights: a typed Id is a shared create
             app.screen.query_one("#target-id").value = "router.example"
             app.screen.query_one("#target-save").press()
             await wait_until(pilot, lambda: bool(app.screen.query_one("#target-error").content), "the 403")
             assert str(app.screen.query_one("#target-error").content).startswith("target.edit is required")
             await pilot.pause(0.3)
             assert len(_creates(served)) == 0 and len(_target_writes(served)) == 1, served.requests
+    asyncio.run(check())
+
+
+def test_target_private_alone_offers_the_add_row_and_saves_an_own_target(serve, wait_until):
+    """Phase 11 requirement 1 (ruled 2026-12-10): Add is offered to a login holding either target-write right. With
+    `target.private` alone the Add row opens the form fixed to Own, its address prefilled, and the save is an own
+    create: `share` with the caller, no `id`."""
+
+    async def check():
+        served, url = serve(RevokingApp(revoke=True))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await _login_and_open(app, pilot, wait_until)
+            assert "target.private" in app.permissions and "target.edit" not in app.permissions
+            await wait_until(pilot, lambda: len(app.workspace().targets.rows) >= 8, "the inventory")
+            await pilot.press(*"own.example")
+            await pilot.pause()
+            assert any("+ Add 'own.example' as a target" in line for line in _screen_lines(app)), _screen_lines(app)
+            await pilot.press("enter")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "the target form")
+            form = app.screen
+            assert form.own and not form.query("#target-kind"), "one right: the kind is fixed to Own"
+            assert form.query_one("#target-host").value == "own.example"
+            form.query_one("#target-save").press()
+            await wait_until(pilot, lambda: isinstance(app.screen, NewSessionScreen), "the continuation")
+            (body,) = [b for m, p, b in served.requests if (m, p) == ("POST", "/targets")]
+            assert "id" not in body and body["share"] == [_serve.USER], body
+            assert len(_creates(served)) == 0, "the continuation created a session by itself"
     asyncio.run(check())
 
 
@@ -871,6 +901,7 @@ def test_the_add_target_watch_bounds_and_shows_the_inventory_state(serve, wait_u
             await pilot.pause()
             await pilot.press("enter")
             await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "the target form")
+            app.screen.set_own(False)  # Own is preselected for both target-write rights: a typed Id is a shared create
             app.screen.query_one("#target-id").value = "new-gear"
             served.list_down = True  # the post-save list refresh fails; the saved row never lands
             app.screen.query_one("#target-save").press()
@@ -978,6 +1009,7 @@ def test_a_saved_target_that_lands_after_the_watch_ended_is_selected(serve, wait
             await pilot.pause()
             await pilot.press("enter")
             await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "the target form")
+            app.screen.set_own(False)  # Own is preselected for both target-write rights: a typed Id is a shared create
             app.screen.query_one("#target-id").value = "new-gear"
             served.list_down = True  # the post-save list refresh fails; the saved row never lands
             app.screen.query_one("#target-save").press()

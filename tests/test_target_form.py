@@ -43,8 +43,11 @@ def seed_target(url: str, user: str, definition: dict) -> dict:
 
 
 def choose_shared(form: TargetFormScreen) -> None:
-    """A login holding both target-write rights gets Own preselected (ruling Q2): pick Shared."""
-    form.query_one("#target-kind-shared", RadioButton).value = True
+    """A login holding both target-write rights gets Own preselected (ruling Q2): pick Shared. Through the form's
+    own setter, so a Save pressed at once reads the new kind (the RadioSet's own message comes a turn later)."""
+    assert form.query_one("#target-kind-own", RadioButton).value, "Own is preselected"
+    form.set_own(False)
+    assert form.query_one("#target-kind-shared", RadioButton).value
 
 
 def last_body(server, method: str, path: str) -> dict:
@@ -502,8 +505,11 @@ def test_a_shared_create_with_no_id_gets_a_generated_one_and_a_g_id_is_refused(s
             await pilot.press("a")
             await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "form", timeout_s=TARGET_FORM_WAIT_S)
             form = app.screen
-            choose_shared(form)
-            await pilot.pause()
+            assert form.own and not form.query_one("#target-id-box").display, "Own is preselected"
+            # The kind is the form's first control: Shared is one choice away, by keys.
+            assert form.query_one("#target-kind").has_focus
+            await pilot.press("down", "enter")
+            await wait_until(pilot, lambda: not form.own, "Shared chosen")
             assert form.query_one("#target-id-box").display and not form.query_one("#target-share-box").display
             form.query_one("#target-host", Input).value = "generated.example"
             form.query_one("#target-save", Button).press()
@@ -591,4 +597,25 @@ def test_the_details_show_owner_and_share_of_an_own_target_only(serve, wait_unti
             await wait_until(pilot, lambda: isinstance(app.screen, TargetDetailsScreen), "shared details")
             body = str(app.screen.query_one("#detail-body").render())
             assert "id: normal" in body and "owner:" not in body and "share:" not in body, body
+    asyncio.run(check())
+
+
+def test_an_own_row_carries_the_own_marker_on_the_targets_tab_at_80_columns(serve, wait_until):
+    """Ruling Q5 (c), placed 2026-12-10: an own target's row on the Targets tab starts its name with `own · `, so the
+    mark survives the name's truncation and shows at 80x24; a shared row has no mark, and the free-text filter still
+    matches names only, not the mark."""
+    async def check():
+        _, url = serve()
+        seed_target(url, _serve.USER, {"type": "ssh", "host": "mine.example", "name": "mine",
+                                       "share": [_serve.USER]})
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(80, 24)) as pilot:
+            screen, view = await open_targets(app, pilot, wait_until)
+            await wait_until(pilot, lambda: "own · mine" in view.text, "the own row's mark",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            assert not any("own · " in line for line in view.text.splitlines() if "normal" in line), view.text
+            view.filter_text = "own"
+            view._relayout()
+            await pilot.pause()
+            assert not any(row[1].startswith("g-") for row in view.layout.rows), view.layout.rows
     asyncio.run(check())

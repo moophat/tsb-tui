@@ -184,3 +184,51 @@ def test_drive_edits_an_own_targets_share_list_and_the_caller_stays_on_it(serve,
             assert server.target_definitions[mine]["share"] == both
             assert "share" not in server.target_definitions["shared-row"]
     asyncio.run(check())
+
+
+def test_drive_target_new_with_share_makes_an_own_target_and_refuses_an_id(serve, tmp_path):
+    """Ruled 2026-12-10: `share` on target_new makes an own target with the caller on its list and a generated id; an
+    `id` beside `share` is bad_request and nothing is sent (an own target's id is generated)."""
+    async def check():
+        server, url = serve()
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            made = await rig.app_call(rig.driver.execute, {"op": "target_new", "type": "ssh", "host": "own.example",
+                                                           "share": [_serve.PEER]})
+            assert made["ok"], made
+            assert "id" not in made, "a command without an id answers without one"
+            body = [b for m, p, b in server.requests if (m, p) == ("POST", "/targets")][-1]
+            assert "id" not in body and body["share"] == [_serve.USER, _serve.PEER], body
+            record = made["target"]
+            assert record["id"].startswith("g-") and record["owner"] == _serve.USER, record
+            assert server.targets[record["id"]]["share"] == sorted([_serve.USER, _serve.PEER])
+            posts = [r for r in server.requests if r[:2] == ("POST", "/targets")]
+            for command in ({"op": "target_new", "id": "own-with-id", "type": "ssh", "host": "x.example",
+                             "share": []},
+                            {"op": "target_new", "type": "ssh", "host": "x.example", "share": None},
+                            {"op": "target_new", "type": "ssh", "host": "x.example", "share": ["a,b"]}):
+                refused = await rig.app_call(rig.driver.execute, command)
+                assert not refused["ok"] and refused["error"] == "bad_request", (command, refused)
+            assert [r for r in server.requests if r[:2] == ("POST", "/targets")] == posts
+    asyncio.run(check())
+
+
+def test_drive_shared_target_new_without_an_id_gets_a_generated_one_and_a_g_id_is_refused(serve, tmp_path):
+    """Ruled 2026-12-10: as in the form, a shared create's id is optional (the core generates one) and a `g-` id is
+    refused before anything is sent."""
+    async def check():
+        server, url = serve()
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            # Without Rig.cmd's numeric correlation id: in target_new an `id` is the target's.
+            made = await rig.app_call(rig.driver.execute, {"op": "target_new", "type": "ssh",
+                                                           "host": "generated.example"})
+            assert made["ok"], made
+            body = [b for m, p, b in server.requests if (m, p) == ("POST", "/targets")][-1]
+            assert "id" not in body and "share" not in body, body
+            assert made["target"]["id"].startswith("g-") and made["target"]["discovered_by"] == "tsb", made
+            posts = [r for r in server.requests if r[:2] == ("POST", "/targets")]
+            refused = await create(rig, id="g-mine", type="ssh", host="x.example")
+            assert not refused["ok"] and refused["error"] == "bad_request", refused
+            assert [r for r in server.requests if r[:2] == ("POST", "/targets")] == posts
+    asyncio.run(check())
