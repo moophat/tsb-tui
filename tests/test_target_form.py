@@ -163,13 +163,17 @@ def test_duplicate_keeps_every_field_and_core_message(serve, wait_until):
     asyncio.run(check())
 
 
-@pytest.mark.parametrize("permission", [True, False])
-def test_keys_follow_auth_me_permission(serve, wait_until, permission):
-    """The login response grants nothing: the post-login Me permissions control keys and click hints."""
+@pytest.mark.parametrize("rights", [("target.edit",), ("target.private",), ()],
+                         ids=["target.edit", "target.private", "none"])
+def test_keys_follow_auth_me_permission(serve, wait_until, rights):
+    """The login response grants nothing: the post-login Me permissions control keys and click hints. Either
+    target-write right offers them: `target.edit` for a shared target, `target.private` for the caller's own."""
+    permission = bool(rights)
+
     class Policy(ServeApp):
         @staticmethod
         def _permissions(user):
-            return ["target.edit"] if permission else []
+            return list(rights)
 
     async def check():
         server, url = serve(Policy())
