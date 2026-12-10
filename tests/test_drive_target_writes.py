@@ -361,3 +361,29 @@ def test_drive_refuses_a_vendor_outside_the_catalogue_and_sends_nothing(serve, t
             assert answer["why"].startswith("vendor"), answer
             assert not any(m in ("PUT", "POST") for m, _p, _b in server.requests[before:])
     asyncio.run(check())
+
+
+def test_drive_keeps_a_stored_vendor_outside_the_catalogue_and_refuses_another(serve, tmp_path, monkeypatch):
+    """A target whose stored vendor this release's catalogue lacks (an import or an older release set it): an edit
+    naming that same vendor is the unchanged value and saves, sending no `vendor`; another vendor outside the
+    catalogue is `bad_request`, nothing sent."""
+    monkeypatch.setattr(_serve, "VENDOR_PROMPT_TEMPLATES", dict(ONE_VENDOR))
+
+    async def check():
+        server, url = serve()
+        seed_target(url, _serve.USER, {"id": "vp-retired", "type": "ssh", "host": "vp.example",
+                                       "vendor": "retired-vendor"})
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            kept = await rig.cmd("target_edit", target="vp-retired", vendor="retired-vendor", name="Kept")
+            assert kept["ok"], kept
+            body = posted(server, "PUT")[-1]
+            assert "vendor" not in body and body["name"] == "Kept", body
+            assert server.target_definitions["vp-retired"]["vendor"] == "retired-vendor"
+            before = len(server.requests)
+            other = await rig.cmd("target_edit", target="vp-retired", vendor="other-retired-vendor")
+            assert not other["ok"] and other["error"] == "bad_request", other
+            assert other["why"].startswith("vendor"), other
+            assert not any(m in ("PUT", "POST") for m, _p, _b in server.requests[before:])
+            assert server.target_definitions["vp-retired"]["vendor"] == "retired-vendor"
+    asyncio.run(check())

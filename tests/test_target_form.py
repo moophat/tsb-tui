@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 
 import pytest
 from textual.widgets import Button, Input, RadioButton, Select, Static
@@ -802,6 +803,50 @@ def test_an_unreadable_catalogue_disables_the_vendor_and_the_rest_saves(serve, w
     asyncio.run(check())
 
 
+def test_a_failed_catalogue_read_is_tried_again_at_the_next_form_open(serve, wait_until, monkeypatch):
+    """Only a catalogue that was read is kept for the login: a failed read disables the vendor control with its reason
+    for that form, and the next form open reads again, so a passing failure does not leave vendors off for the login.
+    The read that succeeds is kept: a third open reads nothing."""
+    serve_one_vendor(monkeypatch)
+
+    class FlakyCatalogue(ServeApp):
+        reads = 0
+
+        def http(self, method, path, headers, body):
+            if (method, path) == ("GET", "/vendor-prompt-templates"):
+                self.reads += 1
+                if self.reads == 1:
+                    return 503, [], {"error": {"code": "inventory_unavailable", "message": "catalogue down"}}
+            return super().http(method, path, headers, body)
+
+    async def check():
+        server, url = serve(FlakyCatalogue())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, _view = await open_targets(app, pilot, wait_until)
+
+            async def closed(form):
+                form.action_cancel()
+                await wait_until(pilot, lambda: app.screen is screen, "the form to close", timeout_s=TARGET_FORM_WAIT_S)
+
+            form = await open_new_form(app, pilot, wait_until)
+            note = form.query_one("#target-vendor-note", Static)
+            await wait_until(pilot, lambda: "catalogue down" in str(note.content), "the reason",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            assert form.query_one("#target-vendor", Select).disabled
+            await closed(form)
+            form = await open_new_form(app, pilot, wait_until)
+            await vendor_ready(form, pilot, wait_until)
+            assert "fixture-vendor" in [value for _label, value in vendor_choices(form)]
+            assert "catalogue down" not in str(form.query_one("#target-vendor-note", Static).content)
+            assert server.reads == 2
+            await closed(form)
+            form = await open_new_form(app, pilot, wait_until)
+            await vendor_ready(form, pilot, wait_until)
+            assert server.reads == 2, "a catalogue that was read was read again in the same login"
+    asyncio.run(check())
+
+
 def test_a_create_follows_the_picked_vendors_template_and_sends_no_pattern(serve, wait_until, monkeypatch):
     """Requirements 2, 4 and 5: picking a vendor shows its template, read from the core, as the effective pattern; a
     create that follows it sends the vendor and no `prompt_pattern`, so the stored target follows."""
@@ -1002,6 +1047,48 @@ def test_following_then_own_starts_from_the_templates_text(serve, wait_until, mo
             form.set_prompt_state("own")
             assert form.query_one("#target-prompt-pattern", Input).value == template
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("typed", [[], ["my#"], ["x", ""]], ids=["nothing-typed", "typed", "typed-then-erased"])
+def test_own_chosen_while_the_template_is_read_takes_it_when_it_arrives(serve, wait_until, monkeypatch, typed):
+    """Own pattern chosen while the picked vendor's template is still being read: when the template arrives it fills
+    the field if the person has typed nothing into it; anything typed meanwhile, even typed and erased, is left."""
+    serve_one_vendor(monkeypatch)
+    template = ONE_VENDOR["fixture-vendor"]
+    entered, release = threading.Event(), threading.Event()
+    original = Client.get_vendor_prompt_template
+
+    def delayed(self, vendor):
+        entered.set()
+        release.wait(10)
+        return original(self, vendor)
+
+    monkeypatch.setattr(Client, "get_vendor_prompt_template", delayed)
+
+    async def check():
+        _, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await open_targets(app, pilot, wait_until)
+            form = await open_new_form(app, pilot, wait_until)
+            vendor = await vendor_ready(form, pilot, wait_until)
+            vendor.value = "fixture-vendor"
+            await wait_until(pilot, entered.is_set, "the template read to start", timeout_s=TARGET_FORM_WAIT_S)
+            form.set_prompt_state("own")
+            pattern = form.query_one("#target-prompt-pattern", Input)
+            assert pattern.value == "", "the template was not read yet, so there was nothing to copy"
+            for value in typed:
+                pattern.value = value
+                await pilot.pause()
+            release.set()
+            await wait_until(pilot, lambda: "fixture-vendor" in form._templates, "the template to arrive",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            await pilot.pause()
+            assert pattern.value == (typed[-1] if typed else template)
+    try:
+        asyncio.run(check())
+    finally:
+        release.set()
 
 
 def test_clearing_the_vendor_sends_null_and_an_unchanged_vendor_is_omitted(serve, wait_until, monkeypatch):
