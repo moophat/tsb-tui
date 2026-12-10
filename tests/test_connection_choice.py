@@ -223,6 +223,95 @@ def test_a_malformed_choice_after_a_valid_one_clears_the_old_picker(malformed, w
     asyncio.run(_check())
 
 
+def test_a_non_mapping_detail_after_a_valid_choice_clears_the_old_picker(wait_until, screen_text) -> None:
+    """A 409 whose detail is no mapping at all, so it holds no list to read, clears an earlier answer's choices as a
+    malformed list does: the core's message shows, and no old choice is left to select."""
+
+    async def _check() -> None:
+        stub = _ListStub(connection_choice_candidates=["stub-conn-a", "stub-conn-b"], recording_on_create=False)
+        with StubServer(stub) as url:
+            app = TsbTuiApp(url, target=TARGET_ID)
+            async with app.run_test(size=(120, 40)) as pilot:
+                await _login_and_open_new_session(app, pilot, wait_until)
+                await pilot.click("#conn-reuse")
+                await pilot.click("#create-button")
+                screen = app.screen
+                picker = screen.query_one("#connection-picker", Select)
+                await wait_until(pilot, lambda: not picker.disabled, "connection choices")
+                assert [value for _, value in picker._options if value is not Select.NULL] == [
+                    "stub-conn-a", "stub-conn-b"]
+
+                screen._on_create_error(ApiError(409, "connection_choice_required", "core says invalid choices",
+                                                 detail="not a mapping"))
+                await pilot.pause()
+                assert "core says invalid choices" in screen_text(app)
+                assert not screen.query_one("#reuse-box").display, "the old choices are still shown"
+                assert picker.disabled
+                assert not [value for _, value in picker._options if value is not Select.NULL]
+                assert len(stub.creates) == 1
+
+    asyncio.run(_check())
+
+
+class _ChoiceSequenceStub(_ListStub):
+    """Each reuse create that names no connection takes the next of `answers`: None for the broker's valid choices,
+    a mapping for the 409 with that malformed list in it."""
+
+    def __init__(self, answers: list[dict | None], **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.answers = list(answers)
+
+    def http(self, method, path, headers, body):
+        if (method == "POST" and path == "/sessions" and body.get("connection") == "reuse"
+                and body.get("connection_id") is None and self.answers):
+            malformed = self.answers.pop(0)
+            if malformed is not None:
+                self.creates.append(body)
+                return 409, [], {"error": {"code": "connection_choice_required",
+                                           "message": "core says invalid choices", **malformed}}
+        return super().http(method, path, headers, body)
+
+
+def test_a_valid_choice_after_a_malformed_one_fills_the_picker_again(wait_until, screen_text) -> None:
+    """Clearing is for the malformed answer only: valid choices, then a malformed list (cleared), then valid choices
+    again fill the picker with the broker's list, shown and enabled with none selected, and the one chosen is sent."""
+
+    async def _check() -> None:
+        stub = _ChoiceSequenceStub([None, {"connection_ids": "stub-conn-a"}, None],
+                                   connection_choice_candidates=["stub-conn-a", "stub-conn-b"],
+                                   recording_on_create=False)
+        with StubServer(stub) as url:
+            app = TsbTuiApp(url, target=TARGET_ID)
+            async with app.run_test(size=(120, 40)) as pilot:
+                await _login_and_open_new_session(app, pilot, wait_until)
+                await pilot.click("#conn-reuse")
+                await pilot.click("#create-button")
+                screen = app.screen
+                picker = screen.query_one("#connection-picker", Select)
+                create = screen.query_one("#create-button", Button)
+                await wait_until(pilot, lambda: not picker.disabled, "connection choices")
+
+                # Create takes a click again only once its press effect from the last click is gone (see above).
+                await wait_until(pilot, lambda: not create.has_class("-active"), "Create to take a click again")
+                await pilot.click("#create-button")
+                await wait_until(pilot, lambda: "core says invalid choices" in screen_text(app), "the core's message")
+                assert picker.disabled and not screen.query_one("#reuse-box").display
+
+                await wait_until(pilot, lambda: not create.has_class("-active"), "Create to take a click again")
+                await pilot.click("#create-button")
+                await wait_until(pilot, lambda: len(stub.creates) == 3 and not picker.disabled,
+                                 "the broker's choices again")
+                assert screen.query_one("#reuse-box").display, "the new choices are not shown"
+                assert picker.value is Select.NULL
+                assert [value for _, value in picker._options if value is not Select.NULL] == [
+                    "stub-conn-a", "stub-conn-b"]
+                picker.value = "stub-conn-b"
+                await wait_until(pilot, lambda: isinstance(app.screen, AttachConfirmScreen), "the chosen create")
+                assert stub.creates[-1]["connection_id"] == "stub-conn-b"
+
+    asyncio.run(_check())
+
+
 # -- the size a new session is created with (terminal-size §4: "session open — the creator's size") --
 
 
