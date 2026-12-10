@@ -448,12 +448,15 @@ The form asks for:
   template for (one set by an import or an older release) stays selected, with a note, until you change it.
 - **Prompt pattern**: how TSB finds the device's prompt (the prompt marks, and drive's send gate).
   - **Follow the vendor's template**: the pattern is the vendor's, and changes when TSB's release changes it.
-  - **Own pattern**: your own pattern, typed below.
+  - **Own pattern**: your own pattern, typed below. Chosen while following, it starts from the template's text.
+    It cannot be empty: for no pattern, choose No detection.
   - **No detection**: no prompt is detected, even with a vendor.
 
   Choosing Own pattern or No detection detaches the target from its vendor's template for good: its editor no longer
   offers Follow. The line under the choice shows the **effective** pattern, the one in use; it is shown, never saved.
-  Changing another field never changes this choice.
+  Changing another field never changes this choice. The pattern is I-Regexp (RFC 9485); if the TUI cannot
+  use a pattern you typed, Save shows why and becomes **Save anyway**: press it again to save the pattern as typed,
+  or edit it.
 
 Press **Save target**. If the core refuses, the form stays open with everything you typed, and the core's message is
 shown under it. `Esc` cancels. After a save the Targets tab selects the target.
@@ -487,6 +490,7 @@ connect.
 - `vendor` and `prompt_pattern`, in either command: `vendor` is a vendor ID from TSB's list, `null` for none. Without
   `prompt_pattern` a new target follows its vendor's template and an edited one keeps what it had; a string is an own
   pattern and `""` is No detection, both of which detach the target for good. `prompt_pattern: null` is `bad_request`.
+  A pattern the TUI cannot use is `bad_request` unless the command also carries `confirm: true`.
 - `target_delete`: `target` and `confirm: true`. Without `confirm: true` the answer is `bad_request` and nothing is
   sent.
 - Each answers with the `target` record the core returned, or with the core's error code and message. Drive does not
