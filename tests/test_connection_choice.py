@@ -3,10 +3,8 @@
 Why this matters (Rule 9): error.schema.json is explicit that the broker never picks a connection
 to reuse itself when more than one candidate exists (Contract §12) — a surface that just showed
 the raw error text and left the operator to guess a `connection_id` blind would defeat the whole
-point of the choice being the operator's. `GET /sessions` is the error's own documented remedy
-(each session lists its `connection_id`); this proves the screen actually fetches it, offers only
-this principal's own candidates for the target that was attempted, preselects none, and retries
-the exact create with whichever one is chosen.
+point of the choice being the operator's. The picker offers the broker's listed ids in order,
+preselects none, and retries the exact create with whichever one is chosen.
 """
 
 from __future__ import annotations
@@ -66,7 +64,7 @@ def test_connection_choice_required_offers_candidates_and_retries_with_the_chose
                     if not picker.disabled:
                         break
                     await pilot.pause(0.01)
-                assert not picker.disabled, "the picker was never populated from GET /sessions"
+                assert not picker.disabled, "the picker was never populated from the 409"
                 assert picker.value is Select.NULL, "a candidate must never be preselected"
                 offered = {value for _, value in picker._options if value is not Select.NULL}
                 assert offered == {"stub-conn-a", "stub-conn-b"}
@@ -80,6 +78,7 @@ def test_connection_choice_required_offers_candidates_and_retries_with_the_chose
                 assert isinstance(app.screen, AttachConfirmScreen), (
                     "the retry with the chosen connection_id never completed")
                 assert app.screen._session["connection_id"] == "stub-conn-b"
+                assert stub.creates[-1]["connection_id"] == "stub-conn-b"
 
     asyncio.run(_check())
 
@@ -112,6 +111,31 @@ def test_connection_choice_offers_only_this_principals_own_candidates_for_the_ta
                     await pilot.pause(0.01)
                 offered = {value for _, value in picker._options if value is not Select.NULL}
                 assert offered == {"stub-conn-a"}
+
+    asyncio.run(_check())
+
+
+def test_connection_choice_uses_broker_ids_in_order_even_without_a_session_record(wait_until) -> None:
+    async def _check() -> None:
+        stub = _ListStub(connection_choice_candidates=["stub-conn-b", "stub-conn-missing"],
+                         recording_on_create=False)
+        del stub.sessions["stub-existing-stub-conn-missing"]
+        extra = dict(stub.sessions["stub-existing-stub-conn-b"])
+        extra.update(id="stub-extra", connection_id="stub-conn-extra")
+        stub.sessions["stub-extra"] = extra
+        with StubServer(stub) as url:
+            app = TsbTuiApp(url, target=TARGET_ID)
+            async with app.run_test(size=(120, 40)) as pilot:
+                await _login_and_open_new_session(app, pilot, wait_until)
+                await pilot.click("#conn-reuse")
+                await pilot.click("#create-button")
+                picker = app.screen.query_one("#connection-picker", Select)
+                await wait_until(pilot, lambda: not picker.disabled, "connection choices")
+                assert [(str(label), value) for label, value in picker._options if value is not Select.NULL] == [
+                    ("stub-conn-b", "stub-conn-b"), ("stub-conn-missing", "stub-conn-missing")]
+                picker.value = "stub-conn-missing"
+                await wait_until(pilot, lambda: len(stub.creates) == 2, "chosen connection retry")
+                assert stub.creates[-1]["connection_id"] == "stub-conn-missing"
 
     asyncio.run(_check())
 

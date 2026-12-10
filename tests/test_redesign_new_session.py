@@ -526,7 +526,7 @@ def test_the_connection_choice_picker_is_shown_not_inside_a_hidden_box(serve, wa
                 await pilot.click("#conn-reuse")
                 app.screen.query_one("#create-button").press()
                 picker = app.screen.query_one("#connection-picker", Select)
-                await wait_until(pilot, lambda: not picker.disabled, "the picker populated from GET /sessions")
+                await wait_until(pilot, lambda: not picker.disabled, "the picker populated from the 409")
                 assert app.screen.query_one("#reuse-box").display is True, "the box holding the picker stays hidden"
     asyncio.run(check())
 

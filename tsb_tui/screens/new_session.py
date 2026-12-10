@@ -951,7 +951,7 @@ class NewSessionScreen(Screen):
             self.app.notify_api_error(exc)
             return
         if isinstance(exc, ApiError) and exc.code == CONNECTION_CHOICE_REQUIRED:
-            self._offer_connection_choice()
+            self._offer_connection_choice(exc)
             return
         if (isinstance(exc, ApiError) and exc.code == CREDENTIAL_CHOICE_REQUIRED
                 and self._offer_credential_choice(exc)):
@@ -1028,26 +1028,13 @@ class NewSessionScreen(Screen):
         self._unlock_tried = False
         self._create(target_id, connection, connection_id, None, choice)
 
-    def _offer_connection_choice(self) -> None:
-        """error.schema.json's own remedy for connection_choice_required: `GET /sessions` lists
-        each session's connection_id. Offer the distinct ones this principal holds to this
-        target — never one this principal cannot see, and never the broker's own guess."""
+    def _offer_connection_choice(self, exc: ApiError) -> None:
+        """Offer the connection ids the broker listed, in its order."""
         self.query_one("#new-session-error", Static).update(
             "several connections could be reused — choose one below")
-        self.app.call_api(self.app.client.sessions,
-                          on_done=self._on_choice_sessions, on_error=self._on_create_error)
-
-    def _on_choice_sessions(self, sessions: list[dict]) -> None:
-        target_id = self._pending_target_id
-        candidates = list(dict.fromkeys(
-            session["connection_id"] for session in sessions
-            if session["target_id"] == target_id and session["owner"] == self.app.username
-        ))
+        candidates = exc.detail.get("connection_ids", [])
         picker = self.query_one("#connection-picker", Select)
         if not candidates:
-            # Between the 409 and this GET /sessions landing, every one of this principal's own
-            # connections to the target closed — nothing left to offer; the operator can only
-            # retry (a fresh "new" connection, or reuse if one reopens). The box goes back to its resting state.
             self.query_one("#reuse-box").display = False
             self.query_one("#new-session-error", Static).update(
                 "no connection of this principal's own to this target is listed anymore — retry")
