@@ -40,3 +40,15 @@ orchestrator. The track-tui rows for these capabilities are the orchestrator's t
 | G5 | A sidebar session row whose target name is cut to `…` is acceptable: the existing layout, not this phase's. |
 | G6 | A row the caller may not write for want of the right (a shared `tsb` row without `target.edit`, the caller's own row without `target.private`): `e` and `D` are not offered and no reason line shows, as the TUI does today for a login with no write right. The other-source reason and another owner's reason show as built. (The web's O5 (c) draws the owner's case disabled with words; each surface draws its own guardrail.) |
 | G7 | The details dialog lists `owner` then `share`, after `tags`, as built. |
+
+## Phase 02's build questions (Coder01, 2026-12-10 18:2x; DEFAULTs, veto by number)
+
+| # | Ruling |
+|---|---|
+| G8 | An empty effective pattern is no detection: no prompt marks, no send-gate prompt check and no warning, as a target with no pattern (Storage §3.6: "an empty value means no detection, even with a vendor"). Not "prompt pattern ignored" and not `prompt_unusable`. |
+| G9 | Q10's confirm. Form: the compiler's error on the error line and Save becomes "Save anyway" (no dialog). Drive: a pattern the compiler refuses is `bad_request` unless the command carries `confirm: true`. |
+| G10 | "Own pattern" with empty text is refused locally ("Type a pattern, or choose No detection."); `""` is sent only by "No detection". Drive's `prompt_pattern: ""` stays no detection. |
+| G11 | Follow → Own prefills the template's text, as the web does (its O10 (a)); clearing it and saving still sends `""` only through "No detection" (G10). |
+| G12 | Drive's `vendor` outside the catalogue, or any `vendor` change while the catalogue is unreadable: `bad_request`, as built (drive drives the form). |
+| G13 | Q7's read happens lazily, at the first form open or drive target write, and is kept for the login: as built; it is still once per login. |
+| G14 | The readings listed under the worker's question 7 (the single-template read on pick and for the record's vendor, a 404 shown as "no template"; the vendor select with "No vendor" first, then the core's order; Follow preselected on a create; drive `prompt_pattern` string, `""`, absent and `null` as built; `vendor: null` clears it): confirmed. |
