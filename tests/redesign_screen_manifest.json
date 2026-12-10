@@ -477,6 +477,189 @@
       "baseline_160x45": "target-details-own-160x45.svg"
     },
     {
+      "id": "target-form-vendor-follow",
+      "screen_class": "TargetFormScreen",
+      "module": "tsb_tui.screens.target_form",
+      "state": "vendor-follow",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "F",
+        "tab",
+        "down",
+        "down",
+        "down",
+        "e",
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "shift+tab"
+      ],
+      "expect": {
+        "texts": [
+          "Follow the vendor's template",
+          "Effective (read-only, never saved) \u00b7 ",
+          "Credential"
+        ]
+      },
+      "baseline_80x24": "target-form-vendor-follow-80x24.svg",
+      "baseline_160x45": "target-form-vendor-follow-160x45.svg"
+    },
+    {
+      "id": "target-form-vendor-own",
+      "screen_class": "TargetFormScreen",
+      "module": "tsb_tui.screens.target_form",
+      "state": "vendor-own",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "F",
+        "tab",
+        "down",
+        "down",
+        "down",
+        "e",
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "shift+tab",
+        "shift+tab"
+      ],
+      "expect": {
+        "texts": [
+          "never saved) \u00b7 edge-[0-9]+[#>]",
+          "Credential"
+        ]
+      },
+      "baseline_80x24": "target-form-vendor-own-80x24.svg",
+      "baseline_160x45": "target-form-vendor-own-160x45.svg"
+    },
+    {
+      "id": "target-form-vendor-none",
+      "screen_class": "TargetFormScreen",
+      "module": "tsb_tui.screens.target_form",
+      "state": "vendor-none",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "F",
+        "tab",
+        "down",
+        "down",
+        "down",
+        "e",
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "shift+tab"
+      ],
+      "expect": {
+        "texts": [
+          "never saved) \u00b7 none: no prompt detection",
+          "Credential"
+        ]
+      },
+      "baseline_80x24": "target-form-vendor-none-80x24.svg",
+      "baseline_160x45": "target-form-vendor-none-160x45.svg"
+    },
+    {
+      "id": "target-details-vendor-follow",
+      "screen_class": "TargetDetailsScreen",
+      "module": "tsb_tui.screens.target_details",
+      "state": "vendor-follow-details",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "F",
+        "tab",
+        "down",
+        "down",
+        "down",
+        "i"
+      ],
+      "expect": {
+        "texts": [
+          "id: gallery-vendor",
+          "prompt_pattern: follows the vendor's template"
+        ]
+      },
+      "baseline_80x24": "target-details-vendor-follow-80x24.svg",
+      "baseline_160x45": "target-details-vendor-follow-160x45.svg"
+    },
+    {
+      "id": "target-details-vendor-own",
+      "screen_class": "TargetDetailsScreen",
+      "module": "tsb_tui.screens.target_details",
+      "state": "vendor-own-details",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "F",
+        "tab",
+        "down",
+        "down",
+        "down",
+        "i"
+      ],
+      "expect": {
+        "texts": [
+          "id: gallery-vendor",
+          "prompt_pattern: edge-[0-9]+[#>]"
+        ]
+      },
+      "baseline_80x24": "target-details-vendor-own-80x24.svg",
+      "baseline_160x45": "target-details-vendor-own-160x45.svg"
+    },
+    {
+      "id": "target-details-vendor-none",
+      "screen_class": "TargetDetailsScreen",
+      "module": "tsb_tui.screens.target_details",
+      "state": "vendor-none-details",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "F",
+        "tab",
+        "down",
+        "down",
+        "down",
+        "i"
+      ],
+      "expect": {
+        "texts": [
+          "id: gallery-vendor",
+          "prompt_pattern: empty: no prompt detection"
+        ]
+      },
+      "baseline_80x24": "target-details-vendor-none-80x24.svg",
+      "baseline_160x45": "target-details-vendor-none-160x45.svg"
+    },
+    {
       "id": "whos-here",
       "screen_class": "WhosHereScreen",
       "module": "tsb_tui.screens.whos_here",

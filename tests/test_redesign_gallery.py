@@ -26,6 +26,17 @@ MANIFEST_PATH = Path(__file__).parent / "redesign_screen_manifest.json"
 OWN_TARGET_ENTRIES = ("target-form-own-edit", "target-details-own")
 OWN_DEFINITION = {"id": "g-aaaaaaaaaaaaaaaaaaaaaaaaaa", "type": "ssh", "name": "core router 01", "group": "lab",
                   "tags": ["router"], "host": "192.0.2.90", "port": 22, "share": sorted([_serve.USER, _serve.PEER])}
+# The entries that show a target's vendor and prompt pattern: one shared target, `gallery-vendor` (fourth on the
+# Targets tab, as the own one is), naming the fixture server's first catalogue vendor, and following its template,
+# with an own pattern, or with an empty one (no detection).
+VENDOR_DEFINITION = {"id": "gallery-vendor", "type": "ssh", "name": "edge router 02", "group": "lab", "tags": ["edge"],
+                     "host": "192.0.2.91", "port": 22, "vendor": next(iter(_serve.VENDOR_PROMPT_TEMPLATES))}
+VENDOR_TARGET_ENTRIES = {
+    "target-form-vendor-follow": {}, "target-details-vendor-follow": {},
+    "target-form-vendor-own": {"prompt_pattern": "edge-[0-9]+[#>]"},
+    "target-details-vendor-own": {"prompt_pattern": "edge-[0-9]+[#>]"},
+    "target-form-vendor-none": {"prompt_pattern": ""}, "target-details-vendor-none": {"prompt_pattern": ""},
+}
 COMMITTED_SNAP_DIR = Path(__file__).parent / "snapshots" / "redesign-p6"
 _REGEN_DIR = os.environ.get("TSB_TUI_SNAPSHOT_DIR")
 SIZES = [(80, 24), (160, 45)]
@@ -332,6 +343,10 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
                 "discovered_by": "private-" + hashlib.sha256(_serve.USER.encode()).hexdigest()[:32],
                 "last_seen": _serve.SEEN}
             _serve_app.private_owners[own_id] = {"owner": _serve.USER, "share": list(OWN_DEFINITION["share"])}
+        if entry_id in VENDOR_TARGET_ENTRIES:
+            definition = {**VENDOR_DEFINITION, **VENDOR_TARGET_ENTRIES[entry_id]}
+            _serve_app.target_definitions[definition["id"]] = dict(definition)
+            _serve_app.targets[definition["id"]] = {**definition, "discovered_by": "tsb", "last_seen": _serve.SEEN}
         monkeypatch.setenv("TSB_TUI_MOTION_LEVEL", "none")
         app = TsbTuiApp(url)
         app.animation_level = "none"
@@ -389,7 +404,8 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
                         )
                         await pilot.pause(0.05)
 
-                    if (step == "D" or (step == "down" and entry_id in OWN_TARGET_ENTRIES)) and getattr(
+                    if (step == "D" or (step == "down" and (entry_id in OWN_TARGET_ENTRIES
+                                                            or entry_id in VENDOR_TARGET_ENTRIES))) and getattr(
                             app.screen, "targets", None) is not None:
                         await wait_until(
                             pilot,
@@ -417,6 +433,14 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
                     else:
                         await pilot.press(step)
                         await pilot.pause(0.05)
+                    if step == "e" and entry["screen_class"] == "TargetFormScreen":
+                        # The editor opens after its reads, then reads the vendors: the keys after `e` are the form's.
+                        await wait_until(
+                            pilot,
+                            lambda: type(app.screen).__name__ == "TargetFormScreen" and app.screen.loaded,
+                            "the target editor and its vendor reads",
+                            timeout_s=10.0,
+                        )
 
             # Wait for the target screen class (or the app screen to settle)
             if entry_id == "alerts-tab":
@@ -445,6 +469,9 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
                 )
 
             await pilot.pause(0.05)
+            if screen_class == "TargetFormScreen":
+                # The vendor choices and the shown template are read from the core once the form is open.
+                await wait_until(pilot, lambda: app.screen.loaded, "the target form's vendor reads", timeout_s=10.0)
 
             # Assert state on screen object
             _assert_declared_state(app, entry)
@@ -470,7 +497,8 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
                 s = _normalize_svg(s)
                 if entry_id == "account-form" and size == (160, 45):
                     s = _mask_account_buttons(s)
-                elif entry_id in ("target-form", "target-form-own-edit", "confirm-delete-target") and size == (160, 45):
+                elif entry_id in ("target-form", "target-form-own-edit", "confirm-delete-target", "target-form-vendor-follow",
+                                  "target-form-vendor-own", "target-form-vendor-none") and size == (160, 45):
                     s = _mask_status_row(s)
                 return s
 
