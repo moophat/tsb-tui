@@ -443,6 +443,17 @@ The form asks for:
 - **Host** (required).
 - **Port** (optional): a whole number from 1 to 65535; blank means the default for the type.
 - **Account** (optional, SSH only): the device user name. It is not a secret.
+- **Vendor** (optional): one of the vendors TSB's release knows, or No vendor. The list comes from TSB, read once per
+  login; if TSB cannot give it, the form says why and the target saves without a vendor. A vendor this release has no
+  template for (one set by an import or an older release) stays selected, with a note, until you change it.
+- **Prompt pattern**: how TSB finds the device's prompt (the prompt marks, and drive's send gate).
+  - **Follow the vendor's template**: the pattern is the vendor's, and changes when TSB's release changes it.
+  - **Own pattern**: your own pattern, typed below.
+  - **No detection**: no prompt is detected, even with a vendor.
+
+  Choosing Own pattern or No detection detaches the target from its vendor's template for good: its editor no longer
+  offers Follow. The line under the choice shows the **effective** pattern, the one in use; it is shown, never saved.
+  Changing another field never changes this choice.
 
 Press **Save target**. If the core refuses, the form stays open with everything you typed, and the core's message is
 shown under it. `Esc` cancels. After a save the Targets tab selects the target.
@@ -467,12 +478,15 @@ connect.
     {"op":"target_delete","target":"<target-id>","confirm":true}
 
 - `target_new`: `type` (`ssh` or `telnet`) and `host` are required; `id`, `name`, `group`, `tags` (a list), `port`,
-  `user` (SSH only) and `share` (a list of user names) are optional. Here `id` is the new target's id; without one,
-  TSB makes it (the answer's `target.id`). `share` makes the target your own, you always on its list (`[]` for you
-  alone); your own target's id is always made by TSB, so `id` beside `share` is `bad_request`.
+  `user` (SSH only), `share` (a list of user names), `vendor` and `prompt_pattern` are optional. Here `id` is the new
+  target's id; without one, TSB makes it (the answer's `target.id`). `share` makes the target your own, you always on
+  its list (`[]` for you alone); your own target's id is always made by TSB, so `id` beside `share` is `bad_request`.
 - `target_edit`: `target` is the id; every other field is optional and an absent field keeps its value. `null` clears
   `name`, `group`, `tags`, `port` or `user`; `null` for `type`, `host` or `share` is `bad_request`. `share` changes who
   sees your own target (you stay on it); on a shared target it is `bad_request`.
+- `vendor` and `prompt_pattern`, in either command: `vendor` is a vendor ID from TSB's list, `null` for none. Without
+  `prompt_pattern` a new target follows its vendor's template and an edited one keeps what it had; a string is an own
+  pattern and `""` is No detection, both of which detach the target for good. `prompt_pattern: null` is `bad_request`.
 - `target_delete`: `target` and `confirm: true`. Without `confirm: true` the answer is `bad_request` and nothing is
   sent.
 - Each answers with the `target` record the core returned, or with the core's error code and message. Drive does not
