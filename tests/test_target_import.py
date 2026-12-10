@@ -95,7 +95,7 @@ def test_a_preview_shows_what_the_core_planned(fmt, serve, wait_until, screen_te
             await previewed(pilot, wait_until, screen, path, fmt)
             (answer,) = answers
             assert sent.named("preview_import")[0][0] == [fmt]
-            assert answer["import_id"] in screen_text(app)
+            await wait_until(pilot, lambda: answer["import_id"] in screen_text(app), "the import ID drawn")
             assert screen.import_id == answer["import_id"]
             assert rows(screen, "import-entries") == [
                 (str(entry["entry"]["index"]), entry["entry"].get("name", ""), entry["change"],
@@ -194,13 +194,13 @@ def test_discard_writes_abort_answers_aborted_and_a_spent_token_offers_a_new_pre
             planned = [row[3] for row in rows(screen, "import-entries")]
             await press(pilot, wait_until, screen, "import-discard", then="result")
             assert all(target_id in server.targets for target_id in planned)
-            assert "Credentials: discard" in screen_text(app)
+            await wait_until(pilot, lambda: "Credentials: discard" in screen_text(app), "the result drawn")
             app.pop_screen()
 
             screen = await open_import(app, pilot, wait_until, login=False)
             await previewed(pilot, wait_until, screen, path)
             await press(pilot, wait_until, screen, "import-abort", then="result")
-            assert "Aborted" in screen_text(app)
+            await wait_until(pilot, lambda: "Aborted" in screen_text(app), "the abort drawn")
             assert [args for args, _ in sent.named("abort_import")] == [[tokens[-1]]]
             app.pop_screen()
 
@@ -291,6 +291,7 @@ def test_progress_is_shown_and_resume_sends_the_import_id_alone(serve, wait_unti
             await previewed(pilot, wait_until, screen, path)
             written = [row[3] for row in rows(screen, "import-entries")]
             await press(pilot, wait_until, screen, "import-write", then="progress")
+            await wait_until(pilot, lambda: "Effects known: yes" in screen_text(app), "the progress drawn")
             text = screen_text(app)
             for line in ("Credentials stored: none", f"Targets written: {len(written)}", "Mapping: not_requested",
                          "Audit: complete", "Index: pending", "Effects known: yes"):
@@ -339,7 +340,8 @@ def test_a_conflict_offers_to_resume_the_unfinished_import(serve, wait_until, sc
             await previewed(pilot, wait_until, screen, path)
             own = screen.import_id
             await press(pilot, wait_until, screen, "import-write", then="progress")
-            assert unfinished in screen_text(app) and unfinished != own
+            await wait_until(pilot, lambda: unfinished in screen_text(app), "the unfinished import drawn")
+            assert unfinished != own
             assert f"Targets written: {len(earlier['result']['targets'])}" in screen_text(app)
             await press(pilot, wait_until, screen, "import-resume", then="result")
             assert server.resume_bodies == [{"action": "resume", "import_id": unfinished}]
@@ -372,7 +374,7 @@ def test_ambiguous_is_rendered_in_a_preview_mapping_and_a_result_mapping(
             await previewed(pilot, wait_until, screen, path)
             assert "ambiguous" in [row[5] for row in rows(screen, "import-entries")]
             await press(pilot, wait_until, screen, "import-save", then="result")
-            assert "ambiguous" in screen_text(app)
+            await wait_until(pilot, lambda: "ambiguous" in screen_text(app), "the result's mapping drawn")
 
     asyncio.run(check())
 
@@ -427,7 +429,8 @@ def test_counts_come_first_and_the_filter_narrows_the_list(serve, wait_until, sc
         async with app.run_test(size=(120, 40)) as pilot:
             screen = await open_import(app, pilot, wait_until)
             await previewed(pilot, wait_until, screen, path)
-            assert "2 to create · 0 to update · 1 skipped · 1 credential" in screen_text(app)
+            await wait_until(pilot, lambda: "2 to create · 0 to update · 1 skipped · 1 credential" in screen_text(app),
+                             "the counts drawn")
             entries = rows(screen, "import-entries")
             filtering = screen.query_one("#import-filter", Input)
             for typed, wanted in (("lab a", ["Lab A"]), ("LAB-B", ["Lab B"]), (entries[1][3][:12], ["Lab B"]),
