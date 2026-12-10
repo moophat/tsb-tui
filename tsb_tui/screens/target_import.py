@@ -59,16 +59,20 @@ class ExportRefused(Exception):
     The message is fixed text and names no path."""
 
 
+def _check_export(info: os.stat_result, limit: int) -> None:
+    if not stat.S_ISREG(info.st_mode):
+        raise ExportRefused("That path is not a file: name the export file itself.")
+    if info.st_size > limit:
+        raise ExportRefused(f"The file is larger than import.max_file_bytes ({limit} bytes); nothing was sent.")
+
+
 def read_export(path: Path, limit: int) -> bytes:
     """The file's raw bytes, whole, at most `limit`: a larger file is refused before it is read (and a file that grew
     meanwhile, when it is read)."""
     try:
-        info = os.stat(path)
-        if not stat.S_ISREG(info.st_mode):
-            raise ExportRefused("That path is not a file: name the export file itself.")
-        if info.st_size > limit:
-            raise ExportRefused(f"The file is larger than import.max_file_bytes ({limit} bytes); nothing was sent.")
-        with open(path, "rb") as handle:
+        _check_export(os.stat(path), limit)  # a path that is not a regular file is never opened, a device included
+        with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)), "rb") as handle:
+            _check_export(os.fstat(handle.fileno()), limit)  # the file opened: a pipe swapped in meanwhile never waits
             data = handle.read(limit + 1)
     except OSError as exc:
         raise ExportRefused(f"The file could not be read ({exc.strerror or 'read failed'}); nothing was sent.") from None
@@ -180,16 +184,22 @@ def _set_kept(app: Any, ids: list[str]) -> None:
     _write_state(state)
 
 
+# A commit's worker keeps while the event loop or the quit thread forgets: each read, change and write is whole.
+_STATE_LOCK = threading.Lock()
+
+
 def keep_import(app: Any, import_id: str) -> None:
-    ids = kept_imports(app)
-    if import_id not in ids:
-        _set_kept(app, [*ids, import_id])
+    with _STATE_LOCK:
+        ids = kept_imports(app)
+        if import_id not in ids:
+            _set_kept(app, [*ids, import_id])
 
 
 def forget_import(app: Any, import_id: str) -> None:
-    ids = kept_imports(app)
-    if import_id in ids:
-        _set_kept(app, [item for item in ids if item != import_id])
+    with _STATE_LOCK:
+        ids = kept_imports(app)
+        if import_id in ids:
+            _set_kept(app, [item for item in ids if item != import_id])
 
 
 def _keeping(app: Any, change: Callable[[Any, str], None], import_id: str) -> None:
@@ -247,10 +257,19 @@ def _issue_line(issue: dict) -> str:
             + (f" · {detail}" if detail else ""))
 
 
+def _finished(result: dict) -> bool:
+    """The import is over: written, or aborted. Any other outcome is one this TUI does not know, and proves nothing."""
+    return result.get("outcome") in ("written", "aborted")
+
+
 def _result_text(result: dict) -> str:
     import_id = as_text(result.get("import_id"))
     if result.get("outcome") == "aborted":
         return f"Aborted: import {import_id}. Nothing was written."
+    if not _finished(result):
+        return (f"Import {import_id}: the core answered an outcome this TUI does not know "
+                f"({as_text(result.get('outcome'))}). Nothing is taken as written, and its ID stays kept for Resume "
+                "import….")
     targets = result.get("targets") or []
     issues = result.get("not_carried") or []
     credentials = result.get("credentials") or {}
@@ -653,7 +672,8 @@ class TargetImportScreen(Screen):
     def _committed(self, held: Held, answer: Answer) -> None:
         if answer.value is not None:
             self._held = None
-            _keeping(self.app, forget_import, held.import_id)
+            if _finished(answer.value):
+                _keeping(self.app, forget_import, held.import_id)
             self._show_result(answer.value)
             self._refresh_targets()
         elif answer.code == STALE:
@@ -699,7 +719,8 @@ class TargetImportScreen(Screen):
         answer = await asyncio.to_thread(_ask, lambda: client.abort_import(held.token))
         if answer.value is not None:
             self._held = None
-            _keeping(self.app, forget_import, held.import_id)
+            if _finished(answer.value):
+                _keeping(self.app, forget_import, held.import_id)
             self._show_result(answer.value)
         elif answer.code == STALE:
             self._held = None
@@ -720,7 +741,8 @@ class TargetImportScreen(Screen):
         self._start()
         answer = await asyncio.to_thread(_ask, lambda: client.resume_import(import_id))
         if answer.value is not None:
-            _keeping(self.app, forget_import, import_id)
+            if _finished(answer.value):
+                _keeping(self.app, forget_import, import_id)
             self._show_result(answer.value)
             self._refresh_targets()
         elif answer.code == STALE:
@@ -826,7 +848,8 @@ async def _abort_left(app: Any, held: Held, *, after_crash: bool = False) -> Non
     client = app.client
     answer = await asyncio.to_thread(_ask, lambda: client.abort_import(held.token))
     if answer.value is not None:
-        _keeping(app, forget_import, held.import_id)
+        if _finished(answer.value):
+            _keeping(app, forget_import, held.import_id)
     elif after_crash and answer.code == "import_conflict":
         app.notify(f"Import {held.import_id} may have been written before the request failed. Use Resume import… to "
                    "finish it.", title="import", severity="warning", markup=False)
@@ -850,7 +873,8 @@ async def abort_on_quit(app: Any) -> None:
     def send() -> None:
         try:
             for preview in held:
-                if _ask(lambda token=preview.token: client.abort_import(token)).value is not None:
+                answered = _ask(lambda token=preview.token: client.abort_import(token)).value
+                if answered is not None and _finished(answered):
                     with contextlib.suppress(OSError):  # quitting: nowhere left to say so
                         forget_import(app, preview.import_id)
         finally:
