@@ -4,13 +4,14 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from textual.widgets import Button, Input, RadioButton, Static
+from textual.widgets import Button, Input, RadioButton, Select, Static
 from tsb_contract_client import Client
 from tsbc import _serve
 from tsbc._serve import ServeApp
 from workspace_support import fixture_login
 
 from tsb_tui.app import TsbTuiApp
+from tsb_tui.screens import target_form
 from tsb_tui.screens.fleet_view import TAB_TARGETS
 from tsb_tui.screens.target_details import TargetDetailsScreen
 from tsb_tui.screens.target_form import (
@@ -656,4 +657,372 @@ def test_the_own_create_form_scrolls_and_squeezes_no_field(serve, wait_until, si
                 assert region.height >= 1 and region.y >= 0 and region.bottom <= size[1], (name, region)
                 shown, _ = form.get_widget_at(region.x + 1, region.y)
                 assert shown is widget, (name, region, shown)
+    asyncio.run(check())
+
+
+# -- vendor and prompt pattern (target-write step 3 and § Vendor prompt catalogue; Storage §3.6) --
+
+# An invented catalogue: a choice the TUI offers that is not here came from somewhere other than the core.
+ONE_VENDOR = {"fixture-vendor": "fx[>#]"}
+
+
+def serve_one_vendor(monkeypatch) -> None:
+    """The fixture server's release catalogue replaced by `ONE_VENDOR`: its list, its single reads and the effective
+    pattern it serves all answer from it."""
+    monkeypatch.setattr(_serve, "VENDOR_PROMPT_TEMPLATES", dict(ONE_VENDOR))
+
+
+def vendor_choices(form: TargetFormScreen) -> list[tuple[str, str]]:
+    return [(str(label), value) for label, value in form.query_one("#target-vendor", Select)._options]
+
+
+def effective_text(form: TargetFormScreen) -> str:
+    return str(form.query_one("#target-prompt-effective", Static).content)
+
+
+def prompt_state(form: TargetFormScreen) -> str | None:
+    """The pressed one of follow, own and none, by the button's id."""
+    pressed = [button.id.removeprefix("target-prompt-") for button in form.query("#target-prompt RadioButton")
+               if button.value and button.display]
+    return pressed[0] if pressed else None
+
+
+def follow_offered(form: TargetFormScreen) -> bool:
+    return any(button.display for button in form.query("#target-prompt-follow"))
+
+
+async def vendor_ready(form: TargetFormScreen, pilot, wait_until) -> Select:
+    """The catalogue was read: the vendor control is enabled."""
+    vendor = form.query_one("#target-vendor", Select)
+    await wait_until(pilot, lambda: not vendor.disabled, "the vendor choices", timeout_s=TARGET_FORM_WAIT_S)
+    return vendor
+
+
+async def open_new_form(app, pilot, wait_until) -> TargetFormScreen:
+    await pilot.press("a")
+    await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "new form", timeout_s=TARGET_FORM_WAIT_S)
+    return app.screen
+
+
+async def open_editor(app, pilot, wait_until, view, target_id: str) -> TargetFormScreen:
+    await select_target(view, pilot, wait_until, target_id)
+    await pilot.press("e")
+    await wait_for_target_workers(app, pilot, f"{target_id}'s editor")
+    await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), f"{target_id}'s editor",
+                     timeout_s=TARGET_FORM_WAIT_S)
+    return app.screen
+
+
+async def press_save(app, pilot, wait_until, screen, form, step: str) -> None:
+    form.query_one("#target-save", Button).press()
+    await back_on(app, pilot, wait_until, screen, form, step)
+
+
+def seed_shared(url: str, target_id: str, **fields) -> dict:
+    return seed_target(url, _serve.USER, {"id": target_id, "type": "ssh", "host": f"{target_id}.example", **fields})
+
+
+def test_the_vendor_choices_are_the_cores_catalogue(serve, wait_until, monkeypatch):
+    """Requirement 1: the vendor control offers exactly the catalogue the core serves, and no vendor. The server's
+    catalogue is one invented vendor, so a vendor the TUI listed itself, or one of the release's ten, would show here."""
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        _, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await open_targets(app, pilot, wait_until)
+            form = await open_new_form(app, pilot, wait_until)
+            vendor = await vendor_ready(form, pilot, wait_until)
+            assert vendor_choices(form) == [("No vendor", target_form.NO_VENDOR), ("fixture-vendor", "fixture-vendor")]
+            assert vendor.value == target_form.NO_VENDOR
+    asyncio.run(check())
+
+
+def test_the_catalogue_is_read_once_per_login(serve, wait_until, monkeypatch):
+    """The catalogue is read once per login and kept; a new login reads it again."""
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, _view = await open_targets(app, pilot, wait_until)
+            for _ in range(2):
+                form = await open_new_form(app, pilot, wait_until)
+                await vendor_ready(form, pilot, wait_until)
+                await pilot.press("escape")
+                await wait_until(pilot, lambda: app.screen is screen, "form closed", timeout_s=TARGET_FORM_WAIT_S)
+            reads = [p for m, p, _ in server.requests if (m, p) == ("GET", "/vendor-prompt-templates")]
+            assert len(reads) == 1, reads
+            app._to_login()  # the login ends, as after a 401 or a sign-out
+            await wait_until(pilot, lambda: bool(app.screen.query("#username")), "login mounted")
+            screen = await fixture_login(app, pilot)
+            screen.open_fleet_view(TAB_TARGETS)
+            await wait_until(pilot, lambda: screen.targets.fetched, "targets", timeout_s=TARGET_FORM_WAIT_S)
+            form = await open_new_form(app, pilot, wait_until)
+            await vendor_ready(form, pilot, wait_until)
+            reads = [p for m, p, _ in server.requests if (m, p) == ("GET", "/vendor-prompt-templates")]
+            assert len(reads) == 2, reads
+    asyncio.run(check())
+
+
+def test_an_unreadable_catalogue_disables_the_vendor_and_the_rest_saves(serve, wait_until, monkeypatch):
+    """The catalogue read fails; the vendor control is disabled with the reason, and the form saves
+    the rest without sending `vendor`."""
+    serve_one_vendor(monkeypatch)
+
+    class NoCatalogue(ServeApp):
+        def http(self, method, path, headers, body):
+            if path.startswith("/vendor-prompt-templates"):
+                return 503, [], {"error": {"code": "inventory_unavailable", "message": "catalogue down"}}
+            return super().http(method, path, headers, body)
+
+    async def check():
+        server, url = serve(NoCatalogue())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, _view = await open_targets(app, pilot, wait_until)
+            form = await open_new_form(app, pilot, wait_until)
+            note = form.query_one("#target-vendor-note", Static)
+            await wait_until(pilot, lambda: "catalogue down" in str(note.content), "the reason",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            assert form.query_one("#target-vendor", Select).disabled
+            choose_shared(form)
+            form.query_one("#target-id", Input).value = "no-catalogue"
+            form.query_one("#target-host", Input).value = "no-catalogue.example"
+            await press_save(app, pilot, wait_until, screen, form, "save without a catalogue")
+            body = last_body(server, "POST", "/targets")
+            assert "vendor" not in body and "prompt_pattern" not in body, body
+    asyncio.run(check())
+
+
+def test_a_create_follows_the_picked_vendors_template_and_sends_no_pattern(serve, wait_until, monkeypatch):
+    """Requirements 2, 4 and 5: picking a vendor shows its template, read from the core, as the effective pattern; a
+    create that follows it sends the vendor and no `prompt_pattern`, so the stored target follows."""
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, _view = await open_targets(app, pilot, wait_until)
+            form = await open_new_form(app, pilot, wait_until)
+            vendor = await vendor_ready(form, pilot, wait_until)
+            assert prompt_state(form) == "follow"
+            choose_shared(form)
+            form.query_one("#target-id", Input).value = "follower"
+            form.query_one("#target-host", Input).value = "follower.example"
+            vendor.value = "fixture-vendor"
+            await wait_until(pilot, lambda: ONE_VENDOR["fixture-vendor"] in effective_text(form), "the template",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            assert ("GET", "/vendor-prompt-templates/fixture-vendor") in [(m, p) for m, p, _ in server.requests]
+            await press_save(app, pilot, wait_until, screen, form, "following create")
+            body = last_body(server, "POST", "/targets")
+            assert body["vendor"] == "fixture-vendor" and "prompt_pattern" not in body, body
+            assert "effective_prompt_pattern" not in body, body
+            assert server.target_definitions["follower"]["vendor"] == "fixture-vendor"
+            assert "prompt_pattern" not in server.target_definitions["follower"]
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("state,expected", [("own", "fx-own#"), ("none", "")])
+def test_a_create_with_an_own_pattern_or_no_detection_sends_it(serve, wait_until, monkeypatch, state, expected):
+    """Requirements 3 and 5: an own pattern is sent as typed, and No detection as a present, empty pattern."""
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, _view = await open_targets(app, pilot, wait_until)
+            form = await open_new_form(app, pilot, wait_until)
+            await vendor_ready(form, pilot, wait_until)
+            choose_shared(form)
+            form.query_one("#target-id", Input).value = f"pattern-{state}"
+            form.query_one("#target-host", Input).value = "pattern.example"
+            form.set_prompt_state(state)
+            if state == "own":
+                form.query_one("#target-prompt-pattern", Input).value = expected
+            await press_save(app, pilot, wait_until, screen, form, f"{state} create")
+            body = last_body(server, "POST", "/targets")
+            assert body["prompt_pattern"] == expected and "vendor" not in body, body
+    asyncio.run(check())
+
+
+def test_the_effective_pattern_is_shown_apart_and_never_sent(serve, wait_until, monkeypatch):
+    """Requirement 4: editing a target that follows its vendor shows the record's effective pattern read-only; a save
+    sends neither `effective_prompt_pattern` nor `prompt_pattern`."""
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        server, url = serve()
+        seed_shared(url, "follows", vendor="fixture-vendor")
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, view = await open_targets(app, pilot, wait_until)
+            form = await open_editor(app, pilot, wait_until, view, "follows")
+            await vendor_ready(form, pilot, wait_until)
+            assert ("GET", "/targets/follows") in [(m, p) for m, p, _ in server.requests]
+            assert prompt_state(form) == "follow"
+            assert ONE_VENDOR["fixture-vendor"] in effective_text(form)
+            assert not form.query_one("#target-prompt-pattern", Input).display
+            await press_save(app, pilot, wait_until, screen, form, "unchanged save")
+            body = last_body(server, "PUT", "/targets/follows")
+            assert "prompt_pattern" not in body and "effective_prompt_pattern" not in body, body
+            assert "vendor" not in body, "an unchanged vendor is omitted"
+    asyncio.run(check())
+
+
+def test_no_detection_sends_an_empty_pattern_and_following_is_never_offered_again(serve, wait_until, monkeypatch):
+    """Requirement 3: clearing a following target's pattern (No detection) sends `""`, never `null`; the target is
+    detached for good, so its editor offers no way back to following."""
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        server, url = serve()
+        seed_shared(url, "clears", vendor="fixture-vendor")
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, view = await open_targets(app, pilot, wait_until)
+            form = await open_editor(app, pilot, wait_until, view, "clears")
+            await vendor_ready(form, pilot, wait_until)
+            assert follow_offered(form)
+            form.set_prompt_state("none")
+            await press_save(app, pilot, wait_until, screen, form, "no detection")
+            body = last_body(server, "PUT", "/targets/clears")
+            assert "prompt_pattern" in body and body["prompt_pattern"] == "", body
+            assert server.target_definitions["clears"]["prompt_pattern"] == ""
+            form = await open_editor(app, pilot, wait_until, view, "clears")
+            await vendor_ready(form, pilot, wait_until)
+            assert prompt_state(form) == "none"
+            assert not follow_offered(form), "a detached target offered following again"
+    asyncio.run(check())
+
+
+def test_clearing_the_vendor_sends_null_and_an_unchanged_vendor_is_omitted(serve, wait_until, monkeypatch):
+    """Requirement 5: an unchanged vendor is not sent on a replace; No vendor sends `null`, which clears it."""
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        server, url = serve()
+        seed_shared(url, "vendored", vendor="fixture-vendor")
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, view = await open_targets(app, pilot, wait_until)
+            form = await open_editor(app, pilot, wait_until, view, "vendored")
+            await vendor_ready(form, pilot, wait_until)
+            form.query_one("#target-name", Input).value = "Renamed"
+            await press_save(app, pilot, wait_until, screen, form, "rename")
+            assert "vendor" not in last_body(server, "PUT", "/targets/vendored")
+            form = await open_editor(app, pilot, wait_until, view, "vendored")
+            vendor = await vendor_ready(form, pilot, wait_until)
+            assert vendor.value == "fixture-vendor"
+            vendor.value = target_form.NO_VENDOR
+            await pilot.pause()
+            await press_save(app, pilot, wait_until, screen, form, "vendor cleared")
+            body = last_body(server, "PUT", "/targets/vendored")
+            assert "vendor" in body and body["vendor"] is None, body
+            assert "vendor" not in server.target_definitions["vendored"]
+    asyncio.run(check())
+
+
+def test_an_unrelated_edit_keeps_following_and_detached_state(serve, wait_until, monkeypatch):
+    """Requirement 5, a green-first guard: editing another field sends no `prompt_pattern`, so a following target
+    still follows and a detached one keeps its own pattern. It touches only the fields every form has, so it holds on
+    a form without the pattern controls too."""
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        server, url = serve()
+        seed_shared(url, "following", vendor="fixture-vendor")
+        seed_shared(url, "detached", vendor="fixture-vendor", prompt_pattern="mine[$]")
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, view = await open_targets(app, pilot, wait_until)
+            form = await open_editor(app, pilot, wait_until, view, "following")
+            form.query_one("#target-tags", Input).value = "edge"
+            await press_save(app, pilot, wait_until, screen, form, "tags edited")
+            assert "prompt_pattern" not in last_body(server, "PUT", "/targets/following")
+            assert "prompt_pattern" not in server.target_definitions["following"]
+            assert server.targets["following"].get("prompt_pattern") is None
+            form = await open_editor(app, pilot, wait_until, view, "detached")
+            form.query_one("#target-name", Input).value = "Renamed"
+            await press_save(app, pilot, wait_until, screen, form, "name edited")
+            assert "prompt_pattern" not in last_body(server, "PUT", "/targets/detached")
+            assert server.target_definitions["detached"]["prompt_pattern"] == "mine[$]"
+    asyncio.run(check())
+
+
+def test_an_own_patterns_editor_shows_it_and_never_offers_following(serve, wait_until, monkeypatch):
+    """Requirement 3: a detached target's editor opens on its own pattern, with no control that follows again."""
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        _, url = serve()
+        seed_shared(url, "detached", vendor="fixture-vendor", prompt_pattern="mine[$]")
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            _, view = await open_targets(app, pilot, wait_until)
+            form = await open_editor(app, pilot, wait_until, view, "detached")
+            await vendor_ready(form, pilot, wait_until)
+            assert prompt_state(form) == "own" and not follow_offered(form)
+            assert form.query_one("#target-prompt-pattern", Input).value == "mine[$]"
+    asyncio.run(check())
+
+
+def test_a_vendor_outside_the_catalogue_is_shown_and_kept(serve, wait_until, monkeypatch):
+    """A vendor the running catalogue lacks (set by an import or an older release) is the selected
+    value, with a note that this release has no template for it, and a save that leaves it alone keeps it."""
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        server, url = serve()
+        seed_shared(url, "retired", vendor="retired-vendor")
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, view = await open_targets(app, pilot, wait_until)
+            form = await open_editor(app, pilot, wait_until, view, "retired")
+            vendor = await vendor_ready(form, pilot, wait_until)
+            assert vendor.value == "retired-vendor"
+            note = form.query_one("#target-vendor-note", Static)
+            await wait_until(pilot, lambda: "no template" in str(note.content), "the note", timeout_s=TARGET_FORM_WAIT_S)
+            assert "retired-vendor" in str(note.content)
+            assert not str(form.query_one("#target-error", Static).content)
+            form.query_one("#target-name", Input).value = "Kept"
+            await press_save(app, pilot, wait_until, screen, form, "outside vendor kept")
+            assert "vendor" not in last_body(server, "PUT", "/targets/retired")
+            assert server.target_definitions["retired"]["vendor"] == "retired-vendor"
+    asyncio.run(check())
+
+
+def test_the_details_show_the_vendor_the_own_pattern_and_the_effective_one(serve, wait_until, monkeypatch):
+    """Requirement 7: the details list the vendor, the own pattern or that the target follows its vendor's template,
+    and the effective pattern, each as text (requirement 8: a pattern's brackets are not markup)."""
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        _, url = serve()
+        seed_shared(url, "d-follow", vendor="fixture-vendor")
+        seed_shared(url, "d-own", vendor="fixture-vendor", prompt_pattern="[b]mine[/b][$]")
+        seed_shared(url, "d-none", vendor="fixture-vendor", prompt_pattern="")
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await fixture_login(app, pilot)
+            await wait_until(pilot, lambda: screen.targets.record("d-none") is not None, "the targets",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            expected = {
+                "d-follow": ("prompt_pattern: follows the vendor's template", "effective_prompt_pattern: fx[>#]"),
+                "d-own": ("prompt_pattern: [b]mine[/b][$]", "effective_prompt_pattern: [b]mine[/b][$]"),
+                "d-none": ("prompt_pattern: empty: no prompt detection", "effective_prompt_pattern: empty: no prompt detection"),
+            }
+            for target_id, lines in expected.items():
+                screen._open_target_details(target_id)
+                body = await details_body(screen, pilot, wait_until)
+                assert "vendor: fixture-vendor" in body, body
+                for line in lines:
+                    assert line in body, (target_id, line, body)
+                await pilot.press("escape")
+                await wait_until(pilot, lambda: not any(isinstance(d, TargetDetailsScreen) for d in screen.dialogs),
+                                 "details closed")
     asyncio.run(check())

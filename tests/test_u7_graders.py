@@ -130,3 +130,76 @@ def test_target_private_session_disclosure(serve, wait_until, screen_text):
             await wait_until(pilot, lambda: screen.targets.row(hidden) is None, "the target gone")
             await views("listed, then gone")
     asyncio.run(check())
+
+
+def test_vendor_prompt_template_reads(serve, wait_until):
+    """C1/vendor-prompt-template-reads: the surface reads the core's catalogue without a local override. The fixture's
+    list and single-template answers are served as written: the form offers the listed vendor, and picking it shows
+    the served pattern as the target's; the fixture's 404 for a missing vendor is shown as no template, the form still
+    usable. And `tsb_tui/` holds none of the release catalogue's vendor IDs or patterns."""
+    from test_target_form import (
+        TARGET_FORM_WAIT_S,
+        effective_text,
+        open_editor,
+        open_new_form,
+        open_targets,
+        seed_shared,
+        vendor_choices,
+        vendor_ready,
+    )
+    from textual.widgets import Static
+
+    from tsb_tui.screens import target_form
+
+    doc = FIXTURE_DOCS["C1/vendor-prompt-template-reads"]
+    answers = {(step["http"]["method"], step["http"]["path"]): (step["expect"]["status"], step["expect"]["example"])
+               for step in doc["case"]["steps"]}
+    listed = answers[("GET", "/vendor-prompt-templates")][1]["templates"]
+    (template,) = listed
+    missing = next(path.rsplit("/", 1)[1] for (_m, path), (status, _b) in answers.items() if status == 404)
+
+    class FixtureCatalogue(_serve.ServeApp):
+        """The fixture's three answers, as written; every other route is the fixture server's."""
+
+        def http(self, method, path, headers, body):
+            if (method, path) in answers:
+                self.requests.append((method, path, body))
+                status, answer = answers[(method, path)]
+                return status, [], answer
+            return super().http(method, path, headers, body)
+
+    async def check():
+        server, url = serve(FixtureCatalogue())
+        seed_shared(url, "missing-vendor", vendor=missing)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, view = await open_targets(app, pilot, wait_until)
+            form = await open_new_form(app, pilot, wait_until)
+            vendor = await vendor_ready(form, pilot, wait_until)
+            assert vendor_choices(form) == [("No vendor", target_form.NO_VENDOR), (template["vendor"], template["vendor"])]
+            vendor.value = template["vendor"]
+            await wait_until(pilot, lambda: template["prompt_pattern"] in effective_text(form), "the served template",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            assert ("GET", f"/vendor-prompt-templates/{template['vendor']}") in [(m, p) for m, p, _ in server.requests]
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: app.screen is screen, "form closed", timeout_s=TARGET_FORM_WAIT_S)
+            form = await open_editor(app, pilot, wait_until, view, "missing-vendor")
+            await vendor_ready(form, pilot, wait_until)
+            note = form.query_one("#target-vendor-note", Static)
+            await wait_until(pilot, lambda: "no template" in str(note.content), "no template",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            assert ("GET", f"/vendor-prompt-templates/{missing}") in [(m, p) for m, p, _ in server.requests]
+            assert not str(form.query_one("#target-error", Static).content), "the 404 is not a failure of the form"
+            assert not form.query_one("#target-save").disabled
+    asyncio.run(check())
+
+    proposals = FIXTURE_DOCS["C1/vendor-prompt-catalogue-proposals"]["case"]["steps"][0]["expect"]["match"]
+    catalogue = {(entry["some"]["/vendor"], entry["some"]["/prompt_pattern"]) for entry in proposals}
+    catalogue.add((template["vendor"], template["prompt_pattern"]))
+    package = Path(__file__).resolve().parents[1] / "tsb_tui"
+    for path in sorted(package.rglob("*")):
+        if not path.is_file() or path.suffix not in (".py", ".md", ".tcss", ".toml", ".json", ".txt"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for vendor_id, pattern in catalogue:
+            assert vendor_id not in text and pattern not in text, (path, vendor_id)

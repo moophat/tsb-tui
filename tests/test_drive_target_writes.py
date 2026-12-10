@@ -232,3 +232,84 @@ def test_drive_shared_target_new_without_an_id_gets_a_generated_one_and_a_g_id_i
             assert not refused["ok"] and refused["error"] == "bad_request", refused
             assert [r for r in server.requests if r[:2] == ("POST", "/targets")] == posts
     asyncio.run(check())
+
+
+# -- vendor and prompt_pattern --
+
+ONE_VENDOR = {"fixture-vendor": "fx[>#]"}
+
+
+def posted(server, method):
+    return [body for m, _p, body in server.requests if m == method]
+
+
+@pytest.mark.parametrize("fields,pattern", [({}, None), ({"prompt_pattern": "fx-own#"}, "fx-own#"),
+                                            ({"prompt_pattern": ""}, "")])
+def test_drive_target_new_takes_a_vendor_and_a_pattern(serve, tmp_path, monkeypatch, fields, pattern):
+    """`target_new` with `vendor` from the core's catalogue: without `prompt_pattern` the target follows the vendor's
+    template (none is sent); a string is its own pattern, `""` no detection."""
+    monkeypatch.setattr(_serve, "VENDOR_PROMPT_TEMPLATES", dict(ONE_VENDOR))
+
+    async def check():
+        server, url = serve()
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            made = await create(rig, id="vp-target", type="ssh", host="vp.example", vendor="fixture-vendor", **fields)
+            assert made["ok"], made
+            body = posted(server, "POST")[-1]
+            assert body["vendor"] == "fixture-vendor", body
+            if pattern is None:
+                assert "prompt_pattern" not in body, body
+                assert made["target"]["effective_prompt_pattern"] == ONE_VENDOR["fixture-vendor"]
+            else:
+                assert body["prompt_pattern"] == pattern, body
+                assert made["target"]["effective_prompt_pattern"] == pattern
+    asyncio.run(check())
+
+
+def test_drive_target_edit_sets_clears_and_keeps_vendor_and_pattern(serve, tmp_path, monkeypatch):
+    """`target_edit`: absent `vendor` and `prompt_pattern` are not sent (the state kept); `prompt_pattern` `""` detaches
+    with no detection; `vendor` `null` clears the vendor."""
+    monkeypatch.setattr(_serve, "VENDOR_PROMPT_TEMPLATES", dict(ONE_VENDOR))
+
+    async def check():
+        server, url = serve()
+        seed_target(url, _serve.USER, {"id": "vp-edit", "type": "ssh", "host": "vp.example", "vendor": "fixture-vendor"})
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            renamed = await rig.cmd("target_edit", target="vp-edit", name="Renamed")
+            assert renamed["ok"], renamed
+            body = posted(server, "PUT")[-1]
+            assert "vendor" not in body and "prompt_pattern" not in body, body
+            assert renamed["target"]["effective_prompt_pattern"] == ONE_VENDOR["fixture-vendor"]
+            detached = await rig.cmd("target_edit", target="vp-edit", prompt_pattern="")
+            assert detached["ok"], detached
+            assert posted(server, "PUT")[-1]["prompt_pattern"] == ""
+            assert server.target_definitions["vp-edit"]["prompt_pattern"] == ""
+            cleared = await rig.cmd("target_edit", target="vp-edit", vendor=None)
+            assert cleared["ok"], cleared
+            body = posted(server, "PUT")[-1]
+            assert "vendor" in body and body["vendor"] is None and "prompt_pattern" not in body, body
+            assert "vendor" not in server.target_definitions["vp-edit"]
+            assert server.target_definitions["vp-edit"]["prompt_pattern"] == ""
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("field,value", [("prompt_pattern", None), ("prompt_pattern", 3), ("vendor", 3),
+                                         ("vendor", "")])
+def test_drive_refuses_a_malformed_vendor_or_pattern_and_sends_nothing(serve, tmp_path, monkeypatch, field, value):
+    """A `null` pattern is invalid in the contract (an empty one detaches); a non-string either is `bad_request`, and
+    nothing is sent."""
+    monkeypatch.setattr(_serve, "VENDOR_PROMPT_TEMPLATES", dict(ONE_VENDOR))
+
+    async def check():
+        server, url = serve()
+        seed_target(url, _serve.USER, {"id": "vp-bad", "type": "ssh", "host": "vp.example"})
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            before = len(server.requests)
+            answer = await rig.cmd("target_edit", target="vp-bad", **{field: value})
+            assert not answer["ok"] and answer["error"] == "bad_request", answer
+            assert answer["why"].startswith(field), answer
+            assert not any(m in ("PUT", "POST") for m, _p, _b in server.requests[before:])
+    asyncio.run(check())
