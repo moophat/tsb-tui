@@ -45,6 +45,7 @@ class TargetFormScreen(ModalScreen[dict | None]):
     TargetFormScreen Input { height: 1; margin: 0; border: none; }
     TargetFormScreen Horizontal { height: auto; }
     TargetFormScreen Horizontal > Vertical { width: 1fr; height: auto; }
+    TargetFormScreen #target-form-panel > Vertical { height: auto; }
     TargetFormScreen RadioSet { height: auto; padding: 0; border: none; }
     TargetFormScreen Button { height: 1; min-height: 1; border: none; margin: 0 1 0 0; }
     TargetFormScreen Static { height: auto; }

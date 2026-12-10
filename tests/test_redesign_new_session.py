@@ -18,6 +18,7 @@ import pytest
 from input_server import InputRecordingApp
 from snapshot_support import settle_snapshot
 from stub_server import SlowChunkedApp, StubServer
+from textual.containers import ScrollableContainer
 from textual.widgets import Input, RadioButton, Select
 from tsb_contract_client import Client
 from tsbc import _serve
@@ -415,12 +416,17 @@ class SaveThenDownApp(SnapshotApp):
 
 
 def _inside(app) -> bool:
-    """Every control the screen holds fits inside the viewport."""
+    """Every control the screen holds fits inside the viewport, or lies under the fold of a panel that scrolls to it
+    (the target form's panel scrolls past the window's height, ruling Q6 (a)): nothing is cut at the side."""
     screen = app.screen
     for widget in screen.query("Input, Button, Static, Select, Checkbox"):
         region = widget.region
-        if region.y < 0 or region.bottom > screen.size.height or region.right > screen.size.width:
+        if region.right > screen.size.width:
             return False
+        if region.y < 0 or region.bottom > screen.size.height:
+            if not any(isinstance(ancestor, ScrollableContainer) and ancestor.max_scroll_y > 0
+                       for ancestor in widget.ancestors):
+                return False
     return True
 
 
