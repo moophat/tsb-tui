@@ -47,7 +47,8 @@ class TargetFormScreen(ModalScreen[dict | None]):
     TargetFormScreen Horizontal > Vertical { width: 1fr; height: auto; }
     TargetFormScreen #target-form-panel > Vertical { height: auto; }
     TargetFormScreen RadioSet { height: auto; padding: 0; border: none; }
-    TargetFormScreen Button { height: 1; min-height: 1; border: none; margin: 0 1 0 0; }
+    # Compact buttons are one row with the label on it.
+    TargetFormScreen Button { margin: 0 1 0 0; }
     TargetFormScreen Static { height: auto; }
     TargetFormScreen #target-share-you { width: auto; }
     TargetFormScreen #target-share { width: 1fr; }
@@ -120,8 +121,8 @@ class TargetFormScreen(ModalScreen[dict | None]):
             yield Static(CREDENTIAL_NOTE, id="target-credential-note", markup=False)
             yield Static("", id="target-error", markup=False)
             with Horizontal():
-                yield Button("Save target", id="target-save", variant="primary")
-                yield Button("Cancel", id="target-cancel")
+                yield Button("Save target", id="target-save", variant="primary", compact=True)
+                yield Button("Cancel", id="target-cancel", compact=True)
 
     def on_mount(self) -> None:
         self.fill(self.initial)
