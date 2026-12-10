@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 import asyncio
+import threading
+from pathlib import Path
 
 import pytest
 from drive_support import Rig
-from textual.widgets import Input
-from tsb_contract_client import Client
+from textual.widgets import Input, Static
+from tsb_contract_client import ApiError, Client
 from tsbc import _serve
 
 from tsb_tui.drive.prompt_pattern import ParseError, compile_pattern
-from tsb_tui.screens.target_form import TargetFormScreen
+from tsb_tui.screens.target_form import PROMPT_OWN, TargetFormScreen
 
 
 def seed_target(url, user, definition):
@@ -363,6 +365,75 @@ def test_drive_refuses_a_vendor_outside_the_catalogue_and_sends_nothing(serve, t
     asyncio.run(check())
 
 
+def test_a_login_that_ends_while_drive_waits_for_the_catalogue_answers_not_logged_in(serve, tmp_path, monkeypatch):
+    """A 401 elsewhere ends the login while drive's target edit waits for the vendor catalogue: Login takes the form
+    away, and the command answers that the login changed, with nothing sent, never an internal error."""
+    monkeypatch.setattr(_serve, "VENDOR_PROMPT_TEMPLATES", dict(ONE_VENDOR))
+    entered, release = threading.Event(), threading.Event()
+
+    class HeldCatalogue(_serve.ServeApp):
+        def http(self, method, path, headers, body):
+            if method == "GET" and path == "/vendor-prompt-templates":
+                entered.set()
+                assert release.wait(10)
+            return super().http(method, path, headers, body)
+
+    async def check():
+        server, url = serve(HeldCatalogue())
+        seed_target(url, _serve.USER, {"id": "held-edit", "type": "ssh", "host": "held.example"})
+        try:
+            async with Rig(url, tmp_path=tmp_path) as rig:
+                await rig.login()
+                answer = rig.send("target_edit", target="held-edit", name="Held")
+                for _ in range(200):
+                    if entered.is_set():
+                        break
+                    await asyncio.sleep(0.05)
+                assert entered.is_set(), ("the catalogue read was never sent", answer.done() and answer.result())
+                await rig.app_call(rig.app.notify_api_error, ApiError(401, "unauthenticated", "log in first"))
+                release.set()
+                result = await asyncio.wait_for(answer, 20)
+                assert not result["ok"] and result["error"] == "not_logged_in", result
+                assert result["why"] == "the login changed", result
+                assert not [p for m, p, _b in server.requests if m == "PUT"], "nothing is sent"
+        finally:
+            release.set()
+    asyncio.run(check())
+
+
+def test_a_refused_drive_edit_leaves_a_form_showing_the_records_effective_pattern(serve, tmp_path, monkeypatch):
+    """Drive's edit opens the form as a person's editor does, with the record's effective pattern: a refused edit of a
+    target following its vendor leaves a form whose effective line is the template, and Own there starts from it."""
+    monkeypatch.setattr(_serve, "VENDOR_PROMPT_TEMPLATES", dict(ONE_VENDOR))
+
+    class RefusesTheWrite(_serve.ServeApp):
+        def http(self, method, path, headers, body):
+            if method == "PUT" and path == "/targets/vp-follow":
+                return 422, [], {"error": {"code": "invalid_request", "message": "refused for the test"}}
+            return super().http(method, path, headers, body)
+
+    async def check():
+        _server, url = serve(RefusesTheWrite())
+        seed_target(url, _serve.USER, {"id": "vp-follow", "type": "ssh", "host": "vp.example",
+                                       "vendor": "fixture-vendor"})
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            refused = await rig.cmd("target_edit", target="vp-follow", name="Refused")
+            assert not refused["ok"] and refused["error"] == "invalid_request", refused
+            form = await rig.app_call(lambda: rig.app.screen)
+            assert isinstance(form, TargetFormScreen)
+            for _ in range(200):
+                if "fixture-vendor" in form._templates:
+                    break
+                await asyncio.sleep(0.05)
+            effective = await rig.app_call(lambda: str(form.query_one("#target-prompt-effective", Static).content))
+            assert effective == f"Effective (read-only, never saved) · {ONE_VENDOR['fixture-vendor']}", effective
+            await rig.app_call(form.set_prompt_state, PROMPT_OWN)
+            typed = await rig.app_call(lambda: form.query_one("#target-prompt-pattern", Input).value)
+            assert typed == ONE_VENDOR["fixture-vendor"], "Follow -> Own starts from the template (G11)"
+    asyncio.run(check())
+
+
 def test_drive_keeps_a_stored_vendor_outside_the_catalogue_and_refuses_another(serve, tmp_path, monkeypatch):
     """A target whose stored vendor this release's catalogue lacks (an import or an older release set it): an edit
     naming that same vendor is the unchanged value and saves, sending no `vendor`; another vendor outside the
@@ -387,3 +458,12 @@ def test_drive_keeps_a_stored_vendor_outside_the_catalogue_and_refuses_another(s
             assert not any(m in ("PUT", "POST") for m, _p, _b in server.requests[before:])
             assert server.target_definitions["vp-retired"]["vendor"] == "retired-vendor"
     asyncio.run(check())
+
+
+def test_the_guide_refuses_only_another_vendor_outside_the_catalogue_on_an_edit():
+    """The guide's `target_edit` row says what the test above pins: a vendor outside the catalogue is refused only
+    when it is not the stored one; the stored one named again is kept, with no `vendor` sent."""
+    guide = (Path(__file__).resolve().parents[1] / "tsb_tui/drive/GUIDE.md").read_text()
+    row = next(line for line in guide.splitlines() if line.startswith("| `target_edit` |"))
+    assert "a `vendor` outside the catalogue other than the target's stored one" in row
+    assert "the stored vendor named again is the unchanged value, kept with no `vendor` sent" in row

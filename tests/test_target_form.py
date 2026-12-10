@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from pathlib import Path
 
 import pytest
 from textual.widgets import Button, Input, RadioButton, Select, Static
@@ -15,6 +16,7 @@ from tsb_tui.app import TsbTuiApp
 from tsb_tui.drive.prompt_pattern import ParseError, compile_pattern
 from tsb_tui.screens import target_form
 from tsb_tui.screens.fleet_view import TAB_TARGETS
+from tsb_tui.screens.login import LoginScreen
 from tsb_tui.screens.target_details import TargetDetailsScreen
 from tsb_tui.screens.target_form import (
     CREDENTIAL_NOTE,
@@ -436,6 +438,46 @@ def test_keys_follow_the_target_rights_and_the_owner(serve, wait_until):
     asyncio.run(check())
 
 
+def test_an_edit_read_answered_after_the_login_changed_opens_no_form(serve, wait_until):
+    """An edit's reads answered only after the login that started it ended, and another logged in, open no form: the
+    next login never sees the previous login's own target (its host, account and share list)."""
+    entered, release = threading.Event(), threading.Event()
+    held: dict[str, str] = {}
+
+    class Delayed(ServeApp):
+        def http(self, method, path, headers, body):
+            result = super().http(method, path, headers, body)
+            if method == "GET" and path == f"/targets/{held.get('id')}":
+                entered.set()
+                assert release.wait(10)
+            return result
+
+    async def check():
+        _server, url = serve(Delayed())
+        held["id"] = seed_target(url, _serve.USER, {"type": "ssh", "host": "mine.example",
+                                                    "share": [_serve.USER]})["id"]
+        app = TsbTuiApp(url)
+        try:
+            async with app.run_test(size=(120, 40)) as pilot:
+                _screen, view = await open_targets(app, pilot, wait_until)
+                await select_target(view, pilot, wait_until, held["id"])
+                await pilot.press("e")
+                await wait_until(pilot, entered.is_set, "the edit's reads answered, the last one held")
+                app._to_login()
+                await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), "login lost")
+                await wait_until(pilot, lambda: bool(app.screen.query("#username")), "login mounted")
+                replacement = await fixture_login(app, pilot, _serve.PEER)
+                release.set()
+                await wait_for_target_workers(app, pilot, "the old login's reads settled")
+                await pilot.pause(0.3)
+                assert not any(isinstance(item, TargetFormScreen) for item in app.screen_stack), (
+                    "the previous login's target opened under the next login")
+                assert app.screen is replacement and app.username == _serve.PEER
+        finally:
+            release.set()
+    asyncio.run(check())
+
+
 def test_editing_an_own_target_keeps_its_kind_and_its_owner(serve, wait_until):
     """An own target's editor has no kind control, keeps the caller on the share list whatever is typed, and sends
     `share`; a shared target's editor never sends `share`."""
@@ -800,6 +842,80 @@ def test_an_unreadable_catalogue_disables_the_vendor_and_the_rest_saves(serve, w
             await press_save(app, pilot, wait_until, screen, form, "save without a catalogue")
             body = last_body(server, "POST", "/targets")
             assert "vendor" not in body and "prompt_pattern" not in body, body
+    asyncio.run(check())
+
+
+def test_an_unreadable_catalogue_says_a_create_saves_without_a_vendor_and_an_edit_keeps_its_own(
+        serve, wait_until, monkeypatch):
+    """With the catalogue unreadable the form omits `vendor`: a create saves without one, and a replace keeps the
+    stored one (target-write step 3). The note says which: an edit's never says its vendor is lost."""
+    serve_one_vendor(monkeypatch)
+
+    class NoCatalogue(ServeApp):
+        def http(self, method, path, headers, body):
+            if path.startswith("/vendor-prompt-templates"):
+                return 503, [], {"error": {"code": "inventory_unavailable", "message": "catalogue down"}}
+            return super().http(method, path, headers, body)
+
+    async def check():
+        server, url = serve(NoCatalogue())
+        seed_target(url, _serve.USER, {"id": "vendored", "type": "ssh", "host": "vendored.example",
+                                       "vendor": "fixture-vendor"})
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, view = await open_targets(app, pilot, wait_until)
+            form = await open_new_form(app, pilot, wait_until)
+            note = form.query_one("#target-vendor-note", Static)
+            await wait_until(pilot, lambda: "catalogue down" in str(note.content), "the create's reason",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            assert str(note.content) == "Vendors unavailable: catalogue down. The target saves without a vendor."
+            form.dismiss(None)
+            await wait_until(pilot, lambda: app.screen is screen, "the create closed", timeout_s=TARGET_FORM_WAIT_S)
+
+            form = await open_editor(app, pilot, wait_until, view, "vendored")
+            note = form.query_one("#target-vendor-note", Static)
+            await wait_until(pilot, lambda: "catalogue down" in str(note.content), "the edit's reason",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            assert str(note.content) == "Vendors unavailable: catalogue down. The target's vendor stays as it is."
+            form.query_one("#target-name", Input).value = "Kept"
+            await press_save(app, pilot, wait_until, screen, form, "edit without a catalogue")
+            assert "vendor" not in last_body(server, "PUT", "/targets/vendored")
+            assert server.targets["vendored"].get("vendor") == "fixture-vendor"
+    asyncio.run(check())
+
+
+def test_the_guide_says_an_unreadable_catalogue_keeps_an_edited_targets_vendor():
+    """The person's guide says what the note says: a new target saves without a vendor, an edited one keeps its."""
+    guide = " ".join((Path(__file__).resolve().parents[1] / "docs/using-tsb-tui.md").read_text().split())
+    assert ("if TSB cannot give it, the form says why: a new target saves without a vendor, and an edited one keeps "
+            "the vendor it has.") in guide
+
+
+@pytest.mark.parametrize("read", ["catalogue", "template"])
+def test_a_vendor_read_answered_401_sends_the_person_to_login(serve, wait_until, monkeypatch, read):
+    """A 401 on the catalogue or a template read is the login ending, not the vendors being unavailable: it goes
+    where every 401 goes, back to Login, rather than leaving a form that says the vendors cannot be read."""
+    serve_one_vendor(monkeypatch)
+    path = "/vendor-prompt-templates" if read == "catalogue" else "/vendor-prompt-templates/fixture-vendor"
+
+    class LoginEnded(ServeApp):
+        def http(self, method, path_, headers, body):
+            if method == "GET" and path_ == path:
+                return 401, [], {"error": {"code": "unauthenticated", "message": "log in first"}}
+            return super().http(method, path_, headers, body)
+
+    async def check():
+        _server, url = serve(LoginEnded())
+        seed_target(url, _serve.USER, {"id": "vendored", "type": "ssh", "host": "vendored.example",
+                                       "vendor": "fixture-vendor"})
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            _screen, view = await open_targets(app, pilot, wait_until)
+            await select_target(view, pilot, wait_until, "vendored")
+            await pilot.press("e")
+            await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), f"Login after the {read} read's 401",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            assert not any(isinstance(item, TargetFormScreen) for item in app.screen_stack)
     asyncio.run(check())
 
 
