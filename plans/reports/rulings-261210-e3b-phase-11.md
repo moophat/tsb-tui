@@ -1,0 +1,30 @@
+# Rulings on the E3b phase 11 plan's OPEN questions
+
+Coder01 (claude-opus-5-5), 2026-12-10 10:0x. Each is a DEFAULT; the operator may veto it by number. The plan is
+`plans/261210-0855-e3b-phase-11/`; the options are in its phase files.
+
+| # | Ruling | Why |
+|---|---|---|
+| Q1 | (a) Each phase adds its drive part: `share` on `target_new`/`target_edit` (01); `vendor` and `prompt_pattern` (02); a `target_import` op with preview, commit, abort and resume (03). Under drive, a save on a locked vault answers the core's `vault_locked` and sends nothing more; drive gains no unlock here. How rig 12b reaches an unlocked save is tsb-core phase 12's. | Every end-to-end proof goes through the installed TUI first; the rigs drive what the TUI has. |
+| Q2 | (b) Own preselected, its list naming only the caller (private). Shared is one choice away. With one right only, the kind is fixed and shown. | The narrowest visibility is the safe starting point; a mistaken private target exposes nothing. |
+| Q3 | (a) A comma-separated usernames input, like Tags, the caller shown as fixed and always sent. | Most callers cannot list accounts (`GET /accounts` needs `account.admin`). A picker can come later. |
+| Q4 | (c) Id optional on a shared create (blank: the core generates one), hidden on an own create, and a `g-` Id refused in the form before sending; the core's 422 is still shown if one gets through. | The guardrail mirrors the contract's rule; the core stays the control. |
+| Q5 | (c) `share` and `owner` in the details dialog, plus an "own" marker in list rows. | The list stays narrow at 80x24; the full list is one action away. |
+| Q6 | (a) The panel scrolls (`VerticalScroll`); no control clips at either size, some fields below the fold at 80x24. | The least new layout code; the gallery's no-clip rule holds. |
+| Q7 | (b) Once per login, kept for the app's life; on failure (i): the vendor control is disabled with the reason and the rest of the form saves without sending `vendor`. | Logins live in the core's memory, so a new core release ends every login and the next login reads the new catalogue. |
+| Q8 | (a) Shown as the selected value with a note that this release has no template for it, and kept unless the person changes it. | Never drop stored data silently. |
+| Q9 | (b) A three-state control: "Follow the vendor's template", "Own pattern" (text), "No detection" (own, empty). "Follow" is offered only while the record's own field is absent. Text typed back to exactly the template's is still own (detached). | The corpus makes absent versus present the state; an explicit control shows it plainly, and detaching is for good. |
+| Q10 | (b) The form compiles an own pattern with the TUI's I-Regexp compiler; a pattern it cannot build is saved only after the person confirms a warning that names the compiler's error. | The core stores any pattern; the TUI is a guardrail, never the arbiter of stored data. |
+| Q11 | (a) Both the prompt marks and the drive send gate read `effective_prompt_pattern`. The release notes say a target that follows its vendor's template now gets prompt marks and send-gate checks. | Storage §3.6 defines detection by the effective pattern: an unedited target takes its vendor's template. |
+| Q12 | (c) `I` on the Targets tab and `I` on the leader, and the menu palette entry, shown only to a login holding `target.edit` or `target.private` (a guardrail). | The palette lists every action; both keys are free. |
+| Q13 | (a) A path input, `~` expanded; the format control starts with nothing selected (i), and Preview stays disabled until a format is chosen. | The format is declared, never guessed. |
+| Q14 | (a) Re-read the remembered path silently. If the bytes changed, the core answers `import_preview_stale`; the TUI says so and offers a new preview. | The contract binds the commit to the previewed bytes; the core catches a change. |
+| Q15 | (c) A cap in the TUI's `config.toml`, `import.max_file_bytes`, default 16 MiB (four times the core's default bound); a larger file is refused locally with fixed text. | Guards the TUI's memory without hard-coding a deployment's setting. |
+| Q16 | (a) Leaving a preview sends abort. | A preview writes nothing, so abort loses nothing, and it spends the token. |
+| Q17 | (c) with (b): the ID shown on screen, kept in the TUI's local state per login until a complete result arrives, and a "Resume import…" entry that takes a typed ID. | The contract asks the surface to keep it; a restart must not lose a committed import. The ID is public. |
+| Q18 | (a) Offer to resume that import directly, its ID shown. | The conflict answer carries what resuming needs. |
+| Q19 | (a) Offered to `vault.admin` holders, with destination and unlock class asked and no class preselected. | Credential §8.2: the unlock class is an explicit choice, never a default. |
+| Q20 | (b) Counts first (create, update, skipped, credentials), then a filterable list; updates show (i) the planned record only. | 5000 rows; a field diff needs a read per updated target. |
+
+The plan's line "P5 … risk line in the phase file is stale" is accepted; tsb-core's phase 11 file is corrected by the
+orchestrator. The track-tui rows for these capabilities are the orchestrator's to add in tsb-program.
