@@ -38,3 +38,5 @@ orchestrator. The track-tui rows for these capabilities are the orchestrator's t
 | G3 | The "own" marker is `own · ` at the start of the NAME cell, on the Targets tab only (not the sidebar), so it survives truncation at 80x24. |
 | G4 | New session's Add row and `a` follow either right (`target.edit` or `target.private`), like every other Add. |
 | G5 | A sidebar session row whose target name is cut to `…` is acceptable: the existing layout, not this phase's. |
+| G6 | A row the caller may not write for want of the right (a shared `tsb` row without `target.edit`, the caller's own row without `target.private`): `e` and `D` are not offered and no reason line shows, as the TUI does today for a login with no write right. The other-source reason and another owner's reason show as built. (The web's O5 (c) draws the owner's case disabled with words; each surface draws its own guardrail.) |
+| G7 | The details dialog lists `owner` then `share`, after `tags`, as built. |
