@@ -271,7 +271,8 @@ class SlowChunkedApp:
                 connection_id = body.get("connection_id")
                 if connection_id is None:
                     return 409, [], {"error": {"code": "connection_choice_required",
-                                               "message": "several connections could be reused; name one"}}
+                                               "message": "several connections could be reused; name one",
+                                               "connection_ids": self.connection_choice_candidates}}
                 if connection_id not in self.connection_choice_candidates:
                     return 422, [], {"error": {"code": "invalid_request",
                                                "message": "not a candidate connection"}}
