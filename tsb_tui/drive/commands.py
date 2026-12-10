@@ -758,14 +758,29 @@ class Commands:
         self._screen()
         target = _field(cmd, "target", str)
         changes = self._target_fields(cmd, editing=True)
+        # The reads belong to the login that sent the command: an answer that comes after it ended is dropped, so the
+        # next login never sees, or writes, the previous login's target.
+        app = self.d.app
+        client, generation = app.client, app._login_gen
+
+        def same_login() -> None:
+            if client is not app.client or generation != app._login_gen:
+                raise DriveError("not_logged_in", "the login changed")
+
         try:
-            definition = await asyncio.to_thread(self.d.app.client.get_target_definition, target)
+            definition = await asyncio.to_thread(client.get_target_definition, target)
             # The record, for its effective pattern (shown, never sent).
-            record = await asyncio.to_thread(self.d.app.client.get_target, target)
+            record = await asyncio.to_thread(client.get_target, target)
         except ApiError as exc:
+            same_login()
+            if exc.status == 401:
+                app.notify_api_error(exc, client=client, generation=generation)  # the login ended: back to Login
+                raise DriveError("not_logged_in", "log in first: the login command, or --user and --password-file") from None
             raise DriveError(exc.code, exc.message) from None
         except (HttpError, OSError) as exc:
+            same_login()
             raise DriveError("request_failed", str(exc)) from None
+        same_login()  # `_target_form` takes this same login: nothing below waits before it does
         if "share" in changes and "share" not in definition:
             # A shared target's editor never sends `share` (no move between shared and own).
             raise DriveError("bad_request", "share: this target is shared and has no share list")

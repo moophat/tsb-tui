@@ -365,6 +365,88 @@ def test_drive_refuses_a_vendor_outside_the_catalogue_and_sends_nothing(serve, t
     asyncio.run(check())
 
 
+@pytest.mark.parametrize("held", ["definition", "record"])
+def test_a_drive_edit_whose_reads_outlive_the_login_opens_no_form_under_the_next(serve, tmp_path, held):
+    """Drive's edit reads the target under the login that sent it. A read answered after that login ended and another
+    logged in opens no form: the next login never sees the previous login's own target, and nothing is sent."""
+    from tsb_tui.screens.login import LoginScreen
+    from tsb_tui.screens.terminal import TerminalScreen
+
+    entered, release = threading.Event(), threading.Event()
+    mine: dict[str, str] = {}
+
+    class Delayed(_serve.ServeApp):
+        def http(self, method, path, headers, body):
+            result = super().http(method, path, headers, body)
+            wanted = f"/targets/{mine.get('id')}" + ("/definition" if held == "definition" else "")
+            if method == "GET" and path == wanted:
+                entered.set()
+                assert release.wait(10)
+            return result
+
+    async def check():
+        server, url = serve(Delayed())
+        mine["id"] = seed_target(url, _serve.USER, {"type": "ssh", "host": "mine.example",
+                                                    "share": [_serve.USER]})["id"]
+        try:
+            async with Rig(url, tmp_path=tmp_path) as rig:
+                await rig.login()
+                answer = rig.send("target_edit", target=mine["id"], name="Late")
+                for _ in range(200):
+                    if entered.is_set():
+                        break
+                    await asyncio.sleep(0.05)
+                assert entered.is_set(), (answer.done() and answer.result())
+                await rig.app_call(rig.app._to_login)
+                for _ in range(200):
+                    if await rig.app_call(lambda: isinstance(rig.app.screen, LoginScreen)
+                                          and bool(rig.app.screen.query("#username"))):
+                        break
+                    await asyncio.sleep(0.05)
+                # The next login, through the login form as a person fills it (drive's own login waits its turn).
+                await rig.app_call(rig.driver.log_in, _serve.PEER, _serve.PASSWORD)
+                assert await rig.app_call(lambda: isinstance(rig.app.screen, TerminalScreen))
+                release.set()
+                result = await asyncio.wait_for(answer, 20)
+                assert not result["ok"] and result["error"] == "not_logged_in", result
+                assert result["why"] == "the login changed", result
+                assert not await rig.app_call(lambda: any(isinstance(item, TargetFormScreen)
+                                                          for item in rig.app.screen_stack)), (
+                    "the previous login's target opened under the next login")
+                assert rig.app.username == _serve.PEER
+                assert not [p for m, p, _b in server.requests if m == "PUT"], "nothing is sent"
+        finally:
+            release.set()
+    asyncio.run(check())
+
+
+def test_a_drive_edit_read_answered_401_sends_the_person_to_login(serve, tmp_path):
+    """A 401 on drive's edit reads is the login ending: it goes where every 401 goes, back to Login, and the command
+    answers not_logged_in rather than the core's 401 code."""
+    from tsb_tui.screens.login import LoginScreen
+
+    class LoginEnded(_serve.ServeApp):
+        def http(self, method, path, headers, body):
+            if method == "GET" and path == "/targets/ended-edit/definition":
+                return 401, [], {"error": {"code": "unauthenticated", "message": "log in first"}}
+            return super().http(method, path, headers, body)
+
+    async def check():
+        server, url = serve(LoginEnded())
+        seed_target(url, _serve.USER, {"id": "ended-edit", "type": "ssh", "host": "ended.example"})
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            result = await rig.cmd("target_edit", target="ended-edit", name="Ended")
+            assert not result["ok"] and result["error"] == "not_logged_in", result
+            for _ in range(200):
+                if await rig.app_call(lambda: isinstance(rig.app.screen, LoginScreen)):
+                    break
+                await asyncio.sleep(0.05)
+            assert await rig.app_call(lambda: isinstance(rig.app.screen, LoginScreen)), "Login after the 401"
+            assert not [p for m, p, _b in server.requests if m == "PUT"], "nothing is sent"
+    asyncio.run(check())
+
+
 def test_a_login_that_ends_while_drive_waits_for_the_catalogue_answers_not_logged_in(serve, tmp_path, monkeypatch):
     """A 401 elsewhere ends the login while drive's target edit waits for the vendor catalogue: Login takes the form
     away, and the command answers that the login changed, with nothing sent, never an internal error."""
