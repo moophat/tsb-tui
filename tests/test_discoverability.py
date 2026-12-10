@@ -33,6 +33,7 @@ from tsb_tui.screens.lock import LockScreen
 from tsb_tui.screens.new_session import NewSessionScreen
 from tsb_tui.screens.prompts import AnswerScreen
 from tsb_tui.screens.size_dialog import SizeDialog
+from tsb_tui.screens.target_import import TargetImportScreen
 from tsb_tui.screens.whos_here import WhosHereScreen
 from tsb_tui.widgets.rail import ACT_FLEET, ACT_MENU, Rail
 from tsb_tui.widgets.status_row import StatusRow
@@ -303,6 +304,14 @@ def test_an_agent_reaches_every_enabled_action_by_click_alone(serve, tmp_path, w
                 reached.append("accounts")
                 await dialog(AccountFormScreen, A.BY_ID["password_change"].label)
                 reached.append("password_change")
+                await dialog(TargetImportScreen, A.BY_ID["target_import"].label)
+                reached.append("target_import")
+                await _click_menu_entry(rig, A.BY_ID["target_import_resume"].label)
+                await _settle(rig, lambda: isinstance(app.screen, TargetImportScreen) and app.screen.view == "resume",
+                              "Resume import… to open on its kept IDs")
+                app.screen.dismiss(None)
+                await _settle(rig, lambda: app.screen is screen and not screen.dialogs, "Resume import… to close")
+                reached.append("target_import_resume")
                 await _click_menu_entry(rig, A.BY_ID["lock_now"].label)
                 assert not isinstance(app.screen, LockScreen)
                 assert app.screen is screen
