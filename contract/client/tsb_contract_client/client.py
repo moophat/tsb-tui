@@ -57,6 +57,7 @@ class Client:
         # afresh, outside the handler, so no frame of the request that held it rides on the error.
         failure = None
         invalid = None
+        other = None
         try:
             if body is None:
                 resp = self._http.request(method, path)
@@ -66,8 +67,15 @@ class Client:
             failure = str(exc)
         except TypeError as exc:
             invalid = str(exc)
+        except BaseException as exc:  # noqa: BLE001 -- interruptions must not retain request frames.
+            exc.__traceback__ = None
+            exc.__context__ = None
+            exc.__cause__ = None
+            other = exc
         finally:
             del body
+        if other is not None:
+            raise other from None
         if invalid is not None:
             raise TypeError(invalid)
         if failure is not None:

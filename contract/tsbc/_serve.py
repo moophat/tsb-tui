@@ -302,12 +302,15 @@ class ServerWS:
         (the reader answering the peer's echo of a close another thread sent, or failing on a malformed frame)
         waits for that write, then finds it marked and sends nothing: after sending a close an endpoint answers no
         close (RFC 6455 §5.5.1). False, and nothing sent, when a close was already sent or the socket is closed."""
-        with self._write_lock:
+        self._write_lock.acquire()
+        try:
             if self.closed or self.close_sent:
                 return False
             self.close_sent = True
             self.send_raw(wf.encode_frame(wf.OP_CLOSE, wf.encode_close(code, reason), mask=False))
-        return True
+            return True
+        finally:
+            self._write_lock.release()
 
     def close(self, code: int, reason: str = "") -> wf.Message:
         """Send a close frame and wait for the client's answer."""
@@ -1733,11 +1736,8 @@ class ServeApp(ImportMixin, VaultMixin, App):
         sess["state"], sess["control_holder"] = "killed", None
         for client_id, ws in list(self.clients.pop(sess["id"], {}).items()):
             self.client_logins.pop(client_id, None)
-            try:
-                ws.send_close(4010, "session killed")
-            except OSError:
-                pass
-            ws.closed = True
+            ws.kill_close_done = threading.Event()
+            threading.Thread(target=self._deliver_kill_close, args=(ws, SEND_TIMEOUT), daemon=True).start()
         conn = self.connections.get(sess["connection_id"])
         if conn is not None and self.targets.get(conn["target_id"], {}).get("type") == "telnet":
             # A telnet connection carries one session and closes with it, whether or not it would linger.
@@ -1747,6 +1747,30 @@ class ServeApp(ImportMixin, VaultMixin, App):
                 if s["connection_id"] == sess["connection_id"] and s["state"] in UP]
         if not left and not self.linger:
             self.connections[sess["connection_id"]]["up"] = False
+
+    @staticmethod
+    def _deliver_kill_close(ws: ServerWS, timeout: float) -> None:
+        def force_shutdown():
+            ws.closed = True
+            sock = ws._socket()
+            if sock is not None:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            ws.kill_close_done.set()
+
+        timer = threading.Timer(timeout, force_shutdown)
+        timer.daemon = True
+        timer.start()
+        try:
+            ws.send_close(4010, "session killed")
+        except OSError:
+            force_shutdown()
+        finally:
+            timer.cancel()
+            ws.closed = True
+            ws.kill_close_done.set()
 
     # -- WebSocket --
 
@@ -1830,6 +1854,9 @@ class ServeApp(ImportMixin, VaultMixin, App):
                 else:
                     if not self.clients.get(sess["id"]) and sess["state"] not in ENDED:
                         sess["state"] = "detached"
+                kill_close_done = getattr(ws, "kill_close_done", None)
+            if kill_close_done is not None:
+                kill_close_done.wait()
 
     # -- the device login (Release B): one scripted login on a fixture target --
     #

@@ -8,7 +8,7 @@
 | **Seams** | C1 |
 | **Schemas** | `openapi/tsb.openapi.json`: `createTarget`, `getTargetDefinition`, `replaceTarget`, `deleteTarget`, `TargetDefinition`, `TargetRecord`, `TargetWriteRecord`, `Me.permissions`; `schemas/error.schema.json` |
 
-Paths above are relative to ``. Fixtures below are under `fixtures/`.
+Paths above are relative to the tree root. Fixtures below are under `fixtures/`.
 The operator's target-write direction and the orchestrator's revision 2 rulings govern this flow. `target.edit` governs shared writes, while `target.private` governs the enabled caller’s own-target writes (owner only). Neither is implied by `*` or by the other. Shared writes use the existing target filters; own-target management is independent of shared filters.
 
 ## Steps
