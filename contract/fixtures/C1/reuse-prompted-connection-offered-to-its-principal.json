@@ -44,6 +44,10 @@
             {
               "pointer": "/error/connection_ids",
               "present": true
+            },
+            {
+              "pointer": "/error/connection_ids/3",
+              "absent": true
             }
           ],
           "example": {
@@ -83,6 +87,14 @@
             {
               "pointer": "/session/connection_id",
               "eq": "${connection_0}"
+            },
+            {
+              "pointer": "/session/connection_id",
+              "ne": "${connection_1}"
+            },
+            {
+              "pointer": "/session/connection_id",
+              "ne": "${connection_2}"
             }
           ],
           "example": {
@@ -127,6 +139,10 @@
             {
               "pointer": "/session/connection_id",
               "eq": "${connection_1}"
+            },
+            {
+              "pointer": "/session/connection_id",
+              "ne": "${connection_2}"
             }
           ],
           "example": {
