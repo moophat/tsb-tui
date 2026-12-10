@@ -5,7 +5,9 @@ answers reshaped where a test needs a failure the fixture never gives on its own
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
+import os
 import threading
 import time
 from types import SimpleNamespace
@@ -626,6 +628,42 @@ def test_a_quit_abort_answered_aborted_forgets_the_kept_import_id(serve, wait_un
             await app.action_quit()
         assert (_serve.USER, import_id) in server.import_aborted
         assert next_start(app) == []
+
+    asyncio.run(check())
+
+
+def test_a_state_file_that_cannot_be_written_keeps_no_export_alive(serve, wait_until, monkeypatch, tmp_path):
+    """A state file that refuses the ID (its replace fails) is told in a warning naming the ID, and when the person is
+    told, the commit answered, nothing reaches the export: of the error that met the commit's bytes only its words are
+    kept, never the exception, its traceback or a frame."""
+    reads = Reads(monkeypatch, tracked=True)
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    told: list[tuple[str, int]] = []
+
+    def refuse(_src, _dst):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    async def check():
+        _server, url = serve(ShapedImports())
+        app = TsbTuiApp(url)
+        notify = app.notify
+
+        def counted(message, *args, **kwargs):
+            if kwargs.get("title") == "import":
+                told.append((message, live_exports()))
+            return notify(message, *args, **kwargs)
+
+        app.notify = counted
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            import_id = screen.import_id
+            monkeypatch.setattr(os, "replace", refuse)
+            await press(pilot, wait_until, screen, "import-write", then="result")
+            ((message, alive),) = [(text, alive) for text, alive in told if import_id in text]
+            assert "Permission denied" in message
+            assert alive == 0, "the warning is raised while an object still reaches the export"
+            assert reads.count == 2 and live_exports() == 0
 
     asyncio.run(check())
 
