@@ -668,6 +668,62 @@ def test_a_state_file_that_cannot_be_written_keeps_no_export_alive(serve, wait_u
     asyncio.run(check())
 
 
+@pytest.mark.parametrize("step", ["preview", "commit", "commit-recorded"])
+def test_a_request_that_crashes_keeps_no_export_and_previews_again(step, serve, wait_until, monkeypatch, tmp_path):
+    """An exception the request has no answer for (a TypeError in the client) is not an answer: only its type and
+    words are kept, on the failure line, no export is held, and the chooser, its path and format still filled, previews
+    again. A commit that crashed drops its preview and sends the abort behind: answered aborted, the ID kept before
+    the commit left goes (nothing was recorded); refused because the core recorded the commit (an abort never undoes
+    one), the ID stays for Resume."""
+    reads = Reads(monkeypatch, tracked=True)
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    name = "preview_import" if step == "preview" else "commit_import"
+    original = getattr(Client, name)
+    crashes = [TypeError("the client met a value it cannot send")]
+
+    def crashing(client, *args, **kwargs):
+        if not crashes:
+            return original(client, *args, **kwargs)
+        if step == "commit-recorded":
+            original(client, *args, **kwargs)
+        raise crashes.pop()  # popped: the test itself keeps no reference to the raised exception
+
+    monkeypatch.setattr(Client, name, crashing)
+    line = ("The import request failed: TypeError: the client met a value it cannot send. Nothing was confirmed; "
+            "preview again.")
+
+    async def check():
+        server, url = serve(ShapedImports())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            if step == "preview":
+                await choose(pilot, screen, path, "tabby")
+                await press(pilot, wait_until, screen, "import-preview", then="choose")
+            else:
+                await previewed(pilot, wait_until, screen, path)
+                import_id = screen.import_id
+                await press(pilot, wait_until, screen, "import-write", then="choose")
+                assert not screen.holds_preview
+            assert screen.error_text == line
+            assert live_exports() == 0
+            assert screen.query_one("#import-path", Input).value == str(path)
+            assert screen.query_one("#import-format-tabby", RadioButton).value
+            if step == "commit":
+                await wait_until(pilot, lambda: (_serve.USER, import_id) in server.import_aborted, "the abort")
+                await wait_until(pilot, lambda: next_start(app) == [], "the aborted ID forgotten")
+            elif step == "commit-recorded":
+                await wait_until(pilot, lambda: any(f"{import_id} was not aborted" in note.message
+                                                    for note in app._notifications), "the abort refused")
+                assert (_serve.USER, import_id) not in server.import_aborted
+                assert next_start(app) == [import_id]
+            await press(pilot, wait_until, screen, "import-preview", then="preview")
+            assert screen.holds_preview and live_exports() == 0
+            assert reads.count == (2 if step == "preview" else 3)
+
+    asyncio.run(check())
+
+
 def test_leaving_a_preview_aborts_it_and_a_failed_abort_is_a_toast(serve, wait_until, tmp_path):
     """Esc on a preview closes the screen at once and aborts the preview behind it; an abort that fails says so."""
     path = write_export(tmp_path, EXPORT_PLAIN)
@@ -837,4 +893,37 @@ def test_drive_refuses_what_has_no_preview_and_answers_a_locked_vault_without_un
             assert pending["import_progress"]["import_id"].startswith("imp-")
 
     server = None
+    asyncio.run(check())
+
+
+def test_drive_answers_a_crashed_preview_or_commit_request_failed_with_the_failure_line(serve, tmp_path, monkeypatch):
+    """Under drive a preview or commit that crashed in the client answers `request_failed`, its words the failure line;
+    the crashed commit leaves no preview held, so the next step is a new preview."""
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    line = ("The import request failed: TypeError: the client met a value it cannot send. Nothing was confirmed; "
+            "preview again.")
+    for name in ("preview_import", "commit_import"):
+        original = getattr(Client, name)
+        crashes = [TypeError("the client met a value it cannot send")]
+
+        def crashing(client, *args, _original=original, _crashes=crashes, **kwargs):
+            if _crashes:
+                raise _crashes.pop()
+            return _original(client, *args, **kwargs)
+
+        monkeypatch.setattr(Client, name, crashing)
+
+    async def check():
+        _server, url = serve(ShapedImports())
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            crashed = await drive_import(rig, step="preview", path=str(path), format="tabby")
+            assert not crashed["ok"] and crashed["error"] == "request_failed" and crashed["why"] == line, crashed
+            assert (await drive_import(rig, step="preview", path=str(path), format="tabby"))["ok"]
+            crashed = await drive_import(rig, step="commit")
+            assert not crashed["ok"] and crashed["error"] == "request_failed" and crashed["why"] == line, crashed
+            refused = await drive_import(rig, step="commit")
+            assert not refused["ok"] and refused["error"] == "bad_request", refused
+            assert (await drive_import(rig, step="preview", path=str(path), format="tabby"))["ok"]
+
     asyncio.run(check())
