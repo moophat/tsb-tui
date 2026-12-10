@@ -620,7 +620,7 @@ def test_an_own_row_carries_the_own_marker_on_the_targets_tab_at_80_columns(serv
                                        "share": [_serve.USER]})
         app = TsbTuiApp(url)
         async with app.run_test(size=(80, 24)) as pilot:
-            screen, view = await open_targets(app, pilot, wait_until)
+            _screen, view = await open_targets(app, pilot, wait_until)
             await wait_until(pilot, lambda: "own · mine" in view.text, "the own row's mark",
                              timeout_s=TARGET_FORM_WAIT_S)
             assert not any("own · " in line for line in view.text.splitlines() if "normal" in line), view.text

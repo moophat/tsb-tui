@@ -423,10 +423,10 @@ def _inside(app) -> bool:
         region = widget.region
         if region.right > screen.size.width:
             return False
-        if region.y < 0 or region.bottom > screen.size.height:
-            if not any(isinstance(ancestor, ScrollableContainer) and ancestor.max_scroll_y > 0
-                       for ancestor in widget.ancestors):
-                return False
+        if (region.y < 0 or region.bottom > screen.size.height) and not any(
+                isinstance(ancestor, ScrollableContainer) and ancestor.max_scroll_y > 0
+                for ancestor in widget.ancestors):
+            return False
     return True
 
 
