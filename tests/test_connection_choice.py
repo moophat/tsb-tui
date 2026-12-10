@@ -204,6 +204,10 @@ def test_a_malformed_choice_after_a_valid_one_clears_the_old_picker(malformed, w
                 assert [value for _, value in picker._options if value is not Select.NULL] == [
                     "stub-conn-a", "stub-conn-b"]
 
+                # Textual's Button drops a click while its press effect from the first create still shows (`-active`,
+                # 0.2 s); the stub answers faster than that, so the second click waits for Create to take a click again.
+                create = screen.query_one("#create-button", Button)
+                await wait_until(pilot, lambda: not create.has_class("-active"), "Create to take a click again")
                 await pilot.click("#create-button")
                 await wait_until(pilot, lambda: "core says invalid choices" in screen_text(app), "the core's message")
                 assert len(stub.creates) == 2
