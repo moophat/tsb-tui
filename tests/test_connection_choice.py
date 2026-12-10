@@ -13,7 +13,8 @@ import asyncio
 
 import pytest
 from stub_server import SlowChunkedApp, StubServer
-from textual.widgets import Input, Select
+from textual.widgets import Button, Input, Select
+from tsb_contract_client import ApiError
 from workspace_support import login, open_new_session
 
 from tsb_tui.app import TsbTuiApp
@@ -117,10 +118,10 @@ def test_connection_choice_offers_only_this_principals_own_candidates_for_the_ta
 
 def test_connection_choice_uses_broker_ids_in_order_even_without_a_session_record(wait_until) -> None:
     async def _check() -> None:
-        stub = _ListStub(connection_choice_candidates=["stub-conn-b", "stub-conn-missing"],
+        stub = _ListStub(connection_choice_candidates=["stub-conn-z", "stub-conn-a"],
                          recording_on_create=False)
-        del stub.sessions["stub-existing-stub-conn-missing"]
-        extra = dict(stub.sessions["stub-existing-stub-conn-b"])
+        del stub.sessions["stub-existing-stub-conn-a"]
+        extra = dict(stub.sessions["stub-existing-stub-conn-z"])
         extra.update(id="stub-extra", connection_id="stub-conn-extra")
         stub.sessions["stub-extra"] = extra
         with StubServer(stub) as url:
@@ -132,10 +133,33 @@ def test_connection_choice_uses_broker_ids_in_order_even_without_a_session_recor
                 picker = app.screen.query_one("#connection-picker", Select)
                 await wait_until(pilot, lambda: not picker.disabled, "connection choices")
                 assert [(str(label), value) for label, value in picker._options if value is not Select.NULL] == [
-                    ("stub-conn-b", "stub-conn-b"), ("stub-conn-missing", "stub-conn-missing")]
-                picker.value = "stub-conn-missing"
+                    ("stub-conn-z", "stub-conn-z"), ("stub-conn-a", "stub-conn-a")]
+                picker.value = "stub-conn-a"
                 await wait_until(pilot, lambda: len(stub.creates) == 2, "chosen connection retry")
-                assert stub.creates[-1]["connection_id"] == "stub-conn-missing"
+                assert stub.creates[-1]["connection_id"] == "stub-conn-a"
+
+    asyncio.run(_check())
+
+
+@pytest.mark.parametrize("detail", [{}, {"connection_ids": "abc"}, {"connection_ids": ["ok", 3]},
+                                   {"connection_ids": None}, "not a mapping"])
+def test_malformed_connection_choices_show_the_core_message(detail, wait_until, screen_text) -> None:
+    async def _check() -> None:
+        stub = _ListStub(recording_on_create=False)
+        with StubServer(stub) as url:
+            app = TsbTuiApp(url, target=TARGET_ID)
+            async with app.run_test(size=(120, 40)) as pilot:
+                await _login_and_open_new_session(app, pilot, wait_until)
+                screen = app.screen
+                exc = ApiError(409, "connection_choice_required", "core says invalid choices", detail=detail)
+                screen._on_create_error(exc)
+                await pilot.pause()
+                assert "core says invalid choices" in screen_text(app)
+                picker = screen.query_one("#connection-picker", Select)
+                assert picker.disabled
+                assert not [value for _, value in picker._options if value is not Select.NULL]
+                assert not screen.query_one("#create-button", Button).disabled
+                assert len(stub.creates) == 0
 
     asyncio.run(_check())
 

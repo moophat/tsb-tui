@@ -23,6 +23,7 @@ both fields whatever the answer. The recording warning and the host-key acknowle
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any, ClassVar
 
 from textual.app import ComposeResult
@@ -950,8 +951,8 @@ class NewSessionScreen(Screen):
             self.query_one("#login-user", Input).focus()
             self.app.notify_api_error(exc)
             return
-        if isinstance(exc, ApiError) and exc.code == CONNECTION_CHOICE_REQUIRED:
-            self._offer_connection_choice(exc)
+        if (isinstance(exc, ApiError) and exc.code == CONNECTION_CHOICE_REQUIRED
+                and self._offer_connection_choice(exc)):
             return
         if (isinstance(exc, ApiError) and exc.code == CREDENTIAL_CHOICE_REQUIRED
                 and self._offer_credential_choice(exc)):
@@ -1028,17 +1029,21 @@ class NewSessionScreen(Screen):
         self._unlock_tried = False
         self._create(target_id, connection, connection_id, None, choice)
 
-    def _offer_connection_choice(self, exc: ApiError) -> None:
+    def _offer_connection_choice(self, exc: ApiError) -> bool:
         """Offer the connection ids the broker listed, in its order."""
+        if not isinstance(exc.detail, Mapping):
+            return False
+        candidates = exc.detail.get("connection_ids")
+        if not isinstance(candidates, list) or not all(isinstance(item, str) for item in candidates):
+            return False
         self.query_one("#new-session-error", Static).update(
             "several connections could be reused — choose one below")
-        candidates = exc.detail.get("connection_ids", [])
         picker = self.query_one("#connection-picker", Select)
         if not candidates:
             self.query_one("#reuse-box").display = False
             self.query_one("#new-session-error", Static).update(
                 "no connection of this principal's own to this target is listed anymore — retry")
-            return
+            return True
         # The picker lives inside `#reuse-box`, hidden at rest; showing the picker alone leaves it invisible, so the
         # box is shown with it and the operator can reach the choice by keyboard.
         self.query_one("#reuse-box").display = True
@@ -1046,6 +1051,7 @@ class NewSessionScreen(Screen):
         picker.disabled = False
         picker.display = True
         picker.focus()
+        return True
 
     def on_select_changed(self, event: Select.Changed) -> None:
         if event.select.id != "connection-picker" or event.value is Select.NULL:
