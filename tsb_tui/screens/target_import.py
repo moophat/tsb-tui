@@ -189,12 +189,18 @@ def _keeping(app: Any, change: Callable[[Any, str], None], import_id: str) -> No
     try:
         change(app, import_id)
     except OSError as exc:
-        _unkept(app, import_id, exc)
+        _unkept(app, import_id, _why(exc))
 
 
-def _unkept(app: Any, import_id: str, exc: OSError) -> None:
-    app.notify(f"The import ID could not be kept in the state file ({exc.strerror or exc}): note it down, "
-               f"{import_id}.", title="import", severity="warning", markup=False)
+def _why(exc: OSError) -> str:
+    """The words of a state file's error: what is kept of it, never the exception, whose traceback holds the frames
+    it passed through (the commit's among them, with the export)."""
+    return exc.strerror or str(exc)
+
+
+def _unkept(app: Any, import_id: str, why: str) -> None:
+    app.notify(f"The import ID could not be kept in the state file ({why}): note it down, {import_id}.",
+               title="import", severity="warning", markup=False)
 
 
 # -- what the screen shows of an answer --
@@ -607,7 +613,7 @@ class TargetImportScreen(Screen):
         app = self.app
         limit = app.cfg["import.max_file_bytes"]
         client = app.client
-        unkept: list[OSError] = []
+        unkept: list[str] = []
 
         def send(data: bytes) -> dict:
             # The ID is on disk before the commit leaves: the core may record it before it answers, and a TUI that
@@ -615,7 +621,7 @@ class TargetImportScreen(Screen):
             try:
                 keep_import(app, held.import_id)
             except OSError as exc:
-                unkept.append(exc)
+                unkept.append(_why(exc))
             return client.commit_import(held.token, held.format, data, share=held.share, credential_choice=choice,
                                         credential_destination=destination, unlock_class=unlock_class)
 
