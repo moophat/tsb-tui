@@ -609,6 +609,8 @@ class Commands:
         await form.ready()  # the vendor choices are the core's catalogue, read before the vendor is set
         if client is not self.d.app.client or generation != self.d.app._login_gen:
             raise DriveError("not_logged_in", "the login changed")  # Login took the form away during the wait
+        if form not in self.d.app.screen_stack:
+            raise DriveError("not_available", "the target form was closed; nothing was sent")  # a person's Cancel
         try:
             form.fill(definition)
         except ValueError as exc:

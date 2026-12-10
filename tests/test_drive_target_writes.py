@@ -401,6 +401,43 @@ def test_a_login_that_ends_while_drive_waits_for_the_catalogue_answers_not_logge
     asyncio.run(check())
 
 
+def test_a_form_closed_while_drive_waits_for_the_catalogue_answers_not_available(serve, tmp_path, monkeypatch):
+    """A person closes the target form while drive's edit waits for the vendor catalogue, the login unchanged: the
+    command answers that the form was closed, with nothing sent, never an internal error."""
+    monkeypatch.setattr(_serve, "VENDOR_PROMPT_TEMPLATES", dict(ONE_VENDOR))
+    entered, release = threading.Event(), threading.Event()
+
+    class HeldCatalogue(_serve.ServeApp):
+        def http(self, method, path, headers, body):
+            if method == "GET" and path == "/vendor-prompt-templates":
+                entered.set()
+                assert release.wait(10)
+            return super().http(method, path, headers, body)
+
+    async def check():
+        server, url = serve(HeldCatalogue())
+        seed_target(url, _serve.USER, {"id": "held-edit", "type": "ssh", "host": "held.example"})
+        try:
+            async with Rig(url, tmp_path=tmp_path) as rig:
+                await rig.login()
+                answer = rig.send("target_edit", target="held-edit", name="Held")
+                for _ in range(200):
+                    if entered.is_set() and await rig.app_call(lambda: isinstance(rig.app.screen, TargetFormScreen)):
+                        break
+                    await asyncio.sleep(0.05)
+                form = await rig.app_call(lambda: rig.app.screen)
+                assert entered.is_set() and isinstance(form, TargetFormScreen), (answer.done() and answer.result())
+                await rig.app_call(form.action_cancel)  # the person's Cancel
+                release.set()
+                result = await asyncio.wait_for(answer, 20)
+                assert not result["ok"] and result["error"] == "not_available", result
+                assert result["why"] == "the target form was closed; nothing was sent", result
+                assert not [p for m, p, _b in server.requests if m == "PUT"], "nothing is sent"
+        finally:
+            release.set()
+    asyncio.run(check())
+
+
 def test_a_refused_drive_edit_leaves_a_form_showing_the_records_effective_pattern(serve, tmp_path, monkeypatch):
     """Drive's edit opens the form as a person's editor does, with the record's effective pattern: a refused edit of a
     target following its vendor leaves a form whose effective line is the template, and Own there starts from it."""
