@@ -13,6 +13,7 @@ result arrives, so a restarted TUI can resume it.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import stat
@@ -188,8 +189,12 @@ def _keeping(app: Any, change: Callable[[Any, str], None], import_id: str) -> No
     try:
         change(app, import_id)
     except OSError as exc:
-        app.notify(f"The import ID could not be kept in the state file ({exc.strerror or exc}): note it down, "
-                   f"{import_id}.", title="import", severity="warning", markup=False)
+        _unkept(app, import_id, exc)
+
+
+def _unkept(app: Any, import_id: str, exc: OSError) -> None:
+    app.notify(f"The import ID could not be kept in the state file ({exc.strerror or exc}): note it down, "
+               f"{import_id}.", title="import", severity="warning", markup=False)
 
 
 # -- what the screen shows of an answer --
@@ -370,10 +375,8 @@ class TargetImportScreen(Screen):
             with Vertical(id="import-org-view"):
                 yield Static("Save the credentials to the org vault. Choose their unlock class: none is chosen "
                              "for you.", markup=False)
-                with RadioSet(id="import-class"):
-                    for name, label in UNLOCK_CLASSES.items():
-                        yield RadioButton(label, id=f"import-class-{name}")
-                with Horizontal():
+                yield self._class_choice()
+                with Horizontal(id="import-org-buttons"):
                     yield Button("Save to org", id="import-org-confirm", disabled=True, compact=True)
                     yield Button("Back", id="import-org-back", compact=True)
             with Vertical(id="import-result-view"), VerticalScroll():
@@ -485,7 +488,22 @@ class TargetImportScreen(Screen):
 
     # -- the buttons --
 
-    def on_button_pressed(self, event: Button.Pressed) -> None:
+    @staticmethod
+    def _class_choice() -> RadioSet:
+        return RadioSet(*(RadioButton(label, id=f"import-class-{name}") for name, label in UNLOCK_CLASSES.items()),
+                        id="import-class")
+
+    async def _ask_class(self) -> None:
+        """The unlock class is asked afresh each time the question opens: a new choice with none made (a radio set
+        cannot be cleared once pressed) and its confirm disabled."""
+        await self.query_one("#import-class", RadioSet).remove()
+        choice = self._class_choice()
+        await self.query_one("#import-org-view").mount(choice, before=self.query_one("#import-org-buttons"))
+        self.query_one("#import-org-confirm", Button).disabled = True
+        self._show("org-class")
+        choice.focus()
+
+    async def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
         if self.busy:
             return
@@ -501,8 +519,7 @@ class TargetImportScreen(Screen):
         elif button == "import-write":
             self.run_worker(self.commit(None), exclusive=False)
         elif button == "import-save-org":
-            self._show("org-class")
-            self.query_one("#import-class", RadioSet).focus()
+            await self._ask_class()
         elif button == "import-org-back":
             self._show("preview")
             self.query_one("#import-filter", Input).focus()
@@ -587,18 +604,26 @@ class TargetImportScreen(Screen):
         held = self._held
         if held is None:
             return self._refuse("No preview is open: preview the file first.")
-        limit = self.app.cfg["import.max_file_bytes"]
-        client = self.app.client
+        app = self.app
+        limit = app.cfg["import.max_file_bytes"]
+        client = app.client
+        unkept: list[OSError] = []
 
         def send(data: bytes) -> dict:
+            # The ID is on disk before the commit leaves: the core may record it before it answers, and a TUI that
+            # dies meanwhile must still find the import at its next start.
+            try:
+                keep_import(app, held.import_id)
+            except OSError as exc:
+                unkept.append(exc)
             return client.commit_import(held.token, held.format, data, share=held.share, credential_choice=choice,
                                         credential_destination=destination, unlock_class=unlock_class)
 
         self._start()
         for attempt in (1, 2):
             answer = await asyncio.to_thread(_ask, lambda: _with_export(held.path, limit, send))
-            if not answer.local and answer.value is None:
-                _keeping(self.app, keep_import, held.import_id)
+            while unkept:
+                _unkept(app, held.import_id, unkept.pop())
             if unlock and attempt == 1 and answer.code in UNLOCK_CODES:
                 result = await vault_flow.unlock(self.app, why="Unlock your vault to save the imported credentials.")
                 if result.status == "unlocked":
@@ -786,20 +811,22 @@ async def _abort_left(app: Any, held: Held) -> None:
 
 async def abort_on_quit(app: Any) -> None:
     """Quitting with a preview open: send its abort and wait for it at most `QUIT_ABORT_WAIT_S`, then go on."""
-    tokens = []
+    held = []
     for screen in app.screen_stack:
         if isinstance(screen, TargetImportScreen) and screen._held is not None:
-            tokens.append(screen._held.token)
+            held.append(screen._held)
             screen._held = None
-    if not tokens:
+    if not held:
         return
     client = app.client
     finished = threading.Event()
 
     def send() -> None:
         try:
-            for token in tokens:
-                _ask(lambda token=token: client.abort_import(token))
+            for preview in held:
+                if _ask(lambda token=preview.token: client.abort_import(token)).value is not None:
+                    with contextlib.suppress(OSError):  # quitting: nowhere left to say so
+                        forget_import(app, preview.import_id)
         finally:
             finished.set()
 
