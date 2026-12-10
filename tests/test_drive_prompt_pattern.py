@@ -131,6 +131,16 @@ async def test_the_pattern_checks_only_line_sends_not_marked_full_screen(
 
 
 
+@scenario(pattern="")
+async def test_an_empty_pattern_is_no_detection_and_the_look_alone_decides(rig, server, sid, slot, clock, patch):
+    """An empty effective pattern detects no prompt, as no pattern does (Storage §3.6: "an empty value means no
+    detection, even with a vendor"): a line send on a valid look is neither checked against a prompt nor refused as an
+    unusable pattern."""
+    answer = await send_line(rig, "show version\r", look=await look(rig))
+    assert answer.get("error") not in ("prompt_mismatch", "prompt_unusable"), answer
+    assert answer.get("sent") is True, answer
+
+
 @scenario(pattern=None)
 async def test_no_pattern_or_a_404_target_record_means_the_look_alone(
         rig, server, sid, slot, clock, patch):

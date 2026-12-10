@@ -9,6 +9,7 @@ from textual.widgets import Input
 from tsb_contract_client import Client
 from tsbc import _serve
 
+from tsb_tui.drive.prompt_pattern import ParseError, compile_pattern
 from tsb_tui.screens.target_form import TargetFormScreen
 
 
@@ -311,5 +312,52 @@ def test_drive_refuses_a_malformed_vendor_or_pattern_and_sends_nothing(serve, tm
             answer = await rig.cmd("target_edit", target="vp-bad", **{field: value})
             assert not answer["ok"] and answer["error"] == "bad_request", answer
             assert answer["why"].startswith(field), answer
+            assert not any(m in ("PUT", "POST") for m, _p, _b in server.requests[before:])
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("op", ["target_new", "target_edit"])
+def test_drive_saves_a_pattern_the_tui_cannot_build_only_with_confirm(serve, tmp_path, monkeypatch, op):
+    """A pattern the TUI's compiler refuses is `bad_request`, naming the compiler's error, and nothing is sent; with
+    `confirm: true` it is saved as given (the core stores any pattern; the TUI only warns)."""
+    monkeypatch.setattr(_serve, "VENDOR_PROMPT_TEMPLATES", dict(ONE_VENDOR))
+    with pytest.raises(ParseError) as refusal:
+        compile_pattern("(")
+
+    async def check():
+        server, url = serve()
+        seed_target(url, _serve.USER, {"id": "vp-raw", "type": "ssh", "host": "vp.example"})
+        async def write(**more):
+            if op == "target_new":
+                return await create(rig, id="vp-new", type="ssh", host="vp.example", **more)
+            return await rig.cmd(op, target="vp-raw", **more)
+
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            before = len(server.requests)
+            answer = await write(prompt_pattern="(")
+            assert not answer["ok"] and answer["error"] == "bad_request", answer
+            assert answer["why"].startswith("prompt_pattern") and str(refusal.value) in answer["why"], answer
+            assert "confirm" in answer["why"], answer
+            assert not any(m in ("PUT", "POST") for m, _p, _b in server.requests[before:])
+            saved = await write(prompt_pattern="(", confirm=True)
+            assert saved["ok"], saved
+            assert posted(server, "POST" if op == "target_new" else "PUT")[-1]["prompt_pattern"] == "("
+    asyncio.run(check())
+
+
+def test_drive_refuses_a_vendor_outside_the_catalogue_and_sends_nothing(serve, tmp_path, monkeypatch):
+    """Drive drives the form, whose vendor control offers only the core's catalogue: another vendor is `bad_request`
+    and nothing is sent."""
+    monkeypatch.setattr(_serve, "VENDOR_PROMPT_TEMPLATES", dict(ONE_VENDOR))
+
+    async def check():
+        server, url = serve()
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            before = len(server.requests)
+            answer = await create(rig, id="vp-other", type="ssh", host="vp.example", vendor="not-in-the-catalogue")
+            assert not answer["ok"] and answer["error"] == "bad_request", answer
+            assert answer["why"].startswith("vendor"), answer
             assert not any(m in ("PUT", "POST") for m, _p, _b in server.requests[before:])
     asyncio.run(check())

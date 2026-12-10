@@ -314,6 +314,28 @@ def test_an_invalid_pattern_is_ignored_and_named_once_in_the_status_line(serve, 
 
 
 @pytest.mark.parametrize("size", SIZES)
+def test_an_empty_pattern_is_no_detection_and_names_nothing(serve, wait_until, size):
+    """An empty effective pattern detects no prompt, as no pattern does (Storage §3.6: "an empty value means no
+    detection, even with a vendor"): no row is marked and the status line names nothing."""
+    async def check():
+        serve_app, url = serve(InputRecordingApp())
+        serve_app.targets["normal"]["prompt_pattern"] = ""
+        app = TsbTuiApp(url)
+        async with app.run_test(size=size) as pilot:
+            screen = await key_login(pilot, app, wait_until)
+            sid, = named_sessions(url, serve_app, "normal")
+            await open_here(app, pilot, wait_until, sid)
+            slot = screen.slot_for(sid)
+            await wait_until(pilot, lambda: ("GET", "/targets/normal") in {(m, p) for m, p, _b in serve_app.requests},
+                             "the attach to read the target's pattern")
+            emit_live_output(serve_app, serve_app.sessions[sid], b"prompt$ ls\r\nout\r\n")
+            await pilot.pause(0.3)
+            assert "prompt pattern ignored" not in slot.login_status, slot.login_status
+            assert _mark_rows(slot.canvas) == set(), "an empty pattern marked a row"
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("size", SIZES)
 def test_a_target_with_no_prompt_pattern_shows_no_prompt_marks(serve, wait_until, size):
     async def check():
         serve_app, url = serve(InputRecordingApp())

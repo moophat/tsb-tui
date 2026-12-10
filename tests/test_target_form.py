@@ -11,6 +11,7 @@ from tsbc._serve import ServeApp
 from workspace_support import fixture_login
 
 from tsb_tui.app import TsbTuiApp
+from tsb_tui.drive.prompt_pattern import ParseError, compile_pattern
 from tsb_tui.screens import target_form
 from tsb_tui.screens.fleet_view import TAB_TARGETS
 from tsb_tui.screens.target_details import TargetDetailsScreen
@@ -51,8 +52,12 @@ def choose_shared(form: TargetFormScreen) -> None:
     assert form.query_one("#target-kind-shared", RadioButton).value
 
 
+def posted(server, method: str, path: str) -> list[dict]:
+    return [body for m, p, body in server.requests if m == method and p == path]
+
+
 def last_body(server, method: str, path: str) -> dict:
-    return [body for m, p, body in server.requests if m == method and p == path][-1]
+    return posted(server, method, path)[-1]
 
 
 async def select_target(view, pilot, wait_until, target_id: str) -> None:
@@ -897,6 +902,105 @@ def test_no_detection_sends_an_empty_pattern_and_following_is_never_offered_agai
             await vendor_ready(form, pilot, wait_until)
             assert prompt_state(form) == "none"
             assert not follow_offered(form), "a detached target offered following again"
+    asyncio.run(check())
+
+
+async def press_save_kept(app, pilot, wait_until, form, step: str) -> str:
+    """Save pressed and refused before anything was sent: the form stays, with the reason on its error line."""
+    form.query_one("#target-save", Button).press()
+    await wait_for_target_workers(app, pilot, step)
+    assert app.screen is form, f"{step}: the form closed"
+    return str(form.query_one("#target-error", Static).content)
+
+
+def new_shared(form: TargetFormScreen, target_id: str) -> None:
+    choose_shared(form)
+    form.query_one("#target-id", Input).value = target_id
+    form.query_one("#target-host", Input).value = f"{target_id}.example"
+
+
+def test_a_pattern_the_tui_cannot_build_is_sent_only_after_save_anyway(serve, wait_until, monkeypatch):
+    """The form compiles an own pattern with the TUI's compiler. One it refuses is not sent: the compiler's error is on
+    the error line and Save becomes Save anyway; the second press sends it as typed. Editing the pattern asks again."""
+    serve_one_vendor(monkeypatch)
+    with pytest.raises(ParseError) as refusal:
+        compile_pattern("(")
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, _view = await open_targets(app, pilot, wait_until)
+            form = await open_new_form(app, pilot, wait_until)
+            await vendor_ready(form, pilot, wait_until)
+            new_shared(form, "unbuildable")
+            form.set_prompt_state("own")
+            pattern = form.query_one("#target-prompt-pattern", Input)
+            pattern.value = "("
+            save = form.query_one("#target-save", Button)
+            error = await press_save_kept(app, pilot, wait_until, form, "the first save")
+            assert str(refusal.value) in error, error
+            assert str(save.label) == "Save anyway"
+            assert not posted(server, "POST", "/targets")
+            pattern.value = "(("
+            await pilot.pause()
+            assert str(save.label) == "Save target", "an edited pattern kept the earlier confirmation"
+            await press_save_kept(app, pilot, wait_until, form, "the edited pattern's save")
+            assert str(save.label) == "Save anyway" and not posted(server, "POST", "/targets")
+            await press_save(app, pilot, wait_until, screen, form, "save anyway")
+            assert last_body(server, "POST", "/targets")["prompt_pattern"] == "(("
+    asyncio.run(check())
+
+
+def test_an_own_pattern_left_empty_is_refused_and_only_no_detection_sends_an_empty_one(serve, wait_until, monkeypatch):
+    """An own pattern with no text is refused before sending; `""` is sent only by No detection."""
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, _view = await open_targets(app, pilot, wait_until)
+            form = await open_new_form(app, pilot, wait_until)
+            await vendor_ready(form, pilot, wait_until)
+            new_shared(form, "empty-own")
+            form.set_prompt_state("own")
+            form.query_one("#target-prompt-pattern", Input).value = ""
+            error = await press_save_kept(app, pilot, wait_until, form, "an empty own pattern")
+            assert error == "Type a pattern, or choose No detection.", error
+            assert not posted(server, "POST", "/targets")
+            form.set_prompt_state("none")
+            await press_save(app, pilot, wait_until, screen, form, "no detection")
+            assert last_body(server, "POST", "/targets")["prompt_pattern"] == ""
+    asyncio.run(check())
+
+
+def test_following_then_own_starts_from_the_templates_text(serve, wait_until, monkeypatch):
+    """Choosing Own pattern while the form follows a vendor's template fills the text with that template, on an edit
+    (the record's effective pattern) and on a create (the picked vendor's template)."""
+    serve_one_vendor(monkeypatch)
+    template = ONE_VENDOR["fixture-vendor"]
+
+    async def check():
+        _, url = serve()
+        seed_shared(url, "follows", vendor="fixture-vendor")
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            _screen, view = await open_targets(app, pilot, wait_until)
+            form = await open_editor(app, pilot, wait_until, view, "follows")
+            await vendor_ready(form, pilot, wait_until)
+            form.set_prompt_state("own")
+            assert form.query_one("#target-prompt-pattern", Input).value == template
+            form.action_cancel()
+            await wait_until(pilot, lambda: not isinstance(app.screen, TargetFormScreen), "the editor to close",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            form = await open_new_form(app, pilot, wait_until)
+            vendor = await vendor_ready(form, pilot, wait_until)
+            vendor.value = "fixture-vendor"
+            await wait_until(pilot, lambda: template in effective_text(form), "the picked vendor's template",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            form.set_prompt_state("own")
+            assert form.query_one("#target-prompt-pattern", Input).value == template
     asyncio.run(check())
 
 
