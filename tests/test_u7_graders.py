@@ -48,7 +48,7 @@ def test_target_private_session_disclosure(serve, wait_until, screen_text):
     hidden = session_doc["target_id"]
     assert target_doc["id"] == hidden, "the two fixtures name one target"
     # What the views must never show of the hidden target: everything its record carries but the ID.
-    secrets_of_target = (target_doc["name"], target_doc["host"], target_doc["discovered_by"])
+    secrets_of_target = (target_doc["name"], target_doc["host"], target_doc["discovered_by"], target_doc["type"])
 
     async def check():
         server, url = serve(InputRecordingApp())
