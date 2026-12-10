@@ -36,6 +36,7 @@ VENDOR_TARGET_ENTRIES = {
     "target-form-vendor-own": {"prompt_pattern": "edge-[0-9]+[#>]"},
     "target-details-vendor-own": {"prompt_pattern": "edge-[0-9]+[#>]"},
     "target-form-vendor-none": {"prompt_pattern": ""}, "target-details-vendor-none": {"prompt_pattern": ""},
+    "target-form-vendor-warning": {"prompt_pattern": "edge-[0-9]+[#>]"},
 }
 COMMITTED_SNAP_DIR = Path(__file__).parent / "snapshots" / "redesign-p6"
 _REGEN_DIR = os.environ.get("TSB_TUI_SNAPSHOT_DIR")
@@ -498,7 +499,7 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
                 if entry_id == "account-form" and size == (160, 45):
                     s = _mask_account_buttons(s)
                 elif entry_id in ("target-form", "target-form-own-edit", "confirm-delete-target", "target-form-vendor-follow",
-                                  "target-form-vendor-own", "target-form-vendor-none") and size == (160, 45):
+                                  "target-form-vendor-own", "target-form-vendor-none", "target-form-vendor-warning") and size == (160, 45):
                     s = _mask_status_row(s)
                 return s
 

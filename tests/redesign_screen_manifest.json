@@ -579,6 +579,41 @@
       "baseline_160x45": "target-form-vendor-none-160x45.svg"
     },
     {
+      "id": "target-form-vendor-warning",
+      "screen_class": "TargetFormScreen",
+      "module": "tsb_tui.screens.target_form",
+      "state": "vendor-warning",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "F",
+        "tab",
+        "down",
+        "down",
+        "down",
+        "e",
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "left_parenthesis",
+        "tab",
+        "enter"
+      ],
+      "expect": {
+        "texts": [
+          "The TUI cannot use this pattern",
+          "Credential"
+        ]
+      },
+      "baseline_80x24": "target-form-vendor-warning-80x24.svg",
+      "baseline_160x45": "target-form-vendor-warning-160x45.svg"
+    },
+    {
       "id": "target-details-vendor-follow",
       "screen_class": "TargetDetailsScreen",
       "module": "tsb_tui.screens.target_details",
