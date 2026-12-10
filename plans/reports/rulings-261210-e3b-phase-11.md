@@ -60,3 +60,13 @@ orchestrator. The track-tui rows for these capabilities are the orchestrator's t
 | G12 (refined) | An explicit drive `vendor` equal to the target's stored vendor is the unchanged value, allowed, even when the catalogue lacks it; any other vendor outside the catalogue is `bad_request`. A test pins both. |
 | G15 | Q7/G13's "once per login" caches a successful catalogue read only. A failed read disables the control with its reason (Q7 (i)) and is tried again at the next form open, so a passing 503 does not disable vendors for the whole login. A test pins it. |
 | G16 | Follow → Own with the template read still pending: when the template arrives and the person has typed nothing into the field, the field is filled with it (G11). A test with a delayed template response pins it. |
+
+## Phase 03's build questions (c01-worker3's P1–P5, ruled 2026-12-10 21:5x; DEFAULTs, veto by number)
+
+| # | Ruling |
+|---|---|
+| G17 (P1) | One drive op, `target_import`, with `step`: `preview` (`path`, `format`, optional `share`), `commit` (`choice`, plus `destination` and `class` for an org save), `abort`, `resume` (`import_id`). `commit` and `abort` act on the preview the screen holds; the preview token never leaves the TUI; the reply is the core's answer without the token, or the error with `import_progress`. |
+| G18 (P2) | The kept import IDs live in `$XDG_STATE_HOME/tsb-tui/imports.json`, keyed by core base URL and username. An ID is written once a commit has been sent; removed on a `written` result (commit or resume), on `aborted`, and on a resume answered `import_preview_stale`; kept on a 500, a 503 or a network error. "Resume import…" lists the kept IDs to pick from and takes a typed one. |
+| G19 (P3) | Leaving the preview screen closes it at once and sends abort in the background; a failed abort shows as a toast. Quitting the app with a preview open sends abort and waits at most 2 seconds, then quits. |
+| G20 (P4) | Nothing preselected: "Save", "Save to org…" (to `vault.admin` holders only), "Discard" and "Abort"; "Save to org…" then asks the unlock class, none selected; no default and no focus that commits on Enter. |
+| G21 (P5) | The readings are confirmed: "skipped" counts `not_carried` issues of kind `row`; the filter matches name, source reference and planned target ID, case-insensitive substring, rows in the core's order; "Resume import…" is a palette entry and a button behind Import's guardrail; the local refusals' fixed text is the builder's. |
