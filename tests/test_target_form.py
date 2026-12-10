@@ -5,11 +5,14 @@ import asyncio
 
 import pytest
 from textual.widgets import Button, Input, RadioButton, Static
+from tsb_contract_client import Client
+from tsbc import _serve
 from tsbc._serve import ServeApp
 from workspace_support import fixture_login
 
 from tsb_tui.app import TsbTuiApp
 from tsb_tui.screens.fleet_view import TAB_TARGETS
+from tsb_tui.screens.target_details import TargetDetailsScreen
 from tsb_tui.screens.target_form import (
     CREDENTIAL_NOTE,
     ConfirmTargetDeleteScreen,
@@ -18,6 +21,49 @@ from tsb_tui.screens.target_form import (
 
 # The condition, not the bound, is what each test proves; 60 s bounds a wait on a loaded CI runner.
 TARGET_FORM_WAIT_S = 60.0
+TARGET_RIGHTS = ("target.edit", "target.private")
+
+
+class TargetRights(ServeApp):
+    """The fixture server with the two target-write rights replaced, per login, by `held`; every other right
+    stays the fixture's."""
+
+    def __init__(self, held: dict[str, tuple[str, ...]]) -> None:
+        super().__init__()
+        self._permissions = lambda user: ([p for p in ServeApp._permissions(user) if p not in TARGET_RIGHTS]
+                                          + list(held.get(user, ())))
+
+
+def seed_target(url: str, user: str, definition: dict) -> dict:
+    """A target created through the core's own route as `user`, before the TUI logs in: an own one when
+    `definition` carries `share`, a shared one otherwise. Returns the record the core answered."""
+    client = Client(url)
+    client.login(user, _serve.PASSWORD)
+    return client.create_target(definition)
+
+
+def choose_shared(form: TargetFormScreen) -> None:
+    """A login holding both target-write rights gets Own preselected (ruling Q2): pick Shared. Through the form's
+    own setter, so a Save pressed at once reads the new kind (the RadioSet's own message comes a turn later)."""
+    assert form.query_one("#target-kind-own", RadioButton).value, "Own is preselected"
+    form.set_own(False)
+    assert form.query_one("#target-kind-shared", RadioButton).value
+
+
+def last_body(server, method: str, path: str) -> dict:
+    return [body for m, p, body in server.requests if m == method and p == path][-1]
+
+
+async def select_target(view, pilot, wait_until, target_id: str) -> None:
+    await wait_until(pilot, lambda: any(row[1] == target_id for row in view.layout.rows), f"{target_id}'s row",
+                     timeout_s=TARGET_FORM_WAIT_S)
+    view.selected = ("targets", target_id)
+    await pilot.pause()
+
+
+def hint_actions(screen) -> dict[str, str | None]:
+    """The Targets tab's write hints, each key with its click (None: shown but not offered)."""
+    return {hint.key: hint.action for hint in screen._fleet_view_keys_target().hints if hint.key in ("a", "e", "D")}
 
 
 async def wait_for_target_workers(app, pilot, step):
@@ -54,6 +100,7 @@ def test_create_edit_and_delete_with_confirmation(serve, wait_until, screen_text
             form = app.screen
             assert CREDENTIAL_NOTE in str(form.query_one("#target-credential-note", Static).content)
             assert not form.query("#target-credential-note Input, #target-credential-note Button")
+            choose_shared(form)
             form.query_one("#target-id", Input).value = "form-target"
             form.query_one("#target-host", Input).value = "router.example"
             form.query_one("#target-tags", Input).value = " prod , core "
@@ -105,6 +152,7 @@ def test_duplicate_keeps_every_field_and_core_message(serve, wait_until):
             await pilot.press("a")
             await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "form", timeout_s=TARGET_FORM_WAIT_S)
             form = app.screen
+            choose_shared(form)
             form.fill({"id": "normal", "type": "ssh", "host": "example", "name": "Keep me", "group": "g",
                        "tags": ["a", "b"], "port": 2222, "user": "account"})
             before = form.definition()
@@ -115,13 +163,17 @@ def test_duplicate_keeps_every_field_and_core_message(serve, wait_until):
     asyncio.run(check())
 
 
-@pytest.mark.parametrize("permission", [True, False])
-def test_keys_follow_auth_me_permission(serve, wait_until, permission):
-    """The login response grants nothing: the post-login Me permissions control keys and click hints."""
+@pytest.mark.parametrize("rights", [("target.edit",), ("target.private",), ()],
+                         ids=["target.edit", "target.private", "none"])
+def test_keys_follow_auth_me_permission(serve, wait_until, rights):
+    """The login response grants nothing: the post-login Me permissions control keys and click hints. Either
+    target-write right offers them: `target.edit` for a shared target, `target.private` for the caller's own."""
+    permission = bool(rights)
+
     class Policy(ServeApp):
         @staticmethod
         def _permissions(user):
-            return ["target.edit"] if permission else []
+            return list(rights)
 
     async def check():
         server, url = serve(Policy())
@@ -201,6 +253,7 @@ def test_target_edit_refusal_keeps_the_form(serve, wait_until):
             await pilot.press("a")
             await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "form", timeout_s=TARGET_FORM_WAIT_S)
             form = app.screen
+            choose_shared(form)
             form.fill({"id": "revoked-edit", "host": "example", "type": "ssh"})
             server._permissions = lambda user: [p for p in ServeApp._permissions(user) if p != "target.edit"]
             form.query_one("#target-save", Button).press()
@@ -223,6 +276,7 @@ def test_a_saved_target_that_leaves_the_filter_moves_the_selection_by_rule_6(ser
             screen, view = await open_targets(app, pilot, wait_until)
             await pilot.press("a")
             await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "form", timeout_s=TARGET_FORM_WAIT_S)
+            choose_shared(app.screen)
             app.screen.fill({"id": "query-target", "type": "ssh", "host": "example"})
             app.screen.query_one("#target-tags", Input).value = "prod"
             app.screen.query_one("#target-save", Button).press()
@@ -288,6 +342,7 @@ def test_saved_target_selection_survives_relayout_before_fleet_flush(serve, wait
             monkeypatch.setattr(screen, "_targets_reply", reply)
             await pilot.press("a")
             await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "form")
+            choose_shared(app.screen)
             app.screen.fill({"id": "delayed-target", "type": "ssh", "host": "example"})
             app.screen.query_one("#target-save", Button).press()
             await wait_for_target_workers(app, pilot, "saved row")
@@ -295,4 +350,310 @@ def test_saved_target_selection_survives_relayout_before_fleet_flush(serve, wait
                              "delayed reply")
             screen._sync_fleet_widgets()
             assert view.selected_session == "delayed-target"
+    asyncio.run(check())
+
+
+async def back_on(app, pilot, wait_until, screen, form, step: str) -> None:
+    """The save finished: the form closed onto `screen`, or it shows why it did not."""
+    await wait_for_target_workers(app, pilot, step)
+    await wait_until(pilot, lambda: app.screen is screen or bool(str(form.query_one("#target-error", Static).content)),
+                     step, timeout_s=TARGET_FORM_WAIT_S)
+    assert app.screen is screen, str(form.query_one("#target-error", Static).content)
+
+
+def test_an_own_create_sends_the_share_list_with_the_caller_and_no_id(serve, wait_until):
+    """A login holding only `target.private` creates an own target: the request carries `share` with the caller
+    first and never an `id` (target-write § Share list and generated IDs), and the record names its owner."""
+    async def check():
+        server, url = serve(TargetRights({_serve.USER: ("target.private",)}))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, _view = await open_targets(app, pilot, wait_until)
+            await pilot.press("a")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "new form", timeout_s=TARGET_FORM_WAIT_S)
+            form = app.screen
+            assert not form.query("#target-kind"), "one right held: the kind is fixed, not a choice"
+            assert form.own
+            assert not form.query_one("#target-id-box").display, "an own create has no Id"
+            assert _serve.USER in str(form.query_one("#target-share-you", Static).content)
+            form.query_one("#target-host", Input).value = "own.example"
+            form.query_one("#target-share", Input).value = _serve.PEER
+            form.query_one("#target-save", Button).press()
+            await back_on(app, pilot, wait_until, screen, form, "own create")
+            body = last_body(server, "POST", "/targets")
+            assert "id" not in body, body
+            assert body["share"] == [_serve.USER, _serve.PEER], body
+            (record,) = [r for r in server.targets.values() if r.get("host") == "own.example"]
+            assert record["owner"] == _serve.USER and record["id"].startswith("g-"), record
+    asyncio.run(check())
+
+
+def test_keys_follow_the_target_rights_and_the_owner(serve, wait_until):
+    """`target.private` alone offers Add, and Edit and Delete on the caller's own row; not on a row another login
+    owns, and not on a shared row, which needs `target.edit`."""
+    async def check():
+        server, url = serve(TargetRights({_serve.USER: ("target.private",),
+                                          _serve.PEER: ("target.edit", "target.private")}))
+        mine = seed_target(url, _serve.USER, {"type": "ssh", "host": "mine.example", "share": [_serve.USER]})["id"]
+        theirs = seed_target(url, _serve.PEER, {"type": "ssh", "host": "theirs.example",
+                                                "share": [_serve.PEER, _serve.USER]})["id"]
+        shared = seed_target(url, _serve.PEER, {"id": "shared-row", "type": "ssh", "host": "shared.example"})["id"]
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, view = await open_targets(app, pilot, wait_until)
+            await select_target(view, pilot, wait_until, mine)
+            actions = hint_actions(screen)
+            assert actions["a"] and actions["e"] and actions["D"], actions
+            await pilot.press("e")
+            await wait_for_target_workers(app, pilot, "own row's editor")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "own row's editor",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: app.screen is screen, "editor closed", timeout_s=TARGET_FORM_WAIT_S)
+            await pilot.press("D")
+            await wait_until(pilot, lambda: isinstance(app.screen, ConfirmTargetDeleteScreen), "own row's delete",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: app.screen is screen, "delete kept", timeout_s=TARGET_FORM_WAIT_S)
+            for other in (theirs, shared):
+                await select_target(view, pilot, wait_until, other)
+                actions = hint_actions(screen)
+                assert actions["a"] and actions["e"] is None and actions["D"] is None, (other, actions)
+                before = list(server.requests)
+                for key in ("e", "D"):
+                    await pilot.press(key)
+                    await pilot.pause()
+                    assert app.screen is screen, (other, key, app.screen)
+                assert not any(p.endswith("/definition") or m in ("PUT", "DELETE")
+                               for m, p, _ in server.requests[len(before):]), other
+    asyncio.run(check())
+
+
+def test_editing_an_own_target_keeps_its_kind_and_its_owner(serve, wait_until):
+    """An own target's editor has no kind control, keeps the caller on the share list whatever is typed, and sends
+    `share`; a shared target's editor never sends `share`."""
+    async def check():
+        server, url = serve()
+        mine = seed_target(url, _serve.USER, {"type": "ssh", "host": "mine.example",
+                                              "share": [_serve.USER, _serve.PEER]})["id"]
+        seed_target(url, _serve.USER, {"id": "shared-row", "type": "ssh", "host": "shared.example"})
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, view = await open_targets(app, pilot, wait_until)
+            await select_target(view, pilot, wait_until, mine)
+            await pilot.press("e")
+            await wait_for_target_workers(app, pilot, "own editor")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "own editor",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            form = app.screen
+            assert not form.query("#target-kind"), "no move between shared and own"
+            assert form.own and form.query_one("#target-id", Input).disabled
+            assert _serve.USER in str(form.query_one("#target-share-you", Static).content)
+            assert form.query_one("#target-share", Input).value == _serve.PEER
+            form.query_one("#target-name", Input).value = "Mine"
+            form.query_one("#target-share", Input).value = ""
+            form.query_one("#target-save", Button).press()
+            await back_on(app, pilot, wait_until, screen, form, "own edit")
+            assert last_body(server, "PUT", f"/targets/{mine}")["share"] == [_serve.USER]
+            assert server.targets[mine]["owner"] == _serve.USER and server.targets[mine]["name"] == "Mine"
+            await select_target(view, pilot, wait_until, "shared-row")
+            await pilot.press("e")
+            await wait_for_target_workers(app, pilot, "shared editor")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "shared editor",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            form = app.screen
+            assert not form.query("#target-kind") and not form.own
+            assert not form.query_one("#target-share-box").display
+            form.query_one("#target-name", Input).value = "Shared"
+            form.query_one("#target-save", Button).press()
+            await back_on(app, pilot, wait_until, screen, form, "shared edit")
+            assert "share" not in last_body(server, "PUT", "/targets/shared-row")
+    asyncio.run(check())
+
+
+def test_a_named_non_owner_is_not_offered_edit_or_delete_and_sees_why(serve, wait_until):
+    """A login named on another's share list, holding `target.private`, sees the row but may not write it: the keys
+    are not offered, and the reason names the owner (not the row's source)."""
+    async def check():
+        server, url = serve(TargetRights({_serve.USER: ("target.edit", "target.private"),
+                                          _serve.PEER: ("target.private",)}))
+        theirs = seed_target(url, _serve.USER, {"type": "ssh", "host": "owned.example",
+                                                "share": [_serve.USER, _serve.PEER]})["id"]
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await fixture_login(app, pilot, _serve.PEER)
+            screen.open_fleet_view(TAB_TARGETS)
+            await wait_until(pilot, lambda: screen.targets.fetched, "targets", timeout_s=TARGET_FORM_WAIT_S)
+            view = screen.fleet_view
+            await select_target(view, pilot, wait_until, theirs)
+            actions = hint_actions(screen)
+            assert actions["a"] and actions["e"] is None and actions["D"] is None, actions
+            for key in ("e", "D"):
+                await pilot.press(key)
+                await pilot.pause()
+                assert app.screen is screen, (key, app.screen)
+                reason = screen._targets_query_error
+                assert _serve.USER in reason and "comes from" not in reason, reason
+            assert not any(p.endswith("/definition") or m in ("PUT", "DELETE") for m, p, _ in server.requests)
+    asyncio.run(check())
+
+
+def test_a_shared_create_with_no_id_gets_a_generated_one_and_a_g_id_is_refused(serve, wait_until):
+    """Ruling Q4 (c): a shared create's Id is optional (blank: the core generates one); an Id starting `g-` is
+    refused in the form and nothing is sent."""
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, _view = await open_targets(app, pilot, wait_until)
+            await pilot.press("a")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "form", timeout_s=TARGET_FORM_WAIT_S)
+            form = app.screen
+            assert form.own and not form.query_one("#target-id-box").display, "Own is preselected"
+            # The kind is the form's first control: Shared is one choice away, by keys.
+            assert form.query_one("#target-kind").has_focus
+            await pilot.press("down", "enter")
+            await wait_until(pilot, lambda: not form.own, "Shared chosen")
+            assert form.query_one("#target-id-box").display and not form.query_one("#target-share-box").display
+            form.query_one("#target-host", Input).value = "generated.example"
+            form.query_one("#target-save", Button).press()
+            await back_on(app, pilot, wait_until, screen, form, "shared create, no id")
+            body = last_body(server, "POST", "/targets")
+            assert "id" not in body and "share" not in body, body
+            (record,) = [r for r in server.targets.values() if r.get("host") == "generated.example"]
+            assert record["id"].startswith("g-") and record["discovered_by"] == "tsb", record
+            await pilot.press("a")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "form", timeout_s=TARGET_FORM_WAIT_S)
+            form = app.screen
+            choose_shared(form)
+            form.query_one("#target-id", Input).value = "g-mine"
+            form.query_one("#target-host", Input).value = "mine.example"
+            posts = [r for r in server.requests if r[:2] == ("POST", "/targets")]
+            form.query_one("#target-save", Button).press()
+            await wait_until(pilot, lambda: bool(str(form.query_one("#target-error", Static).content)), "the refusal",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            assert app.screen is form and form.query_one("#target-id", Input).value == "g-mine"
+            assert [r for r in server.requests if r[:2] == ("POST", "/targets")] == posts
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("own,status,code,message", [
+    (False, 403, "forbidden", "same origin is required"),
+    (False, 422, "invalid_request", "invalid target id"),
+    (True, 422, "invalid_request", "the owner must be included in the share list"),
+])
+def test_the_compatibility_refusals_keep_the_form(serve, wait_until, own, status, code, message):
+    """The core's refusal of a create (a 403 before shape, a 422 an Id or a share list earns) is shown with every
+    field kept, own or shared."""
+    class Refusing(ServeApp):
+        def _write_target(self, user, method, tid, body, query):
+            if method == "POST":
+                return self._err(status, code, message)
+            return super()._write_target(user, method, tid, body, query)
+
+    async def check():
+        _, url = serve(Refusing())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await open_targets(app, pilot, wait_until)
+            await pilot.press("a")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "form", timeout_s=TARGET_FORM_WAIT_S)
+            form = app.screen
+            if not own:
+                choose_shared(form)
+                form.query_one("#target-id", Input).value = "plain-id"
+            else:
+                form.query_one("#target-share", Input).value = _serve.PEER
+            form.query_one("#target-host", Input).value = "kept.example"
+            form.query_one("#target-name", Input).value = "Kept"
+            form.query_one("#target-tags", Input).value = "a, b"
+            await pilot.pause()
+            before = form.definition()
+            assert ("share" in before) == own, before
+            form.query_one("#target-save", Button).press()
+            await wait_until(pilot, lambda: bool(str(form.query_one("#target-error", Static).content)), "the refusal",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            assert app.screen is form
+            assert str(form.query_one("#target-error", Static).content) == message
+            assert form.definition() == before
+    asyncio.run(check())
+
+
+async def details_body(screen, pilot, wait_until) -> str:
+    """The open details dialog's text, read once the dialog has registered (its body is composed by then)."""
+    await wait_until(pilot, lambda: any(isinstance(d, TargetDetailsScreen) for d in screen.dialogs), "the details")
+    details = next(d for d in screen.dialogs if isinstance(d, TargetDetailsScreen))
+    return str(details.query_one("#detail-body", Static).content)
+
+
+def test_the_details_show_owner_and_share_of_an_own_target_only(serve, wait_until):
+    """`i` on an own target lists its `owner` and `share`; on a shared target neither line appears."""
+    async def check():
+        _, url = serve()
+        mine = seed_target(url, _serve.USER, {"type": "ssh", "host": "mine.example",
+                                              "share": [_serve.USER, _serve.PEER]})["id"]
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await fixture_login(app, pilot)
+            await wait_until(pilot, lambda: screen.targets.record(mine) is not None, "the own target",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            screen._open_target_details(mine)
+            body = await details_body(screen, pilot, wait_until)
+            assert f"owner: {_serve.USER}" in body, body
+            assert f"share: {', '.join(sorted([_serve.USER, _serve.PEER]))}" in body, body
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: not any(isinstance(d, TargetDetailsScreen) for d in screen.dialogs),
+                             "details closed")
+            screen._open_target_details("normal")
+            body = await details_body(screen, pilot, wait_until)
+            assert "id: normal" in body and "owner:" not in body and "share:" not in body, body
+    asyncio.run(check())
+
+
+def test_an_own_row_carries_the_own_marker_on_the_targets_tab_at_80_columns(serve, wait_until):
+    """Ruling Q5 (c), placed 2026-12-10: an own target's row on the Targets tab starts its name with `own · `, so the
+    mark survives the name's truncation and shows at 80x24; a shared row has no mark, and the free-text filter still
+    matches names only, not the mark."""
+    async def check():
+        _, url = serve()
+        seed_target(url, _serve.USER, {"type": "ssh", "host": "mine.example", "name": "mine",
+                                       "share": [_serve.USER]})
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(80, 24)) as pilot:
+            _screen, view = await open_targets(app, pilot, wait_until)
+            await wait_until(pilot, lambda: "own · mine" in view.text, "the own row's mark",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            assert not any("own · " in line for line in view.text.splitlines() if "normal" in line), view.text
+            view.filter_text = "own"
+            view._relayout()
+            await pilot.pause()
+            assert not any(row[1].startswith("g-") for row in view.layout.rows), view.layout.rows
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("size", [(80, 24), (160, 45)])
+def test_the_own_create_form_scrolls_and_squeezes_no_field(serve, wait_until, size):
+    """Ruling Q6 (a): past the window's height the panel scrolls; no field is squeezed away. Moving the focus to each
+    field brings it into view inside the window, where it is the widget shown at its own place (a field whose box
+    has no rows is still sized, but drawn over by the next one)."""
+    async def check():
+        _, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=size) as pilot:
+            await open_targets(app, pilot, wait_until)
+            await pilot.press("a")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "the form",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            form = app.screen
+            await pilot.pause()
+            assert form.own, "both rights: Own preselected"
+            for name in ("target-name", "target-group", "target-tags", "target-host", "target-port", "target-user",
+                         "target-share", "target-save"):
+                widget = form.query_one(f"#{name}")
+                widget.focus()
+                await pilot.pause()
+                region = widget.region
+                assert region.height >= 1 and region.y >= 0 and region.bottom <= size[1], (name, region)
+                shown, _ = form.get_widget_at(region.x + 1, region.y)
+                assert shown is widget, (name, region, shown)
     asyncio.run(check())

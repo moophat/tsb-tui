@@ -88,7 +88,7 @@ def test_name_retries_after_dropping_hint_and_never_becomes_bare_ellipsis():
 def test_help_names_n_new_session_and_a_add_target():
     assert ("n", "New session") in SIDEBAR_KEYS
     assert ("n", "New session") in FLEET_VIEW_KEYS
-    assert ("a", "Targets tab: Add target (needs target.edit)") in FLEET_VIEW_KEYS
+    assert ("a", "Targets tab: Add target (needs target.edit or target.private)") in FLEET_VIEW_KEYS
     assert not any(key == "c" and "new session" in label.lower() for key, label in FLEET_VIEW_KEYS)
     assert "Ctrl+\\ F" in TARGET_REQUIRED and "^\\" not in TARGET_REQUIRED
 

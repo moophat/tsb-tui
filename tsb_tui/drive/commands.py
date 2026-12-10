@@ -599,6 +599,8 @@ class Commands:
         if isinstance(self.d.app.screen, TargetFormScreen):
             self.d.app.pop_screen()
         await self.d.app.push_screen(form, screen.target_saved)
+        # A create's kind is the command's, as the contract reads a create's body: `share` makes it own.
+        form.set_own("share" in definition)
         form.fill(definition)
         if self.d.app.screen_lock.locked or self.d.screen_lock.check():
             raise DriveError("not_available", "the screen is locked")
@@ -621,7 +623,8 @@ class Commands:
             if editing and key == "id":
                 continue  # drive's correlation id is never an edit of the target id
             if key not in cmd:
-                if not editing and key in ("id", "type", "host"):
+                # A create's id is optional: without one the core generates it, as the form's blank Id does.
+                if not editing and key in ("type", "host"):
                     raise DriveError("bad_request", f"{key}: required")
                 continue
             value = cmd[key]
@@ -636,6 +639,16 @@ class Commands:
             if key == "type" and value not in ("ssh", "telnet"):
                 raise DriveError("bad_request", "type: expected ssh or telnet")
             fields[key] = value
+        if "share" in cmd:
+            # An own target's share list: the names beside the caller, who is always on it. It cannot be cleared.
+            # On a create it makes the target own, whose id the core generates: an id beside it is refused.
+            value = cmd["share"]
+            if not isinstance(value, list) or any(
+                    not isinstance(name, str) or not name.strip() or "," in name for name in value):
+                raise DriveError("bad_request", "share: expected a list of usernames, each nonempty and without commas")
+            if not editing and "id" in fields:
+                raise DriveError("bad_request", "id: an own target's id is generated; send no id with share")
+            fields["share"] = value
         return fields
 
     async def _account(self, cmd: dict[str, Any], operation: str) -> dict[str, Any]:
@@ -719,6 +732,9 @@ class Commands:
             raise DriveError(exc.code, exc.message) from None
         except (HttpError, OSError) as exc:
             raise DriveError("request_failed", str(exc)) from None
+        if "share" in changes and "share" not in definition:
+            # A shared target's editor never sends `share` (no move between shared and own).
+            raise DriveError("bad_request", "share: this target is shared and has no share list")
         for key, value in changes.items():
             if value is None:
                 definition.pop(key, None)

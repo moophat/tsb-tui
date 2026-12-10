@@ -105,6 +105,9 @@ TARGET_HEADERS = {"name": "NAME", "type": "TYPE", "group": "GROUP", "tags": "TAG
                   "sessions": "SESSIONS", "can": "YOU CAN"}
 TARGET_DROP_ORDER = ("can", "source", "tags", "sessions", "group")
 TARGET_MAX_WIDTHS = {"name": 32, "type": 8, "group": 16, "tags": 26, "source": 10, "sessions": 12, "can": 8}
+# An own target's row (its record names an `owner`) starts its name with this mark (ruling Q5 (c), placed
+# 2026-12-10): in the NAME cell, so it survives the name's truncation and shows at 80 columns, where SOURCE leaves.
+OWN_MARK = "own · "
 TARGETS_TITLE = "Targets this login may see"
 QUERY_HINT = "/ query the inventory through the broker: type:  tag:  group:  source:"
 GAP = 2
@@ -148,6 +151,7 @@ class TargetEntry:
     source: str
     sessions: str  # `2 ● live`, `1 ○`, or `·`
     can: str  # `attach` where this login sees a live session there, else empty
+    own: bool = False  # an own target: its NAME cell carries `OWN_MARK`; the free-text filter still reads `name`
 
 
 @dataclass(frozen=True)
@@ -189,7 +193,7 @@ class FleetViewModel:
     detail_for: Callable[[str], tuple[str, ...]] | None = None
     buttons_for: Callable[[str], tuple[str, ...]] | None = None
     targets: tuple[TargetEntry, ...] = ()
-    target_edit: bool = False
+    target_edit: bool = False  # the login may write targets (`target.edit` or `target.private`): `a`, `e`, `D`
     targets_count: str | None = None  # `412`, `100+` while another page may follow; None before the first page
     targets_note: str = ""  # why there is no list: the inventory is unavailable
     query_error: str = ""  # the broker's (or the TUI's) refusal of the query, shown in the query line
@@ -315,8 +319,8 @@ def _keep_columns(names: Sequence[str], sizes: Mapping[str, int], drop_order: Se
 
 
 def _target_cells(entry: TargetEntry) -> dict[str, str]:
-    return {"name": entry.name, "type": entry.type, "group": entry.group, "tags": entry.tags,
-            "source": entry.source, "sessions": entry.sessions, "can": entry.can}
+    return {"name": OWN_MARK + entry.name if entry.own else entry.name, "type": entry.type, "group": entry.group,
+            "tags": entry.tags, "source": entry.source, "sessions": entry.sessions, "can": entry.can}
 
 
 def filter_targets(entries: Sequence[TargetEntry], text: str, hosts: Mapping[str, str]) -> list[TargetEntry]:

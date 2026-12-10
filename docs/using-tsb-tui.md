@@ -414,8 +414,10 @@ Most targets are routers, switches and consoles, not Linux.
 ## 11. Targets: add, edit, delete
 
 A target is a device or server TSB can open a session on. You can add, change and remove targets from the TUI or from
-`drive`. In the TUI this needs the `target.edit` permission on your login: without it, `a`, `e` and `D` do nothing. The core, not the client, decides what your login may see and change; when it refuses, it
-says why and the client shows its message.
+`drive`. A target is **shared** (the policy decides who sees it) or **your own** (only you and the people you share it
+with see it). In the TUI, `target.edit` on your login writes shared targets and `target.private` writes your own; with
+neither, `a`, `e` and `D` do nothing. The core, not the client, decides what your login may see and change; when it
+refuses, it says why and the client shows its message.
 
 **In the TUI.** The side panel's Targets list is the first thing you see after login (`Ctrl-\` then `f` shows or hides
 the panel). For the full list, open the full view (`Ctrl-\` then `F`) and press `Tab` to the Targets tab. Then:
@@ -429,7 +431,12 @@ the panel). For the full list, open the full view (`Ctrl-\` then `F`) and press 
 
 The form asks for:
 
-- **Id** (required): the target's name in TSB.
+- **Kind**: Own or Shared. With both permissions you choose, Own first; with one, the kind is that one's and the form
+  says so. An edit keeps the target's kind: a target never moves between shared and own, and its owner never changes.
+- **Id** (shared only, optional): the target's name in TSB. Left blank, TSB makes one starting `g-`; you cannot type
+  an id starting `g-` yourself. Your own targets always get an id TSB makes, so the form has no Id for them.
+- **Share with** (own only, optional): comma-separated user names, none of them empty. You are always on the list
+  and cannot be taken off it.
 - **Type** (required): SSH or Telnet.
 - **Name** and **Group** (both optional).
 - **Tags** (optional): comma-separated, none of them empty.
@@ -441,8 +448,12 @@ Press **Save target**. If the core refuses, the form stays open with everything 
 shown under it. `Esc` cancels. After a save the Targets tab selects the target.
 
 **Only TSB's own targets can be changed.** A target that another source discovered (the Source column on the Targets
-tab says which) cannot be edited or deleted here; the tab says it comes from that source. Targets you add go into TSB's
-own source, `tsb`.
+tab says which) cannot be edited or deleted here; the tab says it comes from that source. Shared targets you add go into
+TSB's own source, `tsb`.
+
+**Your own targets.** Their names start with `own · ` on the Targets tab, and `i` shows their `owner` and `share`. Only
+their owner edits or deletes them, with `target.private`; the others on the list see and use them, and `e` or `D` tells
+them whose the target is.
 
 **Credentials are separate.** The form saves the target, never its password or key. After you save, press `l` on the
 Targets tab to save a login for the target (`Space` marks several first). If you do not, TSB asks for the login when you
@@ -451,13 +462,17 @@ connect.
 **In `drive`.** Three commands, fields as in [GUIDE.md section 5](../tsb_tui/drive/GUIDE.md#5-commands):
 
     {"op":"target_new","id":"<target-id>","type":"ssh","host":"<host>"}
+    {"op":"target_new","type":"ssh","host":"<host>","share":["<user>"]}
     {"op":"target_edit","target":"<target-id>","group":"core","tags":["prod"]}
     {"op":"target_delete","target":"<target-id>","confirm":true}
 
-- `target_new`: `id`, `type` (`ssh` or `telnet`) and `host` are required; `name`, `group`, `tags` (a list), `port` and
-  `user` (SSH only) are optional. Here `id` is the new target's id.
+- `target_new`: `type` (`ssh` or `telnet`) and `host` are required; `id`, `name`, `group`, `tags` (a list), `port`,
+  `user` (SSH only) and `share` (a list of user names) are optional. Here `id` is the new target's id; without one,
+  TSB makes it (the answer's `target.id`). `share` makes the target your own, you always on its list (`[]` for you
+  alone); your own target's id is always made by TSB, so `id` beside `share` is `bad_request`.
 - `target_edit`: `target` is the id; every other field is optional and an absent field keeps its value. `null` clears
-  `name`, `group`, `tags`, `port` or `user`; `null` for `type` or `host` is `bad_request`.
+  `name`, `group`, `tags`, `port` or `user`; `null` for `type`, `host` or `share` is `bad_request`. `share` changes who
+  sees your own target (you stay on it); on a shared target it is `bad_request`.
 - `target_delete`: `target` and `confirm: true`. Without `confirm: true` the answer is `bad_request` and nothing is
   sent.
 - Each answers with the `target` record the core returned, or with the core's error code and message. Drive does not

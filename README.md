@@ -129,7 +129,8 @@ before you run `drive` for an agent.
 
 **Targets** ([guide section 11](docs/using-tsb-tui.md#11-targets-add-edit-delete))
 - List and query the inventory on the Targets tab (`type:ssh tag:prod group:core source:nmaa`).
-- Add (`a`), edit (`e`) and delete (`D`) a target (`n` is New session). This needs the `target.edit` permission on your login. Drive has
+- Add (`a`), edit (`e`) and delete (`D`) a target (`n` is New session): a shared one with the `target.edit` permission on
+  your login, your own (seen only by you and the names you share it with) with `target.private`. Drive has
   `target_new`, `target_edit` and `target_delete` ([GUIDE.md section 5](tsb_tui/drive/GUIDE.md#5-commands)).
 
 **Logins and the vault**
@@ -503,8 +504,9 @@ keys start in the Targets filter.
   connection carries one session, so reuse is greyed there). Every string from a target record is drawn as text:
   markup stays literal and a control character (an escape included) shows as its Unicode control picture. A
   New session on a typed id reads `GET /targets/{id}` first, for its type. `tsb-tui drive` has the same two reads as
-  commands, `targets` and `new` (`tsb-tui drive --guide`). With the `target.edit` permission, `a`, `e` and `D` add,
-  edit and delete a target (`tsb_tui/screens/target_form.py`); drive has `target_new`, `target_edit` and `target_delete`.
+  commands, `targets` and `new` (`tsb-tui drive --guide`). With the `target.edit` permission (shared targets) or
+  `target.private` (your own, with a share list), `a`, `e` and `D` add, edit and delete a target
+  (`tsb_tui/screens/target_form.py`); drive has `target_new`, `target_edit` and `target_delete`.
 * **Mouse and touch.** A single click or tap acts on every piece of chrome: the rail, the sidebar, the status row's
   hints (the full view's and Pan's too) and the dialogs' buttons. The wheel moves through the sidebar and the
   view; over the canvas it goes to the session only when the session asked for the mouse and this client holds

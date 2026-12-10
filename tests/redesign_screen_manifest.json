@@ -423,6 +423,60 @@
       "baseline_160x45": "target-details-160x45.svg"
     },
     {
+      "id": "target-form-own-edit",
+      "screen_class": "TargetFormScreen",
+      "module": "tsb_tui.screens.target_form",
+      "state": "own-edit",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "F",
+        "tab",
+        "down",
+        "down",
+        "down",
+        "e"
+      ],
+      "expect": {
+        "texts": [
+          "Edit target",
+          "Kind \u00b7 Own"
+        ]
+      },
+      "baseline_80x24": "target-form-own-edit-80x24.svg",
+      "baseline_160x45": "target-form-own-edit-160x45.svg"
+    },
+    {
+      "id": "target-details-own",
+      "screen_class": "TargetDetailsScreen",
+      "module": "tsb_tui.screens.target_details",
+      "state": "own-details",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "F",
+        "tab",
+        "down",
+        "down",
+        "down",
+        "i"
+      ],
+      "expect": {
+        "texts": [
+          "owner: fixture-user",
+          "share: fixture-peer, fixture-user"
+        ]
+      },
+      "baseline_80x24": "target-details-own-80x24.svg",
+      "baseline_160x45": "target-details-own-160x45.svg"
+    },
+    {
       "id": "whos-here",
       "screen_class": "WhosHereScreen",
       "module": "tsb_tui.screens.whos_here",
