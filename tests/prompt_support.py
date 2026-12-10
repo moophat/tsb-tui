@@ -7,6 +7,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from textual.css.query import NoMatches
+
 from tsb_tui.app import TsbTuiApp
 from tsb_tui.screens.terminal import TerminalScreen
 
@@ -46,10 +48,19 @@ async def open_stub_terminal(app: TsbTuiApp, pilot, wait_until: Callable, *, fro
 
 async def click_laid_out(pilot, wait_until: Callable, selector: str) -> None:
     """Click a widget once it has a place on screen. A prompt appears the moment its frame is applied, and
-    its layout follows a refresh later: a click before that lands on whatever is underneath."""
+    its layout follows a refresh later: a click before that lands on whatever is underneath. A widget mounted
+    a moment ago may not have composed its children yet (that runs in its own message loop), so a selector
+    that matches nothing yet is waited for too."""
     screen = pilot.app.screen
-    await wait_until(pilot, lambda: screen.query_one(selector).region.width > 0 and
-                     screen.query_one(selector).display, f"{selector} to be laid out")
+
+    def laid_out() -> bool:
+        try:
+            widget = screen.query_one(selector)
+        except NoMatches:
+            return False
+        return widget.region.width > 0 and widget.display
+
+    await wait_until(pilot, laid_out, f"{selector} to be laid out")
     await pilot.pause()
     await pilot.click(selector)
 
