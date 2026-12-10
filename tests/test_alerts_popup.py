@@ -122,17 +122,33 @@ def test_dismiss_removes_one_popup_and_the_alert_stays_active(wait_until) -> Non
 
 def test_a_popup_still_composing_is_clicked_once_its_choices_exist(wait_until, monkeypatch) -> None:
     """A popup is in the screen's DOM from the moment it is mounted, but its lines and choices are composed a moment
-    later, in its own message loop. A click that waits only for the popup must wait for its choice too: held here for
-    0.3 s, the window that a busy run leaves open now and then."""
+    later, in its own message loop. A click that waits only for the popup must wait for its choice too: composition
+    is held here until the click's own first check has seen the choice missing, the window a busy run leaves open
+    now and then, whatever the timing."""
     pre_process = AlertPopup._pre_process
+    gate: dict[str, asyncio.Event] = {}
+    seen: list[bool] = []
 
     async def composing_late(self) -> bool:
-        await asyncio.sleep(0.3)
+        await gate["composed"].wait()
         return await pre_process(self)
 
     monkeypatch.setattr(AlertPopup, "_pre_process", composing_late)
 
+    async def first_check_releases(pilot, predicate, what: str, timeout_s: float = 10.0) -> None:
+        def check() -> bool:
+            if gate["composed"].is_set():
+                return predicate()
+            try:
+                seen.append(predicate())
+                return seen[-1]
+            finally:
+                gate["composed"].set()  # whatever the first check did, composition goes on
+
+        await wait_until(pilot, check, what, timeout_s)
+
     async def _check() -> None:
+        gate["composed"] = asyncio.Event()
         stub = _stub()
         with StubServer(stub) as url:
             app = TsbTuiApp(url)
@@ -141,7 +157,8 @@ def test_a_popup_still_composing_is_clicked_once_its_choices_exist(wait_until, m
                 stub.push_alert(_alert("a1", "vt_unavailable"))
                 await wait_until(pilot, lambda: len(_popups(screen)) == 1, "the popup")
                 assert not screen.query("AlertPopup Choice"), "the popup's choices were composed at once"
-                await click_laid_out(pilot, wait_until, "AlertPopup Choice")  # Dismiss
+                await click_laid_out(pilot, first_check_releases, "AlertPopup Choice")  # Dismiss
+                assert seen == [False], "the click's first check found the choice already there"
                 await wait_until(pilot, lambda: not _popups(screen), "the dismissal")
                 stub.alerts_stop.set()
 
