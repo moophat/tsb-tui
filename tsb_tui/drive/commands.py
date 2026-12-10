@@ -590,14 +590,15 @@ class Commands:
         return answer
 
     async def _target_form(self, definition: dict, *, editing: bool, stored: dict | None = None,
-                           confirm: bool = False) -> dict[str, Any]:
-        """Fill the target form with `definition` and save it. An edit's form opens on the `stored` definition, as a
-        person's editor does, so `vendor` and `prompt_pattern` are sent only when the command changed them. `confirm`
-        is the person's Save anyway: a pattern the TUI cannot build is sent as given."""
+                           effective: str | None = None, confirm: bool = False) -> dict[str, Any]:
+        """Fill the target form with `definition` and save it. An edit's form opens on the `stored` definition and the
+        record's `effective` pattern, as a person's editor does, so `vendor` and `prompt_pattern` are sent only when the
+        command changed them. `confirm` is the person's Save anyway: a pattern the TUI cannot build is sent as given."""
         from ..screens.target_form import PatternWarning, TargetFormScreen
 
         screen = self._screen()
-        form = TargetFormScreen(stored if editing else None)
+        client, generation = self.d.app.client, self.d.app._login_gen
+        form = TargetFormScreen(stored if editing else None, effective=effective)
         # A refused drive write leaves its form visible, just like a person's Save. Replace that
         # form on the next explicit write rather than stacking another over it.
         if isinstance(self.d.app.screen, TargetFormScreen):
@@ -606,6 +607,8 @@ class Commands:
         # A create's kind is the command's, as the contract reads a create's body: `share` makes it own.
         form.set_own("share" in definition)
         await form.ready()  # the vendor choices are the core's catalogue, read before the vendor is set
+        if client is not self.d.app.client or generation != self.d.app._login_gen:
+            raise DriveError("not_logged_in", "the login changed")  # Login took the form away during the wait
         try:
             form.fill(definition)
         except ValueError as exc:
@@ -755,6 +758,8 @@ class Commands:
         changes = self._target_fields(cmd, editing=True)
         try:
             definition = await asyncio.to_thread(self.d.app.client.get_target_definition, target)
+            # The record, for its effective pattern (shown, never sent).
+            record = await asyncio.to_thread(self.d.app.client.get_target, target)
         except ApiError as exc:
             raise DriveError(exc.code, exc.message) from None
         except (HttpError, OSError) as exc:
@@ -770,7 +775,9 @@ class Commands:
                 definition[key] = value
         if definition["type"] == "telnet":
             definition.pop("user", None)
-        return await self._target_form(definition, editing=True, stored=stored, confirm=cmd.get("confirm") is True)
+        return await self._target_form(definition, editing=True, stored=stored,
+                                       effective=record.get("effective_prompt_pattern"),
+                                       confirm=cmd.get("confirm") is True)
 
     async def op_target_delete(self, cmd: dict[str, Any]) -> dict[str, Any]:
         if self.d.app.screen_lock.locked or self.d.screen_lock.check():

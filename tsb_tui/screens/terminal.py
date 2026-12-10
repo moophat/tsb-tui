@@ -1619,13 +1619,15 @@ class TerminalScreen(Screen):
                 self._mark_fleet_dirty()
             return
         if command == CMD_TARGET_EDIT:
-            client = self.app.client
+            client, generation = self.app.client, self.app._login_gen
 
             def read(target_id: str) -> tuple[dict, dict]:
                 # The editable definition, and the record for its effective pattern (shown, never sent).
                 return client.get_target_definition(target_id), client.get_target(target_id)
 
             def edit(read_back: tuple[dict, dict]) -> None:
+                if client is not self.app.client or generation != self.app._login_gen:
+                    return  # the login that asked has ended: its target is never shown to the next one
                 definition, record = read_back
                 self.app.push_screen(TargetFormScreen(definition, effective=record.get("effective_prompt_pattern")),
                                      self.target_saved)

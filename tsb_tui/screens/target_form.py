@@ -271,11 +271,14 @@ class TargetFormScreen(ModalScreen[dict | None]):
         await self._catalogue_done.wait()
 
     async def _load_catalogue(self) -> None:
+        client, generation = self.app.client, self.app._login_gen
         try:
             vendors = await vendor_catalogue(self.app)
         except (ApiError, HttpError, OSError, ValueError, KeyError, TypeError) as exc:
             # The control stays disabled with the reason; the rest saves without `vendor`.
             self._catalogue_error = as_text(exc.message if isinstance(exc, ApiError) else str(exc))
+            if isinstance(exc, ApiError) and exc.status == 401:
+                self.app.notify_api_error(exc, client=client, generation=generation)  # the login ended, not the list
             vendors = None
         finally:
             self._catalogue_done.set()
@@ -284,19 +287,19 @@ class TargetFormScreen(ModalScreen[dict | None]):
         if vendors is None:
             self._show_prompt()
             return
-        try:
-            select = self.query_one("#target-vendor", Select)
-        except NoMatches:
-            return  # the form closed while the catalogue was read
         self._vendors = vendors
         options = [(NO_VENDOR_LABEL, NO_VENDOR), *((as_text(vendor), vendor) for vendor in vendors)]
         if self._initial_vendor != NO_VENDOR and self._initial_vendor not in vendors:
             # A vendor this release lacks is the selected value, kept unless the person changes it.
             options.append((as_text(self._initial_vendor), self._initial_vendor))
-        select.set_options(options)
-        self._vendor_ready = True
-        self._select_vendor(self._wanted_vendor)
-        select.disabled = False
+        try:
+            select = self.query_one("#target-vendor", Select)
+            select.set_options(options)
+            self._vendor_ready = True
+            self._select_vendor(self._wanted_vendor)
+            select.disabled = False
+        except NoMatches:
+            return  # the form closed while the catalogue was read, or is being taken away (Login after a 401)
 
     def _vendor_offered(self, vendor: str) -> bool:
         return vendor == NO_VENDOR or vendor in self._vendors or vendor == self._initial_vendor
@@ -318,14 +321,17 @@ class TargetFormScreen(ModalScreen[dict | None]):
 
     async def _read_template(self, vendor: str) -> None:
         """The vendor's template, read from the core (the surface never holds a list of its own)."""
+        client, generation = self.app.client, self.app._login_gen
         try:
-            template = await asyncio.to_thread(self.app.client.get_vendor_prompt_template, vendor)
+            template = await asyncio.to_thread(client.get_vendor_prompt_template, vendor)
             self._templates[vendor] = template["prompt_pattern"]
         except ApiError as exc:
             if exc.code == "vendor_template_not_found":
                 self._templates[vendor] = None
             else:
                 self._template_errors[vendor] = as_text(exc.message)
+                if exc.status == 401:
+                    self.app.notify_api_error(exc, client=client, generation=generation)  # the login ended
         except (HttpError, OSError, ValueError, KeyError, TypeError) as exc:
             self._template_errors[vendor] = as_text(str(exc))
         finally:
@@ -418,7 +424,9 @@ class TargetFormScreen(ModalScreen[dict | None]):
         vendor = self._wanted_vendor
         note = ""
         if self._catalogue_error:
-            note = f"Vendors unavailable: {self._catalogue_error}. The target saves without a vendor."
+            # `vendor` is then omitted: a create has none, and a replace keeps the stored one (target-write step 3).
+            kept = "The target saves without a vendor." if self.edit_id is None else "The target's vendor stays as it is."
+            note = f"Vendors unavailable: {self._catalogue_error}. {kept}"
         elif not self._vendor_ready:
             note = "reading the vendors…"
         elif vendor != NO_VENDOR and (vendor not in self._vendors or self._templates.get(vendor, "") is None):

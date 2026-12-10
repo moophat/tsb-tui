@@ -444,8 +444,9 @@ The form asks for:
 - **Port** (optional): a whole number from 1 to 65535; blank means the default for the type.
 - **Account** (optional, SSH only): the device user name. It is not a secret.
 - **Vendor** (optional): one of the vendors TSB's release knows, or No vendor. The list comes from TSB, read once per
-  login; if TSB cannot give it, the form says why and the target saves without a vendor. A vendor this release has no
-  template for (one set by an import or an older release) stays selected, with a note, until you change it.
+  login; if TSB cannot give it, the form says why: a new target saves without a vendor, and an edited one keeps the
+  vendor it has. A vendor this release has no template for (one set by an import or an older release) stays selected,
+  with a note, until you change it.
 - **Prompt pattern**: how TSB finds the device's prompt (the prompt marks, and drive's send gate).
   - **Follow the vendor's template**: the pattern is the vendor's, and changes when TSB's release changes it.
   - **Own pattern**: your own pattern, typed below. Chosen while following, it starts from the template's text.
