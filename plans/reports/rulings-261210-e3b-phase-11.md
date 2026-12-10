@@ -52,3 +52,11 @@ orchestrator. The track-tui rows for these capabilities are the orchestrator's t
 | G12 | Drive's `vendor` outside the catalogue, or any `vendor` change while the catalogue is unreadable: `bad_request`, as built (drive drives the form). |
 | G13 | Q7's read happens lazily, at the first form open or drive target write, and is kept for the login: as built; it is still once per login. |
 | G14 | The readings listed under the worker's question 7 (the single-template read on pick and for the record's vendor, a 404 shown as "no template"; the vendor select with "No vendor" first, then the core's order; Follow preselected on a create; drive `prompt_pattern` string, `""`, absent and `null` as built; `vendor: null` clears it): confirmed. |
+
+## Phase 02's review (Codex, 2026-12-10 20:2x: 0 blockers, 3 should-fix), ruled 20:3x
+
+| # | Ruling |
+|---|---|
+| G12 (refined) | An explicit drive `vendor` equal to the target's stored vendor is the unchanged value, allowed, even when the catalogue lacks it; any other vendor outside the catalogue is `bad_request`. A test pins both. |
+| G15 | Q7/G13's "once per login" caches a successful catalogue read only. A failed read disables the control with its reason (Q7 (i)) and is tried again at the next form open, so a passing 503 does not disable vendors for the whole login. A test pins it. |
+| G16 | Follow → Own with the template read still pending: when the template arrives and the person has typed nothing into the field, the field is filled with it (G11). A test with a delayed template response pins it. |
