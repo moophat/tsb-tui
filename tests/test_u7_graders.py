@@ -233,12 +233,13 @@ def test_target_import_key_file_report(serve, wait_until, screen_text, tmp_path)
             await previewed(pilot, wait_until, screen, path)
             assert rows(screen, "import-issues") == [
                 (str(valid["locator"]["index"]), valid["locator"].get("name", ""), valid["kind"], valid["reason"], "")]
-            assert "key_file_reference" in screen_text(app)
+            await wait_until(pilot, lambda: "key_file_reference" in screen_text(app), "the issue drawn")
             app.pop_screen()
 
             served["issue"] = invalid
             screen = await open_import(app, pilot, wait_until, login=False)
             await previewed(pilot, wait_until, screen, path)
+            await wait_until(pilot, lambda: "key_file_reference" in screen_text(app), "the issue drawn")
             shown = screen_text(app) + "".join("".join(row) for row in rows(screen, "import-issues"))
             assert "key_file_reference" in shown
             assert invalid["path"] not in shown

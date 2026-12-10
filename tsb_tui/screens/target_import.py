@@ -48,6 +48,7 @@ QUIT_ABORT_WAIT_S = 2.0
 STATE_NAME = "imports.json"
 VIEWS = {"choose": "import-choose", "preview": "import-preview-view", "org-class": "import-org-view",
          "result": "import-result-view", "progress": "import-progress-view", "resume": "import-resume-view"}
+CRASHED = "The import request failed: {kind}: {text}. Nothing was confirmed; preview again."
 PREVIEW_AGAIN = ("This preview no longer holds: the file changed, it expired, or it was aborted. Preview again.")
 
 
@@ -97,10 +98,12 @@ class Answer:
     status: int | None = None
     progress: dict | None = None
     local: bool = False
+    crashed: bool = False
 
 
-def _ask(call: Callable[[], dict]) -> Answer:
-    """Run one request (in a worker thread) and keep only what the screen shows of its answer."""
+def _ask(call: Callable[[], dict], *, carries_export: bool = False) -> Answer:
+    """Run one request (in a worker thread) and keep only what the screen shows of its answer. A request that carried
+    the export and raised anything else crashed: that is no answer, and only its type and words are kept."""
     try:
         return Answer(call())
     except ExportRefused as exc:
@@ -111,6 +114,11 @@ def _ask(call: Callable[[], dict]) -> Answer:
                       progress=progress if isinstance(progress, dict) else None)
     except (HttpError, OSError) as exc:
         return Answer(code="request_failed", message=str(exc))
+    except Exception as exc:
+        if not carries_export:
+            raise
+        # Never the exception: its traceback holds the frames that held the export.
+        return Answer(code="request_failed", message=CRASHED.format(kind=type(exc).__name__, text=exc), crashed=True)
 
 
 # -- the import IDs kept across a restart --
@@ -589,7 +597,7 @@ class TargetImportScreen(Screen):
         client = self.app.client
         self._start()
         answer = await asyncio.to_thread(_ask, lambda: _with_export(
-            path, limit, lambda data: client.preview_import(fmt, data, share=share)))
+            path, limit, lambda data: client.preview_import(fmt, data, share=share)), carries_export=True)
         if answer.value is not None:
             preview = answer.value
             token = preview.pop("preview_token")
@@ -627,7 +635,7 @@ class TargetImportScreen(Screen):
 
         self._start()
         for attempt in (1, 2):
-            answer = await asyncio.to_thread(_ask, lambda: _with_export(held.path, limit, send))
+            answer = await asyncio.to_thread(_ask, lambda: _with_export(held.path, limit, send), carries_export=True)
             while unkept:
                 _unkept(app, held.import_id, unkept.pop())
             if unlock and attempt == 1 and answer.code in UNLOCK_CODES:
@@ -652,6 +660,14 @@ class TargetImportScreen(Screen):
             self._held = None
             self._show("choose")
             self._say(PREVIEW_AGAIN)
+        elif answer.crashed:
+            # Nothing says what the core did: the preview is dropped and its abort sent behind, as on leaving. An
+            # abort never undoes a commit the core recorded, and the ID kept before sending stays until one answers
+            # aborted.
+            self._held = None
+            self._show("choose")
+            self._say(answer.message)
+            self.app.run_worker(_abort_left(self.app, held), exclusive=False)
         elif answer.progress is not None:
             other = answer.progress.get("import_id")
             if other == held.import_id:
