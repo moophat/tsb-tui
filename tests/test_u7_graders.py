@@ -19,7 +19,7 @@ from workspace_support import fixture_login, open_here
 from tsb_tui.app import TsbTuiApp
 from tsb_tui.screens.fleet_view import TAB_SESSIONS
 from tsb_tui.screens.whos_here import WhosHereScreen
-from tsb_tui.widgets.status_row import build_pieces
+from tsb_tui.widgets.sidebar import SidebarEntry
 
 CONTRACT = Path(__file__).resolve().parents[1] / "contract"
 
@@ -74,17 +74,31 @@ def test_target_private_session_disclosure(serve, wait_until, screen_text):
             async def views(step: str) -> None:
                 """Every session view, each showing the ID and nothing else of the target."""
                 await pilot.pause()
+
+                def sidebar() -> str:
+                    return "\n".join(screen.sidebar.render_line(y).text for y in range(screen.sidebar.size.height))
+
+                def sidebar_names() -> str:
+                    """The name each sidebar session row is drawn from (a narrow row cuts it to fit, `…` at the
+                    least); the painted sidebar is checked below for the rest of the target."""
+                    model = screen.sidebar.model
+                    return "\n".join(item.target if isinstance(item, SidebarEntry) else model.record_fields(item)[0]
+                                     for _group, items in model.groups for item in items)
+
+                screen.open_sidebar(pane="sessions")
+                await wait_until(pilot, lambda: hidden in sidebar_names(), f"{step}: the sidebar's sessions")
                 texts = {
                     "the attached pane": str(screen.query_one("#canvases").border_title),
-                    # The status row's session name is the first word to give way when its hints fill the row:
-                    # read the row laid out wide enough to hold the name; the painted row is checked below.
-                    "the status row": "".join(piece.text for piece in build_pieces(screen.status._inputs, 400)),
-                    "the sidebar": "\n".join(screen.sidebar.render_line(y).text
-                                             for y in range(screen.sidebar.size.height)),
+                    # The name the status row gives the session wherever it shows one: on this recorded session the
+                    # recording notice takes its place (D24), and a narrow row drops it first; the painted row is
+                    # checked below for the rest of the target.
+                    "the status row": screen.status_inputs().session,
+                    "the sidebar's session rows": sidebar_names(),
                 }
                 for view, text in texts.items():
                     assert hidden in text, (step, view, text)
                 texts["the status row as painted"] = screen.status.text
+                texts["the sidebar as painted"] = sidebar()
                 texts["the workspace"] = screen_text(app)
                 screen.open_fleet_view(TAB_SESSIONS)
                 screen.fleet.filter_mode = "all"
