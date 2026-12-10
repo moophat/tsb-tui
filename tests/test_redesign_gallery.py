@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -19,6 +20,12 @@ from tsb_tui.app import TsbTuiApp
 from tsb_tui.screens.terminal import TerminalScreen
 
 MANIFEST_PATH = Path(__file__).parent / "redesign_screen_manifest.json"
+# The entries that show an own target: the fixture server holds one, owned by the fixture user and shared with the
+# peer, stored as its own create stores one but with a fixed ID (a created one's is random). Its ID sorts fourth on the
+# Targets tab (`down` three times).
+OWN_TARGET_ENTRIES = ("target-form-own-edit", "target-details-own")
+OWN_DEFINITION = {"id": "g-aaaaaaaaaaaaaaaaaaaaaaaaaa", "type": "ssh", "name": "core router 01", "group": "lab",
+                  "tags": ["router"], "host": "192.0.2.90", "port": 22, "share": sorted([_serve.USER, _serve.PEER])}
 COMMITTED_SNAP_DIR = Path(__file__).parent / "snapshots" / "redesign-p6"
 _REGEN_DIR = os.environ.get("TSB_TUI_SNAPSHOT_DIR")
 SIZES = [(80, 24), (160, 45)]
@@ -317,6 +324,14 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
         }
         for tid in _serve_app.targets:
             _serve_app.targets[tid]["discovered_by"] = "tsb"
+        if entry_id in OWN_TARGET_ENTRIES:
+            own_id = OWN_DEFINITION["id"]
+            _serve_app.target_definitions[own_id] = dict(OWN_DEFINITION)
+            _serve_app.targets[own_id] = {
+                **OWN_DEFINITION, "share": list(OWN_DEFINITION["share"]), "owner": _serve.USER,
+                "discovered_by": "private-" + hashlib.sha256(_serve.USER.encode()).hexdigest()[:32],
+                "last_seen": _serve.SEEN}
+            _serve_app.private_owners[own_id] = {"owner": _serve.USER, "share": list(OWN_DEFINITION["share"])}
         monkeypatch.setenv("TSB_TUI_MOTION_LEVEL", "none")
         app = TsbTuiApp(url)
         app.animation_level = "none"
@@ -374,7 +389,8 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
                         )
                         await pilot.pause(0.05)
 
-                    if step == "D" and getattr(app.screen, "targets", None) is not None:
+                    if (step == "D" or (step == "down" and entry_id in OWN_TARGET_ENTRIES)) and getattr(
+                            app.screen, "targets", None) is not None:
                         await wait_until(
                             pilot,
                             lambda: (
@@ -454,7 +470,7 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
                 s = _normalize_svg(s)
                 if entry_id == "account-form" and size == (160, 45):
                     s = _mask_account_buttons(s)
-                elif entry_id in ("target-form", "confirm-delete-target") and size == (160, 45):
+                elif entry_id in ("target-form", "target-form-own-edit", "confirm-delete-target") and size == (160, 45):
                     s = _mask_status_row(s)
                 return s
 
