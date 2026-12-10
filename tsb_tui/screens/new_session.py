@@ -1030,11 +1030,15 @@ class NewSessionScreen(Screen):
         self._create(target_id, connection, connection_id, None, choice)
 
     def _offer_connection_choice(self, exc: ApiError) -> bool:
-        """Offer the connection ids the broker listed, in its order."""
-        if not isinstance(exc.detail, Mapping):
-            return False
-        candidates = exc.detail.get("connection_ids")
+        """Offer the connection ids the broker listed, in its order. False when the list is missing or malformed: the
+        caller then shows the core's own message."""
+        candidates = exc.detail.get("connection_ids") if isinstance(exc.detail, Mapping) else None
         if not isinstance(candidates, list) or not all(isinstance(item, str) for item in candidates):
+            # An earlier answer's choices go too: one still shown and selectable would send another create.
+            picker = self.query_one("#connection-picker", Select)
+            picker.set_options([])
+            picker.disabled = True
+            self.query_one("#reuse-box").display = False
             return False
         self.query_one("#new-session-error", Static).update(
             "several connections could be reused — choose one below")

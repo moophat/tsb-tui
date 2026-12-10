@@ -10,10 +10,12 @@ preselects none, and retries the exact create with whichever one is chosen.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 
 import pytest
 from stub_server import SlowChunkedApp, StubServer
 from textual.widgets import Button, Input, Select
+from textual.widgets.select import InvalidSelectValueError
 from tsb_contract_client import ApiError
 from workspace_support import login, open_new_session
 
@@ -160,6 +162,59 @@ def test_malformed_connection_choices_show_the_core_message(detail, wait_until, 
                 assert not [value for _, value in picker._options if value is not Select.NULL]
                 assert not screen.query_one("#create-button", Button).disabled
                 assert len(stub.creates) == 0
+
+    asyncio.run(_check())
+
+
+class _MalformedLaterChoiceStub(_ListStub):
+    """The first reuse create is answered with the broker's choices; every later create with the 409 again, its
+    `connection_ids` malformed as given."""
+
+    def __init__(self, malformed: dict, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.malformed = malformed
+
+    def http(self, method, path, headers, body):
+        if method == "POST" and path == "/sessions" and self.creates:
+            self.creates.append(body)
+            return 409, [], {"error": {"code": "connection_choice_required", "message": "core says invalid choices",
+                                       **self.malformed}}
+        return super().http(method, path, headers, body)
+
+
+@pytest.mark.parametrize("malformed", [{}, {"connection_ids": "stub-conn-a"}, {"connection_ids": ["stub-conn-a", 3]},
+                                      {"connection_ids": None}])
+def test_a_malformed_choice_after_a_valid_one_clears_the_old_picker(malformed, wait_until, screen_text) -> None:
+    """A valid 409 fills the picker; a second create answered 409 with a malformed list must not leave the first
+    answer's choices on screen: a choice still shown and selectable would send another create for a connection the
+    broker no longer offered."""
+
+    async def _check() -> None:
+        stub = _MalformedLaterChoiceStub(malformed, connection_choice_candidates=["stub-conn-a", "stub-conn-b"],
+                                         recording_on_create=False)
+        with StubServer(stub) as url:
+            app = TsbTuiApp(url, target=TARGET_ID)
+            async with app.run_test(size=(120, 40)) as pilot:
+                await _login_and_open_new_session(app, pilot, wait_until)
+                await pilot.click("#conn-reuse")
+                await pilot.click("#create-button")
+                screen = app.screen
+                picker = screen.query_one("#connection-picker", Select)
+                await wait_until(pilot, lambda: not picker.disabled, "connection choices")
+                assert [value for _, value in picker._options if value is not Select.NULL] == [
+                    "stub-conn-a", "stub-conn-b"]
+
+                await pilot.click("#create-button")
+                await wait_until(pilot, lambda: "core says invalid choices" in screen_text(app), "the core's message")
+                assert len(stub.creates) == 2
+                assert not screen.query_one("#reuse-box").display, "the old choices are still shown"
+                assert picker.disabled
+                assert not [value for _, value in picker._options if value is not Select.NULL]
+                # Selecting an old choice sends nothing: none is left to select.
+                with contextlib.suppress(InvalidSelectValueError):
+                    picker.value = "stub-conn-a"
+                await pilot.pause(0.2)
+                assert len(stub.creates) == 2
 
     asyncio.run(_check())
 
