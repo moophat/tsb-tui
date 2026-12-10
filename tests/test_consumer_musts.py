@@ -191,6 +191,24 @@ CONSUMER_MUSTS: dict[str, list[tuple[str, str]]] = {
         ("test_connection_choice.py", "test_connection_choice_required_offers_candidates_and_retries_with_the_chosen_one"),
         ("test_stale_dialog.py", "test_each_choice_sends_its_own_answer_by_click"),
     ],
+    "target-write: an own create sends `share` with its owner and no `id`; a shared create never sends `share`": [
+        ("test_target_form.py", "test_an_own_create_sends_the_share_list_with_the_caller_and_no_id"),
+        ("test_target_form.py", "test_a_shared_create_with_no_id_gets_a_generated_one_and_a_g_id_is_refused"),
+    ],
+    "target-write: no move between shared and own, no change of owner; a shared replace never sends `share`": [
+        ("test_target_form.py", "test_editing_an_own_target_keeps_its_kind_and_its_owner"),
+    ],
+    "target-write: an own target is written by its owner alone": [
+        ("test_target_form.py", "test_keys_follow_the_target_rights_and_the_owner"),
+        ("test_target_form.py", "test_a_named_non_owner_is_not_offered_edit_or_delete_and_sees_why"),
+    ],
+    "target-write: a refusal is shown in the core's words and the editor keeps its work": [
+        ("test_target_form.py", "test_the_compatibility_refusals_keep_the_form"),
+        ("test_target_form.py", "test_duplicate_keeps_every_field_and_core_message"),
+    ],
+    "target-import security: a session on a target the principal's list does not name shows the target's ID only": [
+        ("test_u7_graders.py", "test_target_private_session_disclosure"),
+    ],
 }
 
 

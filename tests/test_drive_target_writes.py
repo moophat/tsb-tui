@@ -6,8 +6,17 @@ import asyncio
 import pytest
 from drive_support import Rig
 from textual.widgets import Input
+from tsb_contract_client import Client
+from tsbc import _serve
 
 from tsb_tui.screens.target_form import TargetFormScreen
+
+
+def seed_target(url, user, definition):
+    """A target made through the core's own route as `user`: own when `definition` carries `share`."""
+    client = Client(url)
+    client.login(user, _serve.PASSWORD)
+    return client.create_target(definition)
 
 
 async def create(rig, **fields):
@@ -142,4 +151,36 @@ def test_drive_target_writes_while_locked_send_nothing_and_queue_no_form(serve, 
             assert not await rig.app_call(lambda: isinstance(rig.app.screen, TargetFormScreen))
             assert "locked-target" not in server.targets
 
+    asyncio.run(check())
+
+
+def test_drive_edits_an_own_targets_share_list_and_the_caller_stays_on_it(serve, tmp_path):
+    """`share` on target_edit names who else sees an own target; the caller stays on the list whatever is sent, and
+    an absent `share` keeps the list. A null `share`, a malformed one, or `share` on a shared target is bad_request
+    and nothing is written."""
+    async def check():
+        server, url = serve()
+        mine = seed_target(url, _serve.USER, {"type": "ssh", "host": "mine.example", "share": [_serve.USER]})["id"]
+        seed_target(url, _serve.USER, {"id": "shared-row", "type": "ssh", "host": "shared.example"})
+        both = sorted([_serve.USER, _serve.PEER])
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            shared = await rig.cmd("target_edit", target=mine, share=[_serve.PEER])
+            assert shared["ok"], shared
+            puts = [body for m, p, body in server.requests if (m, p) == ("PUT", f"/targets/{mine}")]
+            assert puts[-1]["share"] == [_serve.USER, _serve.PEER], puts[-1]
+            assert shared["target"]["owner"] == _serve.USER and shared["target"]["share"] == both
+            kept = await rig.cmd("target_edit", target=mine, name="Kept")
+            assert kept["ok"], kept
+            assert server.target_definitions[mine]["share"] == both
+            assert server.target_definitions[mine]["name"] == "Kept"
+            before = list(server.requests)
+            for command in ({"target": mine, "share": None}, {"target": mine, "share": "fixture-peer"},
+                            {"target": mine, "share": [""]}, {"target": mine, "share": ["a,b"]},
+                            {"target": "shared-row", "share": [_serve.PEER]}):
+                refused = await rig.cmd("target_edit", **command)
+                assert not refused["ok"] and refused["error"] == "bad_request", (command, refused)
+            assert not any(m in ("PUT", "POST", "DELETE") for m, _, _ in server.requests[len(before):])
+            assert server.target_definitions[mine]["share"] == both
+            assert "share" not in server.target_definitions["shared-row"]
     asyncio.run(check())
