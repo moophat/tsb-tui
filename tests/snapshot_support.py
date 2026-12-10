@@ -1,4 +1,7 @@
-"""Shared capture helper: wait bounded until consecutive frames are identical."""
+"""Shared capture helper: wait bounded until consecutive frames are identical.
+
+Set TSB_TUI_SNAPSHOT_DIR to regenerate gallery SVGs in that directory.
+"""
 from __future__ import annotations
 
 import difflib
@@ -10,6 +13,8 @@ from pathlib import Path
 from textual.widgets import Button, Input
 
 from tsb_tui.widgets.canvas import Canvas
+
+_REGEN_ENV = {name: value for name, value in os.environ.items() if name.startswith("TSB_TUI_")}
 
 
 def _pending_canvas_paints(app) -> list[tuple[Canvas, float]]:
@@ -131,7 +136,7 @@ async def settle_snapshot(
     assert len(settled) > 500, f"{path.name} is suspiciously small ({len(settled)} bytes)"
 
     if regen_env:
-        val = os.environ.get(regen_env)
+        val = _REGEN_ENV.get(regen_env) if regen_env.startswith("TSB_TUI_") else os.environ.get(regen_env)
         if val:
             dest_dir = Path(val)
             dest_dir.mkdir(parents=True, exist_ok=True)
