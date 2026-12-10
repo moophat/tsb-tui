@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from drive_support import Rig
@@ -531,6 +533,100 @@ def test_a_committed_import_id_is_kept_until_a_complete_result(serve, wait_until
             assert target_import.kept_imports(app) == []
 
     server = None
+    asyncio.run(check())
+
+
+def next_start(app) -> list[str]:
+    """The import IDs a TUI started again would find for this core and login: the state file on disk, read anew."""
+    return target_import.kept_imports(SimpleNamespace(_broker_url=app._broker_url, username=app.username))
+
+
+def test_the_import_id_is_on_disk_before_the_commit_is_answered(serve, wait_until, tmp_path):
+    """The ID is written before the commit leaves: while the core holds the commit (its receipt may already be
+    recorded) without answering, the state file already names it, so a TUI killed at that moment finds the import
+    again at its next start. The written answer then removes it."""
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    arrived, release = threading.Event(), threading.Event()
+
+    def shape(action, status, headers, body):
+        if action == "commit":
+            arrived.set()
+            release.wait(30)
+        return status, headers, body
+
+    async def check():
+        _server, url = serve(ShapedImports(shape))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            import_id = screen.import_id
+            try:
+                screen.query_one("#import-write", Button).press()
+                await wait_until(pilot, arrived.is_set, "the commit held at the core")
+                assert next_start(app) == [import_id]
+            finally:
+                release.set()
+            await wait_until(pilot, lambda: screen.view == "result" and not screen.busy, "the written result")
+            assert next_start(app) == []
+
+    asyncio.run(check())
+
+
+def test_the_unlock_class_is_asked_with_none_chosen_each_time(serve, wait_until, tmp_path):
+    """Save to org… asks the class afresh every time: a class picked, then Back or Esc, and the question opens again
+    with none chosen and its confirm disabled."""
+    path = write_export(tmp_path)
+
+    async def check():
+        server, url = serve(ShapedImports())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            unlock_logins(server)
+            await previewed(pilot, wait_until, screen, path)
+            for leave in ("import-org-back", "escape"):
+                screen.query_one("#import-save-org", Button).press()
+                await wait_until(pilot, lambda: screen.view == "org-class", "the class question")
+                screen.query_one("#import-class-user_unlocked", RadioButton).value = True
+                await wait_until(pilot, lambda: not screen.query_one("#import-org-confirm", Button).disabled,
+                                 "a class chosen")
+                if leave == "escape":
+                    await pilot.press("escape")
+                else:
+                    screen.query_one(f"#{leave}", Button).press()
+                await wait_until(pilot, lambda: screen.view == "preview", "back on the preview")
+                screen.query_one("#import-save-org", Button).press()
+                await wait_until(pilot, lambda: screen.view == "org-class", "the class question again")
+                await pilot.pause()
+                assert screen.query_one("#import-class", RadioSet).pressed_button is None, leave
+                assert not any(button.value for button in screen.query("#import-class RadioButton")), leave
+                assert screen.query_one("#import-org-confirm", Button).disabled, leave
+                screen.query_one("#import-org-back", Button).press()
+                await wait_until(pilot, lambda: screen.view == "preview", "back on the preview")
+
+    asyncio.run(check())
+
+
+def test_a_quit_abort_answered_aborted_forgets_the_kept_import_id(serve, wait_until, tmp_path):
+    """A commit the core refused keeps its ID (vault_locked here); quitting then aborts the preview, and the aborted
+    answer removes the ID from the state file."""
+    path = write_export(tmp_path)
+
+    async def check():
+        server, url = serve(ShapedImports())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            import_id = screen.import_id
+            answer = await screen.commit("save", unlock=False)
+            assert answer.code == "vault_locked" and screen.holds_preview
+            assert next_start(app) == [import_id]
+            await app.action_quit()
+        assert (_serve.USER, import_id) in server.import_aborted
+        assert next_start(app) == []
+
     asyncio.run(check())
 
 
