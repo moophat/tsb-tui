@@ -579,6 +579,13 @@ def test_the_compatibility_refusals_keep_the_form(serve, wait_until, own, status
     asyncio.run(check())
 
 
+async def details_body(screen, pilot, wait_until) -> str:
+    """The open details dialog's text, read once the dialog has registered (its body is composed by then)."""
+    await wait_until(pilot, lambda: any(isinstance(d, TargetDetailsScreen) for d in screen.dialogs), "the details")
+    details = next(d for d in screen.dialogs if isinstance(d, TargetDetailsScreen))
+    return str(details.query_one("#detail-body", Static).content)
+
+
 def test_the_details_show_owner_and_share_of_an_own_target_only(serve, wait_until):
     """`i` on an own target lists its `owner` and `share`; on a shared target neither line appears."""
     async def check():
@@ -591,15 +598,14 @@ def test_the_details_show_owner_and_share_of_an_own_target_only(serve, wait_unti
             await wait_until(pilot, lambda: screen.targets.record(mine) is not None, "the own target",
                              timeout_s=TARGET_FORM_WAIT_S)
             screen._open_target_details(mine)
-            await wait_until(pilot, lambda: isinstance(app.screen, TargetDetailsScreen), "own details")
-            body = str(app.screen.query_one("#detail-body").render())
+            body = await details_body(screen, pilot, wait_until)
             assert f"owner: {_serve.USER}" in body, body
             assert f"share: {', '.join(sorted([_serve.USER, _serve.PEER]))}" in body, body
             await pilot.press("escape")
-            await wait_until(pilot, lambda: app.screen is screen, "details closed")
+            await wait_until(pilot, lambda: not any(isinstance(d, TargetDetailsScreen) for d in screen.dialogs),
+                             "details closed")
             screen._open_target_details("normal")
-            await wait_until(pilot, lambda: isinstance(app.screen, TargetDetailsScreen), "shared details")
-            body = str(app.screen.query_one("#detail-body").render())
+            body = await details_body(screen, pilot, wait_until)
             assert "id: normal" in body and "owner:" not in body and "share:" not in body, body
     asyncio.run(check())
 
@@ -622,4 +628,32 @@ def test_an_own_row_carries_the_own_marker_on_the_targets_tab_at_80_columns(serv
             view._relayout()
             await pilot.pause()
             assert not any(row[1].startswith("g-") for row in view.layout.rows), view.layout.rows
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("size", [(80, 24), (160, 45)])
+def test_the_own_create_form_scrolls_and_squeezes_no_field(serve, wait_until, size):
+    """Ruling Q6 (a): past the window's height the panel scrolls; no field is squeezed away. Moving the focus to each
+    field brings it into view inside the window, where it is the widget shown at its own place (a field whose box
+    has no rows is still sized, but drawn over by the next one)."""
+    async def check():
+        _, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=size) as pilot:
+            await open_targets(app, pilot, wait_until)
+            await pilot.press("a")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "the form",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            form = app.screen
+            await pilot.pause()
+            assert form.own, "both rights: Own preselected"
+            for name in ("target-name", "target-group", "target-tags", "target-host", "target-port", "target-user",
+                         "target-share", "target-save"):
+                widget = form.query_one(f"#{name}")
+                widget.focus()
+                await pilot.pause()
+                region = widget.region
+                assert region.height >= 1 and region.y >= 0 and region.bottom <= size[1], (name, region)
+                shown, _ = form.get_widget_at(region.x + 1, region.y)
+                assert shown is widget, (name, region, shown)
     asyncio.run(check())

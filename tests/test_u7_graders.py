@@ -19,6 +19,7 @@ from workspace_support import fixture_login, open_here
 from tsb_tui.app import TsbTuiApp
 from tsb_tui.screens.fleet_view import TAB_SESSIONS
 from tsb_tui.screens.whos_here import WhosHereScreen
+from tsb_tui.widgets.status_row import build_pieces
 
 CONTRACT = Path(__file__).resolve().parents[1] / "contract"
 
@@ -75,12 +76,15 @@ def test_target_private_session_disclosure(serve, wait_until, screen_text):
                 await pilot.pause()
                 texts = {
                     "the attached pane": str(screen.query_one("#canvases").border_title),
-                    "the status row": screen.status.text,
+                    # The status row's session name is the first word to give way when its hints fill the row:
+                    # read the row laid out wide enough to hold the name; the painted row is checked below.
+                    "the status row": "".join(piece.text for piece in build_pieces(screen.status._inputs, 400)),
                     "the sidebar": "\n".join(screen.sidebar.render_line(y).text
                                              for y in range(screen.sidebar.size.height)),
                 }
                 for view, text in texts.items():
                     assert hidden in text, (step, view, text)
+                texts["the status row as painted"] = screen.status.text
                 texts["the workspace"] = screen_text(app)
                 screen.open_fleet_view(TAB_SESSIONS)
                 screen.fleet.filter_mode = "all"
