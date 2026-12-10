@@ -70,7 +70,7 @@ CMD_END = "end"  # End session… on a row
 CMD_FOLD = "fold"  # `z`: fold the other list
 CMD_BACK = "back"  # Esc in a list: the keys return to the session open here, if there is one
 CMD_OPEN_TARGET = "open_target"  # Enter on a target: New session on it (the full view's own command, same name)
-CMD_TARGET_NEW = "target_new"  # `a` on an empty Targets list: Add target (a `target.edit` holder's)
+CMD_TARGET_NEW = "target_new"  # `a` on an empty Targets list: Add target (a target-write right holder's)
 CMD_RETRY = "retry"  # `r` on a loading error: ask the core again (`arg` names what: targets or sessions)
 CMD_SHOW_ENDED = "show_ended"  # `e` in the Sessions list: show or hide the ended sessions
 CMD_KEYS = "keys"  # `?` on a list: All keys, without the leader (rule 5, 2026-11-21)
@@ -167,7 +167,7 @@ class SidebarModel:
     # The ruled rows' context (2026-11-20): the others word per target, the empty/error states of the two lists,
     # and the ended records behind `e`.
     others: Mapping[str, str] = field(default_factory=dict)  # target id -> `ana on it` / `2 others on it`
-    target_edit: bool = False  # the login holds `target.edit`: the empty Targets list offers `a add one`
+    target_edit: bool = False  # the login holds `target.edit` or `target.private`: the empty list offers `a add one`
     targets_unavailable: bool = False  # the inventory answered 503: `Could not load targets · r retry`
     targets_more_failed: bool = False  # a later page failed (not 401/503): rows stay, count shows no `…`, last line `Could not load more · r retry`
     sessions_loading: bool = False  # the first poll has not landed: `Loading sessions…`
@@ -1771,8 +1771,8 @@ class Sidebar(Widget):
     def _targets_empty_lines(self, inner: int) -> list[Line]:
         """The Targets section's lines when no target is on show: loading, the 503 with `r retry`, the ruled
         no-match copy once every page has arrived (rule 7), the ruled empty copy with its key (`a add one` for
-        a `target.edit` holder). The copy wraps at its ` · ` segments, so its exact words show whole at the
-        narrow budget too (rule 16)."""
+        a holder of `target.edit` or `target.private`). The copy wraps at its ` · ` segments, so its exact words show
+        whole at the narrow budget too (rule 16)."""
         if self._model.targets_unavailable:
             return _empty_copy("Could not load targets · r retry", inner, "muted", CMD_RETRY, "targets")
         if self._model.targets_loading:

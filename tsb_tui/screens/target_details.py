@@ -3,7 +3,8 @@ field on its own `field: value` line, each value through `as_text` and wrapped w
 `i` close it; `i` on a session row opens nothing (the screen's key handler says so).
 
 The rows read the record fields in the contract's order; nothing is invented here: a field the record does not
-carry shows empty, an unknown type shows as it is (conventions V5).
+carry shows empty, an unknown type shows as it is (conventions V5). An own target's `owner` and `share` show only
+when the record carries them: a shared target has neither, and its view has no line for them.
 """
 
 from __future__ import annotations
@@ -22,7 +23,9 @@ from ..model.targets import as_text
 from .chrome_dialogs import _Dialog
 
 # The record's fields in the order the view reads them (`TargetRecord`, contract §targets).
-FIELDS = ("id", "name", "type", "host", "port", "group", "tags", "discovered_by", "last_seen")
+FIELDS = ("id", "name", "type", "host", "port", "group", "tags", "owner", "share", "discovered_by", "last_seen")
+# An own target's fields: a shared target's record carries neither, and then the view has no line for them.
+OWN_FIELDS = ("owner", "share")
 
 
 def detail_lines(record: Mapping[str, Any], width: int) -> list[str]:
@@ -30,6 +33,8 @@ def detail_lines(record: Mapping[str, Any], width: int) -> list[str]:
     `width`; a wrapped continuation stands on its own line."""
     lines: list[str] = []
     for field in FIELDS:
+        if field in OWN_FIELDS and field not in record:
+            continue
         value = record.get(field)
         text = ", ".join(as_text(item) for item in value) if isinstance(value, list) else as_text(value)
         head = f"{field}: {text}"
@@ -85,4 +90,4 @@ class TargetDetailsScreen(_Dialog):
         body = self.query_one("#detail-body", Static)
         body.update("\n".join(detail_lines(self._record, max(body.size.width, 1))))
 
-__all__ = ["FIELDS", "TargetDetailsScreen", "detail_lines"]
+__all__ = ["FIELDS", "OWN_FIELDS", "TargetDetailsScreen", "detail_lines"]

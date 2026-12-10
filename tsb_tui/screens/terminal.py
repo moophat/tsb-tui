@@ -213,6 +213,8 @@ SIDEBAR_HINT = "sidebar:"
 RAIL_HINT = "rail:"
 FLEET_VIEW_HINT = "fleet_view:"
 TARGETS_UNAVAILABLE = "the inventory is unavailable"
+# Either right writes targets: `target.edit` a shared one, `target.private` the caller's own (target-write).
+TARGET_WRITE_RIGHTS = frozenset({"target.edit", "target.private"})
 PAN_HINT = "pan:"
 # the scroll view's own keys as status-row hints: `scroll:up`, `scroll:down`, `scroll:search`, `scroll:select`,
 # `scroll:copy`, `scroll:done`
@@ -1020,7 +1022,7 @@ class TerminalScreen(Screen):
             targets=self.targets.rows, targets_loading=(not self.targets.fetched or bool(self.targets.next_cursor))
             and not self.targets.more_failed,
             target_has_next=bool(self.targets.next_cursor) and not self.targets.more_failed,
-            others=others_by_target(scan.merged, me), target_edit="target.edit" in self.app.permissions,
+            others=others_by_target(scan.merged, me), target_edit=self._may_write_targets(),
             targets_unavailable=self.targets.unavailable, targets_more_failed=self.targets.more_failed,
             sessions_loading=self.fleet.updated_at is None,
             sessions_error=self.poller.last_error is not None and self.fleet.updated_at is None,
@@ -1226,7 +1228,7 @@ class TerminalScreen(Screen):
             tabs=tuple(self.app.cfg["fleet_view.tabs"]), detail_for=self._details_for,
             buttons_for=self._buttons_for,
             targets=self._target_entries(scan.merged) if on_targets else (),
-            target_edit="target.edit" in self.app.permissions,
+            target_edit=self._may_write_targets(),
             targets_count=self.targets.count_label(),
             targets_note=TARGETS_UNAVAILABLE if self.targets.unavailable else "",
             query_error=self._targets_query_error, target_details_for=self._target_details)
@@ -1246,7 +1248,8 @@ class TerminalScreen(Screen):
                             if part)
             entries.append(TargetEntry(
                 target_id=row.id, name=row.name, type=row.type, group=row.group, tags=" ".join(row.tags),
-                source=row.discovered_by, sessions=cell or "·", can="attach" if sessions else ""))
+                source=row.discovered_by, sessions=cell or "·", can="attach" if sessions else "",
+                own="owner" in (self.targets.record(row.id) or {})))
         return tuple(entries)
 
     @staticmethod
@@ -1579,10 +1582,29 @@ class TerminalScreen(Screen):
                 self.fleet_view.query_text = ""
             self._fetch_targets(query=Query())
 
+    def _may_write_targets(self) -> bool:
+        """Add is offered to a login holding either target-write right."""
+        return bool(TARGET_WRITE_RIGHTS & self.app.permissions)
+
+    def _target_writable(self, row: TargetRow) -> tuple[bool, str]:
+        """Whether Edit and Delete are offered on a row, and why not when the row says so ("" for no reason).
+        An own target (one whose record names an `owner`) is written by its owner, holding `target.private`, alone;
+        a shared one, sourced `tsb`, by a holder of `target.edit`. The owner is compared exactly, as the core
+        compares usernames."""
+        record = self.targets.record(row.id) or {}
+        owner = record.get("owner")
+        if owner is not None:
+            if owner != self.app.username:
+                return False, f"This target is {as_text(owner)}'s own; only its owner edits or deletes it."
+            return "target.private" in self.app.permissions, ""
+        if row.discovered_by != "tsb":
+            return False, f"This target comes from {row.discovered_by} and is not edited through TSB."
+        return "target.edit" in self.app.permissions, ""
+
     def _target_write_command(self, command: str, target_id: str | None) -> None:
         from .target_form import ConfirmTargetDeleteScreen, TargetFormScreen
 
-        if "target.edit" not in self.app.permissions:
+        if not self._may_write_targets():
             return
         if command == CMD_TARGET_NEW:
             self.app.push_screen(TargetFormScreen(), self.target_saved)
@@ -1590,9 +1612,11 @@ class TerminalScreen(Screen):
         row = self.targets.row(target_id)
         if row is None:
             return
-        if row.discovered_by != "tsb":
-            self._targets_query_error = f"This target comes from {row.discovered_by} and is not edited through TSB."
-            self._mark_fleet_dirty()
+        writable, reason = self._target_writable(row)
+        if not writable:
+            if reason:
+                self._targets_query_error = reason
+                self._mark_fleet_dirty()
             return
         if command == CMD_TARGET_EDIT:
             self.app.call_api(self.app.client.get_target_definition, row.id,
@@ -3780,8 +3804,8 @@ class TerminalScreen(Screen):
         if view is not None and view.tab == TAB_TARGETS:
             writes = ()
             row = self.targets.row(view.selected_session)
-            editable = row is not None and row.discovered_by == "tsb"
-            if "target.edit" in self.app.permissions:
+            editable = row is not None and self._target_writable(row)[0]
+            if self._may_write_targets():
                 writes = (Hint("a", "Add target", click + CMD_TARGET_NEW),
                           Hint("e", "Edit target", click + CMD_TARGET_EDIT if editable else None),
                           Hint("D", "Delete target…", click + CMD_TARGET_DELETE if editable else None))

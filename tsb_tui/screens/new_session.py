@@ -6,9 +6,9 @@ when there is one way to open it; a choice shows only where the contract asks fo
 login (Contract §15.3), a `credential_choice_required` or `connection_choice_required` answer, or a gate (the
 recording notice, a first-use host key, a typed login). A target you have a session on gets an ask: `go to
 session N` first and highlighted, then `another session` and `new connection`. A no-match query shows the Add row
-for a login with `target.edit`, or the ruled words for one without; the form opens with the typed text in the
-address field when it reads as an IP address or a host name, nothing else inferred, and a successful save returns
-to this screen with the saved record selected — the create stays the operator's press.
+for a login with `target.edit` or `target.private`, or the ruled words for one with neither; the form opens with the
+typed text in the address field when it reads as an IP address or a host name, nothing else inferred, and a
+successful save returns to this screen with the saved record selected — the create stays the operator's press.
 
 Every refusal is one ruled line per code (the table below): what happened, why, and one recovery key; nothing
 retries by itself. The retired `no such target` and `a target id is required` are gone: a text that matches no row
@@ -99,7 +99,7 @@ TARGET_REQUIRED = "pick a target from the list, or type text to search — the f
 PENDING_WATCH_TICKS = 50  # 50 ticks of the 0.1 s watch is 5 seconds after the save
 TARGETS_UNAVAILABLE_COPY = "Could not load targets · r retry"
 
-# The no-match guidance, ruled in P4 (the same words for a login without target.edit).
+# The no-match guidance, ruled in P4 (the same words for a login with neither target-write right).
 NO_MATCH_ADD = "+ Add '{query}' as a target"
 NO_MATCH_NO_RIGHTS = "No target matches '{query}' · ask an admin to add it · Esc clears"
 
@@ -186,7 +186,7 @@ class NewSessionScreen(Screen):
         # choice) belongs to that control; `⏎` in the filter is handled by its submit event (`on_input_submitted`).
         Binding("enter", "act_row", "Open"),
         Binding("r", "refresh_list", "Refresh list"),
-        # `/` enters the filter, `a` adds a target (shown only with `target.edit`). Non-priority:
+        # `/` enters the filter, `a` adds a target (shown only with a target-write right). Non-priority:
         # while the filter holds the keys these are typing, and they act when the focus is on the dialog's controls.
         Binding("slash", "focus_filter", "Filter"),
         Binding("a", "add_target", "Add target"),
@@ -408,7 +408,8 @@ class NewSessionScreen(Screen):
         return line
 
     def _rights(self) -> bool:
-        return "target.edit" in getattr(self.app, "permissions", frozenset())
+        """Either target-write right adds a target: `target.edit` a shared one, `target.private` the caller's own."""
+        return bool({"target.edit", "target.private"} & getattr(self.app, "permissions", frozenset()))
 
     def _add_row_shown(self) -> bool:
         return bool(self._filter_text.strip()) and not self._matched_rows() and self._rights()
@@ -520,7 +521,7 @@ class NewSessionScreen(Screen):
         self.query_one("#new-session-filter", Input).focus()
 
     def action_add_target(self) -> None:
-        """`a` adds a target, shown only to a login holding `target.edit`. It opens
+        """`a` adds a target, shown only to a login holding `target.edit` or `target.private`. It opens
         the existing form with the typed text in the address field when it reads as an address; without that permission
         it does nothing (no Add row, no target-create)."""
         if self._rights():
