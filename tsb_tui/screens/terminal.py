@@ -2217,8 +2217,10 @@ class TerminalScreen(Screen):
         if not isinstance(record, dict) or record.get("id") != target:
             return  # a stale target response marks nothing
         source = record.get("effective_prompt_pattern")
-        if source is None:
-            return  # a target with no pattern shows no prompt marks (the corpus: no generic pattern is supplied)
+        if source is None or source == "":
+            # No pattern shows no prompt marks (the corpus supplies no generic one), and an empty one is no detection,
+            # even with a vendor (Storage §3.6): nothing is marked and nothing is named.
+            return
         try:
             compiled = compile_pattern(source)
         except ParseError as exc:

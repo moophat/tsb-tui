@@ -27,6 +27,7 @@ from textual.widgets import Button, Input, RadioButton, RadioSet, Select, Static
 from tsb_contract_client import ApiError
 
 from .._transport import HttpError
+from ..drive.prompt_pattern import ParseError, compile_pattern
 from ..model.targets import as_text
 
 CREDENTIAL_NOTE = ("After you save the target, press l on the Targets tab to save a login for it; "
@@ -45,6 +46,17 @@ PROMPT_FOLLOW, PROMPT_OWN, PROMPT_NONE = "follow", "own", "none"
 PROMPT_LABELS = {PROMPT_FOLLOW: "Follow the vendor's template", PROMPT_OWN: "Own pattern",
                  PROMPT_NONE: "No detection"}
 NO_DETECTION = "none: no prompt detection"
+OWN_PATTERN_EMPTY = "Type a pattern, or choose No detection."
+SAVE_LABEL, SAVE_ANYWAY_LABEL = "Save target", "Save anyway"
+
+
+class PatternWarning(ValueError):
+    """An own pattern the TUI's compiler cannot build, not yet confirmed: nothing was sent. `error` is the compiler's."""
+
+    def __init__(self, error: str) -> None:
+        super().__init__(f"The TUI cannot use this pattern to find the prompt: {error}. "
+                         f"Press {SAVE_ANYWAY_LABEL} to save it as typed.")
+        self.error = error
 
 
 def prompt_state_of(definition: dict) -> tuple[str, str]:
@@ -122,6 +134,8 @@ class TargetFormScreen(ModalScreen[dict | None]):
         self._template_errors: dict[str, str] = {}
         self._reading: set[str] = set()
         self._catalogue_done = asyncio.Event()
+        # The own pattern the person was warned about: a second Save sends it as typed (the core stores any pattern).
+        self._armed_pattern: str | None = None
 
     def compose(self) -> ComposeResult:
         rights = self.app.permissions
@@ -193,7 +207,7 @@ class TargetFormScreen(ModalScreen[dict | None]):
             yield Static(CREDENTIAL_NOTE, id="target-credential-note", markup=False)
             yield Static("", id="target-error", markup=False)
             with Horizontal():
-                yield Button("Save target", id="target-save", variant="primary")
+                yield Button(SAVE_LABEL, id="target-save", variant="primary")
                 yield Button("Cancel", id="target-cancel")
 
     def on_mount(self) -> None:
@@ -333,17 +347,36 @@ class TargetFormScreen(ModalScreen[dict | None]):
         buttons = self.query(f"#target-prompt-{state}")
         if not buttons:
             raise ValueError("prompt_pattern: this target's pattern is its own; it no longer follows a template")
-        self._prompt = state
+        self._enter_prompt(state)
         button = buttons.first(RadioButton)
         if not button.value:
             button.value = True
+
+    def _enter_prompt(self, state: str) -> None:
+        """Follow → Own starts the own pattern from the template the form was following, as its text to edit."""
+        before, self._prompt = self._prompt, state
+        pattern = self.query_one("#target-prompt-pattern", Input)
+        if before == PROMPT_FOLLOW and state == PROMPT_OWN and not pattern.value:
+            pattern.value = self._template_pattern(self._wanted_vendor) or ""
         self._show_prompt()
+
+    def _follows_record(self, vendor: str) -> bool:
+        """An edit still following the vendor the record follows: the record's effective pattern is its template."""
+        return vendor == self._initial_vendor and self.edit_id is not None and self._initial_prompt[0] == PROMPT_FOLLOW
+
+    def _template_pattern(self, vendor: str) -> str | None:
+        """The template's pattern while following `vendor`, or None (no vendor, no template, or not read yet)."""
+        if vendor == NO_VENDOR:
+            return None
+        if self._follows_record(vendor):
+            return self.effective or None
+        return self._templates.get(vendor)
 
     def _template_text(self, vendor: str) -> str:
         """What the effective pattern is while following `vendor`."""
         if vendor == NO_VENDOR:
             return "none: no vendor, so no prompt detection"
-        if vendor == self._initial_vendor and self.edit_id is not None and self._initial_prompt[0] == PROMPT_FOLLOW:
+        if self._follows_record(vendor):
             # The record's own answer for the vendor it already follows.
             return as_text(self.effective) if self.effective else f"none: this release has no template for {as_text(vendor)}"
         if vendor in self._template_errors:
@@ -384,7 +417,28 @@ class TargetFormScreen(ModalScreen[dict | None]):
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "target-prompt-pattern":
+            if self._armed_pattern is not None and event.input.value != self._armed_pattern:
+                # An edited pattern is checked again: the earlier Save anyway was for other text. The input's text
+                # now, not the event's, so an event queued before the confirmation cannot undo it.
+                self._armed_pattern = None
+                self.query_one("#target-save", Button).label = SAVE_LABEL
             self._show_prompt()
+
+    def confirm_pattern(self) -> None:
+        """Drive's `confirm: true`: the own pattern as filled is sent even if the TUI's compiler refuses it."""
+        self._armed_pattern = self.query_one("#target-prompt-pattern", Input).value
+
+    def _check_pattern(self, pattern: str | None) -> None:
+        """A pattern about to be sent is built with the TUI's compiler. One it refuses is sent only after the person
+        pressed Save again for that same text: the TUI warns, the core stores any pattern."""
+        if not pattern or pattern == self._armed_pattern:
+            return
+        try:
+            compile_pattern(pattern)
+        except ParseError as exc:
+            self._armed_pattern = pattern
+            self.query_one("#target-save", Button).label = SAVE_ANYWAY_LABEL
+            raise PatternWarning(str(exc)) from None
 
     def _prompt_fields(self) -> dict:
         """`vendor` and `prompt_pattern` as a write sends them: each only when changed on a replace; a cleared vendor
@@ -396,6 +450,8 @@ class TargetFormScreen(ModalScreen[dict | None]):
                 fields["vendor"] = None if vendor == NO_VENDOR else vendor
         state = self.prompt_state
         text = self.query_one("#target-prompt-pattern", Input).value if state == PROMPT_OWN else ""
+        if state == PROMPT_OWN and not text:
+            raise ValueError(OWN_PATTERN_EMPTY)  # an empty pattern is sent only by No detection
         if self.edit_id is None or (state, text) != self._initial_prompt:
             if state == PROMPT_OWN:
                 fields["prompt_pattern"] = text
@@ -426,8 +482,7 @@ class TargetFormScreen(ModalScreen[dict | None]):
         if event.radio_set.id == "target-kind":
             self.set_own(event.pressed.id == "target-kind-own")
         elif event.radio_set.id == "target-prompt":
-            self._prompt = (event.pressed.id or "").removeprefix("target-prompt-")
-            self._show_prompt()
+            self._enter_prompt((event.pressed.id or "").removeprefix("target-prompt-"))
         else:
             self.query_one("#target-account").display = event.pressed.id == "target-ssh"
 
@@ -480,6 +535,7 @@ class TargetFormScreen(ModalScreen[dict | None]):
         button.disabled = True
         try:
             definition = self.definition()
+            self._check_pattern(definition.get("prompt_pattern"))
             client = self.app.client
             if self.edit_id is None:
                 record = await asyncio.to_thread(client.create_target, definition)

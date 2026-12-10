@@ -589,10 +589,12 @@ class Commands:
             answer["more"] = True
         return answer
 
-    async def _target_form(self, definition: dict, *, editing: bool, stored: dict | None = None) -> dict[str, Any]:
+    async def _target_form(self, definition: dict, *, editing: bool, stored: dict | None = None,
+                           confirm: bool = False) -> dict[str, Any]:
         """Fill the target form with `definition` and save it. An edit's form opens on the `stored` definition, as a
-        person's editor does, so `vendor` and `prompt_pattern` are sent only when the command changed them."""
-        from ..screens.target_form import TargetFormScreen
+        person's editor does, so `vendor` and `prompt_pattern` are sent only when the command changed them. `confirm`
+        is the person's Save anyway: a pattern the TUI cannot build is sent as given."""
+        from ..screens.target_form import PatternWarning, TargetFormScreen
 
         screen = self._screen()
         form = TargetFormScreen(stored if editing else None)
@@ -608,12 +610,17 @@ class Commands:
             form.fill(definition)
         except ValueError as exc:
             raise DriveError("bad_request", str(exc)) from None
+        if confirm:
+            form.confirm_pattern()
         if self.d.app.screen_lock.locked or self.d.screen_lock.check():
             raise DriveError("not_available", "the screen is locked")
         try:
             record = await form.save()
         except ApiError as exc:
             raise DriveError(exc.code, exc.message) from None
+        except PatternWarning as exc:
+            raise DriveError("bad_request", f"prompt_pattern: the TUI cannot build this pattern: {exc.error}; "
+                                            "send confirm: true to save it as given") from None
         except ValueError as exc:
             raise DriveError("bad_request", str(exc)) from None
         except (HttpError, OSError) as exc:
@@ -737,7 +744,8 @@ class Commands:
         if self.d.app.screen_lock.locked or self.d.screen_lock.check():
             raise DriveError("not_available", "the screen is locked")
         self._screen()
-        return await self._target_form(self._target_fields(cmd, editing=False), editing=False)
+        return await self._target_form(self._target_fields(cmd, editing=False), editing=False,
+                                       confirm=cmd.get("confirm") is True)
 
     async def op_target_edit(self, cmd: dict[str, Any]) -> dict[str, Any]:
         if self.d.app.screen_lock.locked or self.d.screen_lock.check():
@@ -762,7 +770,7 @@ class Commands:
                 definition[key] = value
         if definition["type"] == "telnet":
             definition.pop("user", None)
-        return await self._target_form(definition, editing=True, stored=stored)
+        return await self._target_form(definition, editing=True, stored=stored, confirm=cmd.get("confirm") is True)
 
     async def op_target_delete(self, cmd: dict[str, Any]) -> dict[str, Any]:
         if self.d.app.screen_lock.locked or self.d.screen_lock.check():
@@ -1233,8 +1241,9 @@ class Commands:
             return
         try:
             # The record's effective pattern, so a target that follows its vendor's template is checked
-            # against it; one with neither an own pattern nor a template stays unchecked, as before.
-            if "effective_prompt_pattern" not in record:
+            # against it; one with neither an own pattern nor a template stays unchecked, as before, and so does an
+            # empty one: no detection, even with a vendor (Storage §3.6).
+            if record.get("effective_prompt_pattern", "") == "":
                 return
             check.source = record["effective_prompt_pattern"]
             check.compiled = compile_pattern(check.source)
