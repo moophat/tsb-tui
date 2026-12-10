@@ -130,3 +130,101 @@ def test_target_private_session_disclosure(serve, wait_until, screen_text):
             await wait_until(pilot, lambda: screen.targets.row(hidden) is None, "the target gone")
             await views("listed, then gone")
     asyncio.run(check())
+
+
+def test_target_import_surface_memory(serve, wait_until, screen_text, monkeypatch, tmp_path):
+    """C1/target-import-surface-memory: the import screen previews the fixture's credential document as metadata, reads
+    the file freshly for every request (preview, commit, the commit repeated after an unlock), holds no export once an
+    answer is in or while the passphrase is asked, sends the file's new bytes when it changed (the core answers them
+    stale), and never opens a key file the export names."""
+    from import_support import Reads, ShapedImports, live_exports, open_import, press, previewed, rows, watch_opens
+    from test_vault_unlock import _answer, _prompt
+    from vault_support import CHAIN
+
+    from tsb_tui.screens.vault_prompts import PassphraseScreen
+
+    credential = _valid("C1/target-import-surface-memory")
+    key = tmp_path / "id_fixture"
+    key.write_bytes(b"not a key\n")
+    opened = watch_opens(key)
+    export = (b"version: 1\nprofiles:\n  - id: lab-k\n    type: ssh\n    name: Lab K\n    options:\n"
+              b"      host: lab-k.invalid\n      user: ops\n      password: fixture-import-secret\n"
+              b"      privateKeys:\n        - " + str(key).encode() + b"\n")
+    path = tmp_path / "export.yaml"
+    path.write_bytes(export)
+    reads = Reads(monkeypatch, tracked=True)
+
+    def shape(action, status, headers, body):
+        if action == "preview" and status == 200:
+            body["credentials"] = [credential]
+        return status, headers, body
+
+    async def check():
+        server, url = serve(ShapedImports(shape))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            assert reads.count == 1 and live_exports() == 0
+            assert rows(screen, "import-credentials") == [
+                (credential["reference"], credential["kind"], credential["login_name"],
+                 ", ".join(credential["target_ids"]))]
+
+            screen.query_one("#import-save").press()
+            await _prompt(app, pilot, wait_until)
+            assert isinstance(app.screen, PassphraseScreen)
+            assert reads.count == 2 and live_exports() == 0, "nothing holds the export while the passphrase is asked"
+            await _answer(app, pilot, CHAIN.passphrase)
+            await wait_until(pilot, lambda: app.screen is screen and screen.view == "result" and not screen.busy,
+                             "the save after the unlock", timeout_s=20)
+            assert reads.count == 3 and live_exports() == 0
+            app.pop_screen()
+
+            screen = await open_import(app, pilot, wait_until, login=False)
+            await previewed(pilot, wait_until, screen, path)
+            assert reads.count == 4 and live_exports() == 0
+            path.write_bytes(export.replace(b"Lab K", b"Lab L"))
+            await press(pilot, wait_until, screen, "import-discard", then="choose")
+            assert reads.count == 5 and live_exports() == 0
+            assert "Preview again" in screen.error_text, "the changed file was sent and answered stale"
+        assert opened == [], "the key file the export names was never opened"
+
+    asyncio.run(check())
+
+
+def test_target_import_key_file_report(serve, wait_until, screen_text, tmp_path):
+    """C1/target-import-key-file-report: a preview whose `not_carried` holds the fixture's key-file issue shows its
+    locator and reason; the fixture's invalid issue, carrying a `path`, never puts that path on screen (the screen
+    renders the issue's known fields only)."""
+    from import_support import EXPORT_PLAIN, ShapedImports, open_import, previewed, rows, write_export
+
+    instances = FIXTURE_DOCS["C1/target-import-key-file-report"]["case"]["instances"]
+    valid = next(case["doc"] for case in instances if case["valid"])
+    invalid = next(case["doc"] for case in instances if not case["valid"])
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    served = {"issue": valid}
+
+    def shape(action, status, headers, body):
+        if action == "preview" and status == 200:
+            body["not_carried"] = [served["issue"]]
+        return status, headers, body
+
+    async def check():
+        server, url = serve(ShapedImports(shape))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            assert rows(screen, "import-issues") == [
+                (str(valid["locator"]["index"]), valid["locator"].get("name", ""), valid["kind"], valid["reason"], "")]
+            assert "key_file_reference" in screen_text(app)
+            app.pop_screen()
+
+            served["issue"] = invalid
+            screen = await open_import(app, pilot, wait_until, login=False)
+            await previewed(pilot, wait_until, screen, path)
+            shown = screen_text(app) + "".join("".join(row) for row in rows(screen, "import-issues"))
+            assert "key_file_reference" in shown
+            assert invalid["path"] not in shown
+
+    asyncio.run(check())

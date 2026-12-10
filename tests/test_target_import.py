@@ -1,0 +1,703 @@
+"""The import screen (target-import): a declared format and a file read only for each request, a preview of what the
+core planned, the person's own save or discard, a save that unlocks first, progress and resume by the ID alone, the
+import IDs kept across a restart, and drive's `target_import`. Served by the contract's fixture server, its import
+answers reshaped where a test needs a failure the fixture never gives on its own."""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+
+import pytest
+from drive_support import Rig
+from import_support import (
+    EXPORT_PLAIN,
+    EXPORT_WITH_LOGIN,
+    TARGET_RIGHTS,
+    Reads,
+    Sent,
+    ShapedImports,
+    choose,
+    fixture_export,
+    live_exports,
+    open_import,
+    press,
+    previewed,
+    progress_of,
+    rows,
+    write_export,
+)
+from test_vault_unlock import _answer, _prompt
+from textual.widgets import Button, Input, RadioButton, RadioSet
+from tsb_contract_client import Client
+from tsbc import _serve
+from vault_support import CHAIN
+from workspace_support import fixture_login
+
+from tsb_tui.app import TsbTuiApp
+from tsb_tui.screens import target_import
+from tsb_tui.screens.fleet_view import TAB_TARGETS
+from tsb_tui.screens.target_import import TargetImportScreen
+from tsb_tui.screens.vault_prompts import InitScreen, PassphraseScreen
+
+FORMATS = ("yaml", "tabby", "securecrt", "mobaxterm")
+COMMIT_BUTTONS = {"import-save", "import-save-org", "import-discard", "import-write", "import-org-confirm"}
+
+
+def unlock_logins(server) -> None:
+    server.unlocked.update(server.logins)
+
+
+def planned(target: dict) -> str:
+    """An entry's planned record as its row shows it: type, then the address."""
+    user = f"{target['user']}@" if target.get("user") else ""
+    port = f":{target['port']}" if target.get("port") else ""
+    return f"{target['type']} {user}{target['host']}{port}"
+
+
+def mapping_cell(mapping: dict | None) -> str:
+    if mapping is None:
+        return ""
+    return f"{mapping['state']} {mapping['reference']}" if "reference" in mapping else mapping["state"]
+
+
+def detail_cell(issue: dict) -> str:
+    parts = ([f"fields {', '.join(issue['fields'])}"] if issue.get("fields") else []) + (
+        [f"position {issue['position']}"] if "position" in issue else [])
+    return " · ".join(parts)
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_a_preview_shows_what_the_core_planned(fmt, serve, wait_until, screen_text, monkeypatch, tmp_path):
+    """Each of the four fixture exports, declared in its format: the import ID, every entry's locator, change,
+    planned target and mapping, every issue and every credential, as the core answered them."""
+    sent = Sent(monkeypatch)
+    answers = []
+    original = Client.preview_import
+
+    def keep_answer(client, *args, **kwargs):
+        answer = original(client, *args, **kwargs)
+        answers.append(answer)
+        return answer
+
+    monkeypatch.setattr(Client, "preview_import", keep_answer)
+    path = write_export(tmp_path, fixture_export(fmt), name=f"export.{fmt}")
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path, fmt)
+            (answer,) = answers
+            assert sent.named("preview_import")[0][0] == [fmt]
+            assert answer["import_id"] in screen_text(app)
+            assert screen.import_id == answer["import_id"]
+            assert rows(screen, "import-entries") == [
+                (str(entry["entry"]["index"]), entry["entry"].get("name", ""), entry["change"],
+                 entry["target"]["id"], planned(entry["target"]), mapping_cell(entry["mapping"]))
+                for entry in answer["targets"]]
+            assert rows(screen, "import-issues") == [
+                (str(issue["locator"]["index"]), issue["locator"].get("name", ""), issue["kind"], issue["reason"],
+                 detail_cell(issue)) for issue in answer["not_carried"]]
+            assert rows(screen, "import-credentials") == [
+                (item["reference"], item["kind"], item["login_name"], ", ".join(item["target_ids"]))
+                for item in answer["credentials"]]
+            assert answer["targets"], "the fixture plans at least one target"
+
+    asyncio.run(check())
+
+
+def test_the_format_is_declared_never_guessed(serve, wait_until, monkeypatch, tmp_path):
+    """Nothing is selected at first and Preview waits for a format; a file named hosts.yaml, declared Tabby, is sent as
+    `tabby`, and the core's 422 import_format_unsupported names the declared format and leaves the choice open."""
+    sent = Sent(monkeypatch)
+    path = write_export(tmp_path, fixture_export("yaml"), name="hosts.yaml")
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            formats = screen.query_one("#import-format", RadioSet)
+            assert formats.pressed_button is None
+            screen.query_one("#import-path", Input).value = str(path)
+            await pilot.pause()
+            assert screen.query_one("#import-preview", Button).disabled
+            await choose(pilot, screen, path, "tabby")
+            assert not screen.query_one("#import-preview", Button).disabled
+            await press(pilot, wait_until, screen, "import-preview", then="choose")
+            assert [args for args, _ in sent.named("preview_import")] == [["tabby"]]
+            assert "Tabby" in screen.error_text and "format" in screen.error_text
+            assert not formats.disabled and not screen.query_one("#import-preview", Button).disabled
+            await choose(pilot, screen, path, "yaml")
+            await press(pilot, wait_until, screen, "import-preview", then="preview")
+            assert [args for args, _ in sent.named("preview_import")] == [["tabby"], ["yaml"]]
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("choice", ["save", "discard"])
+def test_no_credential_choice_is_made_for_the_person(choice, serve, wait_until, monkeypatch, tmp_path):
+    """A preview that lists credentials: no Save or Discard has the focus, Enter commits nothing, and the commit carries
+    the choice the person pressed."""
+    sent = Sent(monkeypatch)
+    path = write_export(tmp_path)
+
+    async def check():
+        server, url = serve(ShapedImports())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            unlock_logins(server)
+            await previewed(pilot, wait_until, screen, path)
+            assert rows(screen, "import-credentials")
+            assert app.focused is None or app.focused.id not in COMMIT_BUTTONS
+            for _ in range(3):
+                await pilot.press("enter")
+                await pilot.pause(0.1)
+            assert sent.named("commit_import") == [] and screen.view == "preview"
+            await press(pilot, wait_until, screen, f"import-{choice}", then="result")
+            ((_, kwargs),) = sent.named("commit_import")
+            assert kwargs["credential_choice"] == choice
+            assert kwargs.get("credential_destination") is None and kwargs.get("unlock_class") is None
+
+    asyncio.run(check())
+
+
+def test_discard_writes_abort_answers_aborted_and_a_spent_token_offers_a_new_preview(
+        serve, wait_until, screen_text, monkeypatch, tmp_path):
+    """Discard writes the targets and says the credential was discarded; Abort answers `aborted`; a commit of a preview
+    aborted meanwhile (C1/target-import-abort) shows the stale answer and offers a new preview."""
+    sent = Sent(monkeypatch)
+    path = write_export(tmp_path)
+    tokens = []
+    original = Client.preview_import
+
+    def keep_token(client, *args, **kwargs):
+        answer = original(client, *args, **kwargs)
+        tokens.append(answer["preview_token"])
+        return answer
+
+    monkeypatch.setattr(Client, "preview_import", keep_token)
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            planned = [row[3] for row in rows(screen, "import-entries")]
+            await press(pilot, wait_until, screen, "import-discard", then="result")
+            assert all(target_id in server.targets for target_id in planned)
+            assert "Credentials: discard" in screen_text(app)
+            app.pop_screen()
+
+            screen = await open_import(app, pilot, wait_until, login=False)
+            await previewed(pilot, wait_until, screen, path)
+            await press(pilot, wait_until, screen, "import-abort", then="result")
+            assert "Aborted" in screen_text(app)
+            assert [args for args, _ in sent.named("abort_import")] == [[tokens[-1]]]
+            app.pop_screen()
+
+            screen = await open_import(app, pilot, wait_until, login=False)
+            await previewed(pilot, wait_until, screen, path)
+            other = Client(url)
+            other.login(_serve.USER, _serve.PASSWORD)
+            assert other.abort_import(tokens[-1])["outcome"] == "aborted"
+            await press(pilot, wait_until, screen, "import-discard", then="choose")
+            assert "Preview again" in screen.error_text
+            await press(pilot, wait_until, screen, "import-preview", then="preview")
+
+    asyncio.run(check())
+
+
+def test_a_save_on_a_locked_vault_unlocks_and_reads_the_file_again(serve, wait_until, monkeypatch, tmp_path):
+    """A save answered 409 vault_locked forgets the export, brings up the passphrase, holds no export while it is up,
+    and after the unlock reads the file again and sends the commit again."""
+    sent = Sent(monkeypatch)
+    reads = Reads(monkeypatch, tracked=True)
+    path = write_export(tmp_path)
+
+    async def check():
+        server, url = serve(ShapedImports())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            assert reads.count == 1
+            screen.query_one("#import-save", Button).press()
+            await _prompt(app, pilot, wait_until)
+            assert isinstance(app.screen, PassphraseScreen)
+            assert reads.count == 2 and live_exports() == 0
+            await _answer(app, pilot, CHAIN.passphrase)
+            await wait_until(pilot, lambda: app.screen is screen and screen.view == "result" and not screen.busy,
+                             "the result after the unlock", timeout_s=20)
+            assert reads.count == 3 and live_exports() == 0
+            assert [kwargs["credential_choice"] for _, kwargs in sent.named("commit_import")] == ["save", "save"]
+            assert server.creds.get(_serve.USER)
+
+    asyncio.run(check())
+
+
+def test_a_save_on_a_vault_never_initialised_offers_initialisation(serve, wait_until, monkeypatch, tmp_path):
+    """409 vault_not_initialized goes through the same flow, which offers initialisation; cancelling it sends
+    nothing more."""
+    sent = Sent(monkeypatch)
+    path = write_export(tmp_path)
+
+    async def check():
+        server, url = serve(ShapedImports())
+        server.vault_users.clear()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            screen.query_one("#import-save", Button).press()
+            await _prompt(app, pilot, wait_until, kind=InitScreen)
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: app.screen is screen and not screen.busy, "back on the preview")
+            assert len(sent.named("commit_import")) == 1
+            assert screen.view == "preview" and screen.error_text
+
+    asyncio.run(check())
+
+
+def test_progress_is_shown_and_resume_sends_the_import_id_alone(serve, wait_until, screen_text, monkeypatch, tmp_path):
+    """A 503 carrying import_progress shows each stage and offers Resume, which sends `{"action": "resume",
+    "import_id": …}` and nothing else; a 503 without progress says no effect is known and keeps the preview, whose
+    commit can be sent again."""
+    sent = Sent(monkeypatch)
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    late = {"progress": True}
+
+    def shape(action, status, headers, body):
+        if action == "commit" and status == 200:
+            if late["progress"]:
+                return server.error(503, "inventory_unavailable", progress_of(body))
+            return server.error(503, "inventory_unavailable")
+        return status, headers, body
+
+    async def check():
+        nonlocal server
+        server, url = serve(ShapedImports(shape))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            written = [row[3] for row in rows(screen, "import-entries")]
+            await press(pilot, wait_until, screen, "import-write", then="progress")
+            text = screen_text(app)
+            for line in ("Credentials stored: none", f"Targets written: {len(written)}", "Mapping: not_requested",
+                         "Audit: complete", "Index: pending", "Effects known: yes"):
+                assert line in text, line
+            await press(pilot, wait_until, screen, "import-resume", then="result")
+            assert server.resume_bodies == [{"action": "resume", "import_id": screen.import_id}]
+            assert sent.named("resume_import") == [([screen.import_id], {})]
+            app.pop_screen()
+
+            late["progress"] = False
+            path.write_bytes(EXPORT_PLAIN.replace(b"lab-c", b"lab-d"))
+            screen = await open_import(app, pilot, wait_until, login=False)
+            await previewed(pilot, wait_until, screen, path)
+            await press(pilot, wait_until, screen, "import-write", then="preview")
+            assert "No effect is known" in screen.error_text
+
+    server = None
+    asyncio.run(check())
+
+
+def test_a_conflict_offers_to_resume_the_unfinished_import(serve, wait_until, screen_text, monkeypatch, tmp_path):
+    """409 import_conflict naming another unfinished import of the caller: its ID and progress are shown, and Resume
+    resumes that import."""
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    earlier = {}
+
+    def shape(action, status, headers, body):
+        if action == "commit" and earlier.get("result") is not None:
+            result = earlier["result"]
+            return server.error(409, "import_conflict", progress_of(result, audit="unknown", index="unknown",
+                                                                     effects_known=False))
+        return status, headers, body
+
+    async def check():
+        nonlocal server
+        server, url = serve(ShapedImports(shape))
+        other = Client(url)
+        other.login(_serve.USER, _serve.PASSWORD)
+        preview = other.preview_import("tabby", EXPORT_WITH_LOGIN)
+        earlier["result"] = other.commit_import(preview["preview_token"], "tabby", EXPORT_WITH_LOGIN,
+                                                credential_choice="discard")
+        unfinished = earlier["result"]["import_id"]
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            own = screen.import_id
+            await press(pilot, wait_until, screen, "import-write", then="progress")
+            assert unfinished in screen_text(app) and unfinished != own
+            assert f"Targets written: {len(earlier['result']['targets'])}" in screen_text(app)
+            await press(pilot, wait_until, screen, "import-resume", then="result")
+            assert server.resume_bodies == [{"action": "resume", "import_id": unfinished}]
+
+    server = None
+    asyncio.run(check())
+
+
+def test_ambiguous_is_rendered_in_a_preview_mapping_and_a_result_mapping(
+        serve, wait_until, screen_text, monkeypatch, tmp_path):
+    """No core produces `ambiguous` in this release; when an answer carries it, the preview row and the result say
+    so."""
+    path = write_export(tmp_path)
+
+    def shape(action, status, headers, body):
+        if status == 200 and action == "preview":
+            for entry in body["targets"]:
+                if entry["mapping"] is not None:
+                    entry["mapping"] = {"state": "ambiguous"}
+        if status == 200 and action == "commit":
+            body["credentials"]["mappings"] = [{"target_id": body["targets"][0]["id"], "state": "ambiguous"}]
+        return status, headers, body
+
+    async def check():
+        server, url = serve(ShapedImports(shape))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            unlock_logins(server)
+            await previewed(pilot, wait_until, screen, path)
+            assert "ambiguous" in [row[5] for row in rows(screen, "import-entries")]
+            await press(pilot, wait_until, screen, "import-save", then="result")
+            assert "ambiguous" in screen_text(app)
+
+    asyncio.run(check())
+
+
+def test_an_own_import_sends_its_share_list_and_a_shared_one_none(serve, wait_until, monkeypatch, tmp_path):
+    """Own is preselected for a login holding both rights; its list always names the caller first; Shared sends no
+    `share`, at preview and at commit alike."""
+    sent = Sent(monkeypatch)
+    path = write_export(tmp_path, EXPORT_PLAIN)
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            assert screen.query_one("#import-kind-own", RadioButton).value
+            await previewed(pilot, wait_until, screen, path, share=_serve.PEER)
+            await press(pilot, wait_until, screen, "import-write", then="result")
+            app.pop_screen()
+            path.write_bytes(EXPORT_PLAIN.replace(b"lab-c", b"lab-e"))
+            screen = await open_import(app, pilot, wait_until, login=False)
+            await previewed(pilot, wait_until, screen, path, kind="shared")
+            await press(pilot, wait_until, screen, "import-write", then="result")
+        shares = [kwargs.get("share") for name, _, kwargs in sent.calls if name in ("preview_import", "commit_import")]
+        assert shares == [[_serve.USER, _serve.PEER]] * 2 + [None] * 2
+
+    asyncio.run(check())
+
+
+def test_one_write_right_fixes_the_kind(serve, wait_until, tmp_path):
+    """With `target.private` alone the import is own, shown and not offered as a choice."""
+
+    async def check():
+        server, url = serve(ShapedImports(held={_serve.USER: ("target.private",)}))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            assert not screen.query("#import-kind") and screen.query("#import-kind-fixed")
+            assert screen.query_one("#import-share-box").display
+
+    asyncio.run(check())
+
+
+def test_counts_come_first_and_the_filter_narrows_the_list(serve, wait_until, screen_text, monkeypatch, tmp_path):
+    """Counts of create, update, skipped (row issues) and credentials; the filter matches the name, the source
+    reference and the planned target ID, case-insensitively, in the core's order."""
+    path = write_export(tmp_path)
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            assert "2 to create · 0 to update · 1 skipped · 1 credential" in screen_text(app)
+            entries = rows(screen, "import-entries")
+            filtering = screen.query_one("#import-filter", Input)
+            for typed, wanted in (("lab a", ["Lab A"]), ("LAB-B", ["Lab B"]), (entries[1][3][:12], ["Lab B"]),
+                                  ("", ["Lab A", "Lab B"]), ("nothing", [])):
+                filtering.value = typed
+                await pilot.pause()
+                assert [row[1] for row in rows(screen, "import-entries")] == wanted, typed
+
+    asyncio.run(check())
+
+
+def test_save_to_org_is_offered_to_vault_admins_and_asks_the_class_with_none_chosen(
+        serve, wait_until, monkeypatch, tmp_path):
+    """Save, Save to org…, Discard and Abort, none preselected; Save to org… asks the unlock class with none chosen,
+    and the commit carries the class picked. A login without vault.admin is not offered Save to org…."""
+    sent = Sent(monkeypatch)
+    path = write_export(tmp_path)
+
+    async def check():
+        server, url = serve(ShapedImports())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            unlock_logins(server)
+            await previewed(pilot, wait_until, screen, path)
+            assert all(screen.query(f"#{button}") for button in
+                       ("import-save", "import-save-org", "import-discard", "import-abort"))
+            screen.query_one("#import-save-org", Button).press()
+            await wait_until(pilot, lambda: screen.view == "org-class", "the class choice")
+            assert screen.query_one("#import-class", RadioSet).pressed_button is None
+            assert screen.query_one("#import-org-confirm", Button).disabled
+            await pilot.press("enter")
+            await pilot.pause(0.1)
+            assert sent.named("commit_import") == []
+            screen.query_one("#import-class-broker_unlocked", RadioButton).value = True
+            await pilot.pause()
+            await press(pilot, wait_until, screen, "import-org-confirm", then="result")
+            ((_, kwargs),) = sent.named("commit_import")
+            assert (kwargs["credential_choice"], kwargs["credential_destination"], kwargs["unlock_class"]) == (
+                "save", "org", "broker_unlocked")
+
+        server, url = serve(ShapedImports(held={_serve.USER: TARGET_RIGHTS}))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            assert screen.query("#import-save") and not screen.query("#import-save-org")
+
+    asyncio.run(check())
+
+
+def test_a_file_over_the_cap_is_refused_before_it_is_read(serve, wait_until, monkeypatch, tmp_path):
+    """`import.max_file_bytes` bounds the read: a larger file is refused with fixed text and nothing is sent."""
+    sent = Sent(monkeypatch)
+    monkeypatch.setenv("TSB_TUI_IMPORT_MAX_FILE_BYTES", "64")
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    assert len(EXPORT_PLAIN) > 64
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await choose(pilot, screen, path, "tabby")
+            await press(pilot, wait_until, screen, "import-preview", then="choose")
+            assert "import.max_file_bytes" in screen.error_text
+            assert sent.calls == []
+
+    asyncio.run(check())
+
+
+def test_a_committed_import_id_is_kept_until_a_complete_result(serve, wait_until, tmp_path):
+    """The ID is kept once a commit was sent, survives a new screen (Resume import… lists it), and goes with the
+    written result; a kept ID whose resume is answered stale goes too. A preview alone keeps nothing."""
+    path = write_export(tmp_path, EXPORT_PLAIN)
+
+    def shape(action, status, headers, body):
+        if action == "commit" and status == 200:
+            return server.error(503, "inventory_unavailable", progress_of(body))
+        return status, headers, body
+
+    async def check():
+        nonlocal server
+        server, url = serve(ShapedImports(shape))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            assert target_import.kept_imports(app) == []
+            await press(pilot, wait_until, screen, "import-write", then="progress")
+            committed = screen.import_id
+            assert target_import.kept_imports(app) == [committed]
+            app.pop_screen()
+
+            gone = "imp-" + "a" * 25 + "a"
+            target_import.keep_import(app, gone)
+            screen = await open_import(app, pilot, wait_until, login=False, resume=True)
+            assert screen.view == "resume"
+            assert screen.kept_shown() == [committed, gone]
+            screen.query_one("#import-resume-id", Input).value = gone
+            await press(pilot, wait_until, screen, "import-resume-go")
+            assert target_import.kept_imports(app) == [committed]
+            screen.query_one("#import-resume-id", Input).value = committed
+            await press(pilot, wait_until, screen, "import-resume-go", then="result")
+            assert target_import.kept_imports(app) == []
+
+    server = None
+    asyncio.run(check())
+
+
+def test_leaving_a_preview_aborts_it_and_a_failed_abort_is_a_toast(serve, wait_until, screen_text, tmp_path):
+    """Esc on a preview closes the screen at once and aborts the preview behind it; an abort that fails says so."""
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    failing = {"abort": False}
+
+    def shape(action, status, headers, body):
+        if action == "abort" and failing["abort"]:
+            return server.error(500, "internal_error")
+        return status, headers, body
+
+    async def check():
+        nonlocal server
+        server, url = serve(ShapedImports(shape))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            import_id = screen.import_id
+            await pilot.press("escape")
+            assert not isinstance(app.screen, TargetImportScreen)
+            await wait_until(pilot, lambda: (_serve.USER, import_id) in server.import_aborted, "the abort")
+
+            failing["abort"] = True
+            screen = await open_import(app, pilot, wait_until, login=False)
+            await previewed(pilot, wait_until, screen, path)
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: "not aborted" in screen_text(app), "the failed abort's toast")
+
+    server = None
+    asyncio.run(check())
+
+
+def test_quitting_with_a_preview_open_aborts_it_waiting_at_most_two_seconds(serve, wait_until, tmp_path):
+    """Quit sends the open preview's abort and leaves; a core slow to answer holds the quit no longer than 2 s."""
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    slow = {"abort": 0.0}
+
+    def shape(action, status, headers, body):
+        if action == "abort":
+            time.sleep(slow["abort"])
+        return status, headers, body
+
+    async def run(delay: float) -> tuple[float, str]:
+        server, url = serve(ShapedImports(shape))
+        slow["abort"] = delay
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            import_id = screen.import_id
+            started = time.monotonic()
+            await app.action_quit()
+            elapsed = time.monotonic() - started
+        return elapsed, (_serve.USER, import_id) in server.import_aborted
+
+    elapsed, aborted = asyncio.run(run(0.0))
+    assert aborted and elapsed < 2
+    elapsed, _ = asyncio.run(run(4.0))
+    assert 1.5 < elapsed < 3
+
+
+def test_import_is_offered_with_a_write_right_on_the_targets_tab_the_leader_and_the_menu(serve, wait_until):
+    """`I` on the Targets tab and after the leader open Import; the Menu lists Import targets… and Resume import…;
+    a login with neither write right is offered none of them."""
+
+    async def check():
+        server, url = serve(ShapedImports(held={_serve.USER: TARGET_RIGHTS}))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            workspace = await fixture_login(app, pilot)
+            menu = [action.label for action, _key, _why in workspace.menu_entries()]
+            assert "Import targets…" in menu and "Resume import…" in menu
+            workspace.open_fleet_view(TAB_TARGETS)
+            await wait_until(pilot, lambda: workspace.targets.fetched, "targets")
+            await pilot.press("I")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetImportScreen), "Import from the Targets tab")
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: not isinstance(app.screen, TargetImportScreen), "closed")
+            await workspace.run_action_id("target_import")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetImportScreen), "Import from the leader")
+
+        server, url = serve(ShapedImports(held={}))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            workspace = await fixture_login(app, pilot)
+            menu = [action.label for action, _key, _why in workspace.menu_entries()]
+            assert "Import targets…" not in menu and "Resume import…" not in menu
+            workspace.open_fleet_view(TAB_TARGETS)
+            await wait_until(pilot, lambda: workspace.targets.fetched, "targets")
+            await pilot.press("I")
+            await pilot.pause(0.2)
+            assert not isinstance(app.screen, TargetImportScreen)
+
+    asyncio.run(check())
+
+
+# -- drive: one op, `target_import`, with a step --
+
+async def drive_import(rig, **fields):
+    return await rig.cmd("target_import", **fields)
+
+
+def test_drive_previews_commits_aborts_and_resumes_and_never_answers_the_token(serve, tmp_path, monkeypatch):
+    """`step: preview` answers the core's preview without its token; `commit` and `abort` act on the preview the
+    screen holds; `resume` sends the ID alone."""
+    sent = Sent(monkeypatch)
+    path = write_export(tmp_path)
+
+    async def check():
+        server, url = serve(ShapedImports())
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            previewed = await drive_import(rig, step="preview", path=str(path), format="tabby")
+            assert previewed["ok"], previewed
+            assert "preview_token" not in json.dumps(previewed)
+            preview = previewed["preview"]
+            assert preview["credentials"] and preview["import_id"].startswith("imp-")
+            written = await drive_import(rig, step="commit", choice="discard")
+            assert written["ok"], written
+            assert written["result"]["outcome"] == "written" and written["result"]["credentials"]["choice"] == "discard"
+            again = await drive_import(rig, step="preview", path=str(path), format="tabby", share=[_serve.PEER])
+            aborted = await drive_import(rig, step="abort")
+            assert aborted["ok"] and aborted["result"] == {"outcome": "aborted", "import_id": again["preview"]["import_id"],
+                                                           "targets": []}
+            resumed = await drive_import(rig, step="resume", import_id=preview["import_id"])
+            assert resumed["ok"] and resumed["result"]["outcome"] == "written"
+            assert server.resume_bodies == [{"action": "resume", "import_id": preview["import_id"]}]
+            assert [kwargs.get("share") for name, _, kwargs in sent.calls if name == "preview_import"] == [
+                None, [_serve.USER, _serve.PEER]]
+
+    asyncio.run(check())
+
+
+def test_drive_refuses_what_has_no_preview_and_answers_a_locked_vault_without_unlocking(
+        serve, tmp_path, monkeypatch):
+    """A commit or abort with no preview open is bad_request; a save on a locked vault answers the core's
+    vault_locked and sends nothing more; a refusal carrying progress answers it as `import_progress`."""
+    reads = Reads(monkeypatch)
+    path = write_export(tmp_path)
+
+    def shape(action, status, headers, body):
+        if action == "commit" and status == 200:
+            return server.error(503, "inventory_unavailable", progress_of(body))
+        return status, headers, body
+
+    async def check():
+        nonlocal server
+        server, url = serve(ShapedImports(shape))
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            for step, fields in (("commit", {"choice": "discard"}), ("abort", {})):
+                refused = await drive_import(rig, step=step, **fields)
+                assert not refused["ok"] and refused["error"] == "bad_request", refused
+            bad = await drive_import(rig, step="preview", path=str(path), format="Tabby")
+            assert not bad["ok"] and bad["error"] == "bad_request"
+            assert reads.count == 0
+            await drive_import(rig, step="preview", path=str(path), format="tabby")
+            locked = await drive_import(rig, step="commit", choice="save")
+            assert not locked["ok"] and locked["error"] == "vault_locked", locked
+            assert reads.count == 2
+            assert not any(isinstance(screen, PassphraseScreen) for screen in rig.app.screen_stack)
+            pending = await drive_import(rig, step="commit", choice="discard")
+            assert not pending["ok"] and pending["error"] == "inventory_unavailable"
+            assert pending["import_progress"]["import_id"].startswith("imp-")
+
+    server = None
+    asyncio.run(check())
