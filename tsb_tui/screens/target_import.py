@@ -667,7 +667,7 @@ class TargetImportScreen(Screen):
             self._held = None
             self._show("choose")
             self._say(answer.message)
-            self.app.run_worker(_abort_left(self.app, held), exclusive=False)
+            self.app.run_worker(_abort_left(self.app, held, after_crash=True), exclusive=False)
         elif answer.progress is not None:
             other = answer.progress.get("import_id")
             if other == held.import_id:
@@ -820,12 +820,16 @@ class TargetImportScreen(Screen):
             table.add_row(Text(as_text(import_id)))
 
 
-async def _abort_left(app: Any, held: Held) -> None:
-    """The abort of a preview whose screen was left: it runs behind; only a failure is said."""
+async def _abort_left(app: Any, held: Held, *, after_crash: bool = False) -> None:
+    """The abort of a preview whose screen was left: it runs behind; only a failure is said. After a commit that
+    crashed, a conflict means the core recorded that commit (an abort never undoes one): the import may be written."""
     client = app.client
     answer = await asyncio.to_thread(_ask, lambda: client.abort_import(held.token))
     if answer.value is not None:
         _keeping(app, forget_import, held.import_id)
+    elif after_crash and answer.code == "import_conflict":
+        app.notify(f"Import {held.import_id} may have been written before the request failed. Use Resume import… to "
+                   "finish it.", title="import", severity="warning", markup=False)
     elif answer.code != STALE:
         app.notify(f"Import preview {held.import_id} was not aborted: {answer.message}. It expires on its own.",
                    title="import", severity="warning", markup=False)

@@ -673,8 +673,8 @@ def test_a_request_that_crashes_keeps_no_export_and_previews_again(step, serve, 
     """An exception the request has no answer for (a TypeError in the client) is not an answer: only its type and
     words are kept, on the failure line, no export is held, and the chooser, its path and format still filled, previews
     again. A commit that crashed drops its preview and sends the abort behind: answered aborted, the ID kept before
-    the commit left goes (nothing was recorded); refused because the core recorded the commit (an abort never undoes
-    one), the ID stays for Resume."""
+    the commit left goes (nothing was recorded); refused as a conflict because the core recorded the commit (an abort
+    never undoes one), the ID stays and the person is told the import may have been written and Resume finishes it."""
     reads = Reads(monkeypatch, tracked=True)
     path = write_export(tmp_path, EXPORT_PLAIN)
     name = "preview_import" if step == "preview" else "commit_import"
@@ -713,8 +713,11 @@ def test_a_request_that_crashes_keeps_no_export_and_previews_again(step, serve, 
                 await wait_until(pilot, lambda: (_serve.USER, import_id) in server.import_aborted, "the abort")
                 await wait_until(pilot, lambda: next_start(app) == [], "the aborted ID forgotten")
             elif step == "commit-recorded":
-                await wait_until(pilot, lambda: any(f"{import_id} was not aborted" in note.message
-                                                    for note in app._notifications), "the abort refused")
+                written = (f"Import {import_id} may have been written before the request failed. Use Resume "
+                           "import… to finish it.")
+                await wait_until(pilot, lambda: any(note.message == written for note in app._notifications),
+                                 "the abort refused, said as a possibly written import")
+                assert not any("was not aborted" in note.message for note in app._notifications)
                 assert (_serve.USER, import_id) not in server.import_aborted
                 assert next_start(app) == [import_id]
             await press(pilot, wait_until, screen, "import-preview", then="preview")
