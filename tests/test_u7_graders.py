@@ -137,7 +137,16 @@ def test_target_import_surface_memory(serve, wait_until, screen_text, monkeypatc
     the file freshly for every request (preview, commit, the commit repeated after an unlock), holds no export once an
     answer is in or while the passphrase is asked, sends the file's new bytes when it changed (the core answers them
     stale), and never opens a key file the export names."""
-    from import_support import Reads, ShapedImports, live_exports, open_import, press, previewed, rows, watch_opens
+    from import_support import (
+        Reads,
+        ShapedImports,
+        live_exports,
+        open_import,
+        press,
+        previewed,
+        rows,
+        watch_opens,
+    )
     from test_vault_unlock import _answer, _prompt
     from vault_support import CHAIN
 
@@ -160,7 +169,7 @@ def test_target_import_surface_memory(serve, wait_until, screen_text, monkeypatc
         return status, headers, body
 
     async def check():
-        server, url = serve(ShapedImports(shape))
+        _server, url = serve(ShapedImports(shape))
         app = TsbTuiApp(url)
         async with app.run_test(size=(120, 40)) as pilot:
             screen = await open_import(app, pilot, wait_until)
@@ -196,7 +205,14 @@ def test_target_import_key_file_report(serve, wait_until, screen_text, tmp_path)
     """C1/target-import-key-file-report: a preview whose `not_carried` holds the fixture's key-file issue shows its
     locator and reason; the fixture's invalid issue, carrying a `path`, never puts that path on screen (the screen
     renders the issue's known fields only)."""
-    from import_support import EXPORT_PLAIN, ShapedImports, open_import, previewed, rows, write_export
+    from import_support import (
+        EXPORT_PLAIN,
+        ShapedImports,
+        open_import,
+        previewed,
+        rows,
+        write_export,
+    )
 
     instances = FIXTURE_DOCS["C1/target-import-key-file-report"]["case"]["instances"]
     valid = next(case["doc"] for case in instances if case["valid"])
@@ -210,7 +226,7 @@ def test_target_import_key_file_report(serve, wait_until, screen_text, tmp_path)
         return status, headers, body
 
     async def check():
-        server, url = serve(ShapedImports(shape))
+        _server, url = serve(ShapedImports(shape))
         app = TsbTuiApp(url)
         async with app.run_test(size=(120, 40)) as pilot:
             screen = await open_import(app, pilot, wait_until)

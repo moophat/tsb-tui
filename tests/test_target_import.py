@@ -84,7 +84,7 @@ def test_a_preview_shows_what_the_core_planned(fmt, serve, wait_until, screen_te
     path = write_export(tmp_path, fixture_export(fmt), name=f"export.{fmt}")
 
     async def check():
-        server, url = serve()
+        _server, url = serve()
         app = TsbTuiApp(url)
         async with app.run_test(size=(160, 45)) as pilot:
             screen = await open_import(app, pilot, wait_until)
@@ -115,7 +115,7 @@ def test_the_format_is_declared_never_guessed(serve, wait_until, monkeypatch, tm
     path = write_export(tmp_path, fixture_export("yaml"), name="hosts.yaml")
 
     async def check():
-        server, url = serve()
+        _server, url = serve()
         app = TsbTuiApp(url)
         async with app.run_test(size=(120, 40)) as pilot:
             screen = await open_import(app, pilot, wait_until)
@@ -380,7 +380,7 @@ def test_an_own_import_sends_its_share_list_and_a_shared_one_none(serve, wait_un
     path = write_export(tmp_path, EXPORT_PLAIN)
 
     async def check():
-        server, url = serve()
+        _server, url = serve()
         app = TsbTuiApp(url)
         async with app.run_test(size=(120, 40)) as pilot:
             screen = await open_import(app, pilot, wait_until)
@@ -402,7 +402,7 @@ def test_one_write_right_fixes_the_kind(serve, wait_until, tmp_path):
     """With `target.private` alone the import is own, shown and not offered as a choice."""
 
     async def check():
-        server, url = serve(ShapedImports(held={_serve.USER: ("target.private",)}))
+        _server, url = serve(ShapedImports(held={_serve.USER: ("target.private",)}))
         app = TsbTuiApp(url)
         async with app.run_test(size=(120, 40)) as pilot:
             screen = await open_import(app, pilot, wait_until)
@@ -418,7 +418,7 @@ def test_counts_come_first_and_the_filter_narrows_the_list(serve, wait_until, sc
     path = write_export(tmp_path)
 
     async def check():
-        server, url = serve()
+        _server, url = serve()
         app = TsbTuiApp(url)
         async with app.run_test(size=(120, 40)) as pilot:
             screen = await open_import(app, pilot, wait_until)
@@ -483,7 +483,7 @@ def test_a_file_over_the_cap_is_refused_before_it_is_read(serve, wait_until, mon
     assert len(EXPORT_PLAIN) > 64
 
     async def check():
-        server, url = serve()
+        _server, url = serve()
         app = TsbTuiApp(url)
         async with app.run_test(size=(120, 40)) as pilot:
             screen = await open_import(app, pilot, wait_until)
@@ -534,7 +534,7 @@ def test_a_committed_import_id_is_kept_until_a_complete_result(serve, wait_until
     asyncio.run(check())
 
 
-def test_leaving_a_preview_aborts_it_and_a_failed_abort_is_a_toast(serve, wait_until, screen_text, tmp_path):
+def test_leaving_a_preview_aborts_it_and_a_failed_abort_is_a_toast(serve, wait_until, tmp_path):
     """Esc on a preview closes the screen at once and aborts the preview behind it; an abort that fails says so."""
     path = write_export(tmp_path, EXPORT_PLAIN)
     failing = {"abort": False}
@@ -560,7 +560,8 @@ def test_leaving_a_preview_aborts_it_and_a_failed_abort_is_a_toast(serve, wait_u
             screen = await open_import(app, pilot, wait_until, login=False)
             await previewed(pilot, wait_until, screen, path)
             await pilot.press("escape")
-            await wait_until(pilot, lambda: "not aborted" in screen_text(app), "the failed abort's toast")
+            await wait_until(pilot, lambda: any(f"{screen.import_id} was not aborted" in str(n.message)
+                                                for n in app._notifications), "the failed abort's toast")
 
     server = None
     asyncio.run(check())
@@ -600,7 +601,7 @@ def test_import_is_offered_with_a_write_right_on_the_targets_tab_the_leader_and_
     a login with neither write right is offered none of them."""
 
     async def check():
-        server, url = serve(ShapedImports(held={_serve.USER: TARGET_RIGHTS}))
+        _server, url = serve(ShapedImports(held={_serve.USER: TARGET_RIGHTS}))
         app = TsbTuiApp(url)
         async with app.run_test(size=(120, 40)) as pilot:
             workspace = await fixture_login(app, pilot)
@@ -609,13 +610,15 @@ def test_import_is_offered_with_a_write_right_on_the_targets_tab_the_leader_and_
             workspace.open_fleet_view(TAB_TARGETS)
             await wait_until(pilot, lambda: workspace.targets.fetched, "targets")
             await pilot.press("I")
-            await wait_until(pilot, lambda: isinstance(app.screen, TargetImportScreen), "Import from the Targets tab")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetImportScreen) and app.screen.is_mounted,
+                             "Import from the Targets tab")
             await pilot.press("escape")
             await wait_until(pilot, lambda: not isinstance(app.screen, TargetImportScreen), "closed")
             await workspace.run_action_id("target_import")
-            await wait_until(pilot, lambda: isinstance(app.screen, TargetImportScreen), "Import from the leader")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetImportScreen) and app.screen.is_mounted,
+                             "Import from the leader")
 
-        server, url = serve(ShapedImports(held={}))
+        _server, url = serve(ShapedImports(held={}))
         app = TsbTuiApp(url)
         async with app.run_test(size=(120, 40)) as pilot:
             workspace = await fixture_login(app, pilot)
