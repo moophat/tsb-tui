@@ -5,6 +5,9 @@ field on its own `field: value` line, each value through `as_text` and wrapped w
 The rows read the record fields in the contract's order; nothing is invented here: a field the record does not
 carry shows empty, an unknown type shows as it is (conventions V5). An own target's `owner` and `share` show only
 when the record carries them: a shared target has neither, and its view has no line for them.
+
+The vendor, the own prompt pattern and the effective one are each on their own line (Storage §3.6): an absent own
+pattern says the target follows its vendor's template, an empty one says it detects no prompt.
 """
 
 from __future__ import annotations
@@ -23,9 +26,20 @@ from ..model.targets import as_text
 from .chrome_dialogs import _Dialog
 
 # The record's fields in the order the view reads them (`TargetRecord`, contract §targets).
-FIELDS = ("id", "name", "type", "host", "port", "group", "tags", "owner", "share", "discovered_by", "last_seen")
+FIELDS = ("id", "name", "type", "host", "port", "group", "tags", "vendor", "prompt_pattern", "effective_prompt_pattern",
+          "owner", "share", "discovered_by", "last_seen")
 # An own target's fields: a shared target's record carries neither, and then the view has no line for them.
 OWN_FIELDS = ("owner", "share")
+FOLLOWS = "follows the vendor's template"
+EMPTY_PATTERN = "empty: no prompt detection"
+NO_PATTERN = "none: no prompt detection"
+
+
+def _pattern_text(record: Mapping[str, Any], field: str) -> str:
+    """The own or effective pattern as text: present, empty, or absent each said in words."""
+    if field not in record or record[field] is None:
+        return FOLLOWS if field == "prompt_pattern" else NO_PATTERN
+    return as_text(record[field]) or EMPTY_PATTERN
 
 
 def detail_lines(record: Mapping[str, Any], width: int) -> list[str]:
@@ -36,7 +50,10 @@ def detail_lines(record: Mapping[str, Any], width: int) -> list[str]:
         if field in OWN_FIELDS and field not in record:
             continue
         value = record.get(field)
-        text = ", ".join(as_text(item) for item in value) if isinstance(value, list) else as_text(value)
+        if field in ("prompt_pattern", "effective_prompt_pattern"):
+            text = _pattern_text(record, field)
+        else:
+            text = ", ".join(as_text(item) for item in value) if isinstance(value, list) else as_text(value)
         head = f"{field}: {text}"
         lines.extend(textwrap.wrap(head, width=max(width, 1)) or [f"{field}:"])
     return lines

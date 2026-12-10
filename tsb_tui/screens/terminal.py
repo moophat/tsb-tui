@@ -1619,9 +1619,18 @@ class TerminalScreen(Screen):
                 self._mark_fleet_dirty()
             return
         if command == CMD_TARGET_EDIT:
-            self.app.call_api(self.app.client.get_target_definition, row.id,
-                              on_done=lambda definition: self.app.push_screen(TargetFormScreen(definition), self.target_saved),
-                              on_error=self._target_write_failed)
+            client = self.app.client
+
+            def read(target_id: str) -> tuple[dict, dict]:
+                # The editable definition, and the record for its effective pattern (shown, never sent).
+                return client.get_target_definition(target_id), client.get_target(target_id)
+
+            def edit(read_back: tuple[dict, dict]) -> None:
+                definition, record = read_back
+                self.app.push_screen(TargetFormScreen(definition, effective=record.get("effective_prompt_pattern")),
+                                     self.target_saved)
+
+            self.app.call_api(read, row.id, on_done=edit, on_error=self._target_write_failed)
         else:
             def confirmed(yes: bool) -> None:
                 if yes:
@@ -2184,8 +2193,9 @@ class TerminalScreen(Screen):
             self._sync_prompts()
             self.refresh_status()
         self._mark_fleet_dirty()
-        # Ruled O4: the target's prompt pattern (the field the contract publishes) is read on the attach and given to
-        # this canvas; an invalid one is ignored and named once in this session's status line. Attachment-local.
+        # Ruled O4: the target's prompt pattern is read on the attach and given to this canvas; an invalid one is
+        # ignored and named once in this session's status line. Attachment-local. The pattern is the record's
+        # effective one, so a target that follows its vendor's template is marked by it.
         self.run_worker(self._load_prompt_pattern(slot), exclusive=False)
         waiting, slot.after_attach = slot.after_attach, []
         for then in waiting:
@@ -2206,7 +2216,7 @@ class TerminalScreen(Screen):
             return
         if not isinstance(record, dict) or record.get("id") != target:
             return  # a stale target response marks nothing
-        source = record.get("prompt_pattern")
+        source = record.get("effective_prompt_pattern")
         if source is None:
             return  # a target with no pattern shows no prompt marks (the corpus: no generic pattern is supplied)
         try:

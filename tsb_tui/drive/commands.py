@@ -589,11 +589,13 @@ class Commands:
             answer["more"] = True
         return answer
 
-    async def _target_form(self, definition: dict, *, editing: bool) -> dict[str, Any]:
+    async def _target_form(self, definition: dict, *, editing: bool, stored: dict | None = None) -> dict[str, Any]:
+        """Fill the target form with `definition` and save it. An edit's form opens on the `stored` definition, as a
+        person's editor does, so `vendor` and `prompt_pattern` are sent only when the command changed them."""
         from ..screens.target_form import TargetFormScreen
 
         screen = self._screen()
-        form = TargetFormScreen(definition if editing else None)
+        form = TargetFormScreen(stored if editing else None)
         # A refused drive write leaves its form visible, just like a person's Save. Replace that
         # form on the next explicit write rather than stacking another over it.
         if isinstance(self.d.app.screen, TargetFormScreen):
@@ -601,7 +603,11 @@ class Commands:
         await self.d.app.push_screen(form, screen.target_saved)
         # A create's kind is the command's, as the contract reads a create's body: `share` makes it own.
         form.set_own("share" in definition)
-        form.fill(definition)
+        await form.ready()  # the vendor choices are the core's catalogue, read before the vendor is set
+        try:
+            form.fill(definition)
+        except ValueError as exc:
+            raise DriveError("bad_request", str(exc)) from None
         if self.d.app.screen_lock.locked or self.d.screen_lock.check():
             raise DriveError("not_available", "the screen is locked")
         try:
@@ -649,6 +655,19 @@ class Commands:
             if not editing and "id" in fields:
                 raise DriveError("bad_request", "id: an own target's id is generated; send no id with share")
             fields["share"] = value
+        if "vendor" in cmd:
+            # A vendor ID from the core's catalogue; `null` clears it (on a create: no vendor).
+            value = cmd["vendor"]
+            if value is not None and (not isinstance(value, str) or not value):
+                raise DriveError("bad_request", "vendor: expected a vendor ID, or null for no vendor")
+            fields["vendor"] = value
+        if "prompt_pattern" in cmd:
+            # The own pattern: a string, `""` for no detection. Absent follows (a create) or keeps it (an edit); the
+            # contract has no `null` pattern.
+            value = cmd["prompt_pattern"]
+            if not isinstance(value, str):
+                raise DriveError("bad_request", 'prompt_pattern: expected a string ("" for no detection), never null')
+            fields["prompt_pattern"] = value
         return fields
 
     async def _account(self, cmd: dict[str, Any], operation: str) -> dict[str, Any]:
@@ -735,6 +754,7 @@ class Commands:
         if "share" in changes and "share" not in definition:
             # A shared target's editor never sends `share` (no move between shared and own).
             raise DriveError("bad_request", "share: this target is shared and has no share list")
+        stored = dict(definition)
         for key, value in changes.items():
             if value is None:
                 definition.pop(key, None)
@@ -742,7 +762,7 @@ class Commands:
                 definition[key] = value
         if definition["type"] == "telnet":
             definition.pop("user", None)
-        return await self._target_form(definition, editing=True)
+        return await self._target_form(definition, editing=True, stored=stored)
 
     async def op_target_delete(self, cmd: dict[str, Any]) -> dict[str, Any]:
         if self.d.app.screen_lock.locked or self.d.screen_lock.check():
@@ -1212,9 +1232,11 @@ class Commands:
             check.retry = True
             return
         try:
-            if "prompt_pattern" not in record:
+            # The record's effective pattern, so a target that follows its vendor's template is checked
+            # against it; one with neither an own pattern nor a template stays unchecked, as before.
+            if "effective_prompt_pattern" not in record:
                 return
-            check.source = record["prompt_pattern"]
+            check.source = record["effective_prompt_pattern"]
             check.compiled = compile_pattern(check.source)
         except ParseError as exc:
             check.why = f"target prompt pattern cannot be parsed or built: {exc}"
