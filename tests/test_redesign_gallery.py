@@ -403,6 +403,15 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
                     await pilot.pause()
 
                 for step in route:
+                    if type(app.screen).__name__ == "TargetImportScreen":
+                        # A key that sends a request (Preview) returns before the answer: the next key waits for it.
+                        await wait_until(
+                            pilot,
+                            lambda: not app.screen.busy and not any(
+                                worker.node is app.screen and not worker.is_finished for worker in app.workers),
+                            f"the import screen's request answered for entry {entry_id}",
+                            timeout_s=10.0,
+                        )
                     if step == "escape" and entry_id == "target-details" and size == (80, 24):
                         await wait_until(
                             pilot,

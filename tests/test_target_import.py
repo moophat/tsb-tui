@@ -32,7 +32,7 @@ from import_support import (
     write_export,
 )
 from test_vault_unlock import _answer, _prompt
-from textual.widgets import Button, Input, RadioButton, RadioSet
+from textual.widgets import Button, Input, RadioButton, RadioSet, Static
 from tsb_contract_client import Client
 from tsbc import _serve
 from vault_support import CHAIN
@@ -482,6 +482,43 @@ def test_save_to_org_is_offered_to_vault_admins_and_asks_the_class_with_none_cho
     asyncio.run(check())
 
 
+def test_a_file_swapped_for_a_pipe_after_its_check_is_refused_without_waiting(monkeypatch, tmp_path):
+    """The file checked is the file read: a regular file replaced by a link to a pipe between the check and the open
+    is refused as not a file, at once, rather than leaving the read waiting for a writer (and the screen busy)."""
+    export = write_export(tmp_path, EXPORT_PLAIN)
+    pipe = tmp_path / "pipe"
+    os.mkfifo(pipe)
+    stat_path, swapped = os.stat, []
+
+    def stat_then_swap(path, *args, **kwargs):
+        info = stat_path(path, *args, **kwargs)
+        if os.fspath(path) == str(export) and not swapped:
+            swapped.append(True)
+            export.unlink()
+            export.symlink_to(pipe)
+        return info
+
+    monkeypatch.setattr(os, "stat", stat_then_swap)
+    outcome: dict[str, object] = {}
+
+    def read() -> None:
+        try:
+            outcome["data"] = target_import.read_export(export, 1 << 20)
+        except target_import.ExportRefused as exc:
+            outcome["refused"] = str(exc)
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    reader.join(5)
+    waiting = reader.is_alive()
+    if waiting:  # end the stuck open and read: a writer comes and goes
+        with open(pipe, "wb"):
+            pass
+        reader.join(5)
+    assert swapped and not waiting, "the read waited on a pipe swapped in after the check"
+    assert outcome == {"refused": "That path is not a file: name the export file itself."}
+
+
 def test_a_file_over_the_cap_is_refused_before_it_is_read(serve, wait_until, monkeypatch, tmp_path):
     """`import.max_file_bytes` bounds the read: a larger file is refused with fixed text and nothing is sent."""
     sent = Sent(monkeypatch)
@@ -541,9 +578,86 @@ def test_a_committed_import_id_is_kept_until_a_complete_result(serve, wait_until
     asyncio.run(check())
 
 
+@pytest.mark.parametrize("step", ["commit", "resume", "abort"])
+def test_an_outcome_this_tui_does_not_know_is_not_taken_as_written_and_keeps_the_id(
+        step, serve, wait_until, tmp_path):
+    """The core answers 200 with an outcome other than `written` or `aborted`: the result says nothing is taken as
+    written and the ID stays kept, for a commit, a resume and an abort alike (a consumer infers no success from an
+    unknown response value)."""
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    committed = {}
+
+    def shape(action, status, headers, body):
+        if step == "resume" and action == "commit" and status == 200:
+            return server.error(503, "inventory_unavailable", progress_of(body))
+        if step == "abort" and action == "commit":
+            committed["import_id"] = body["import_id"]
+            return server.error(422, "invalid_request")  # refused, the preview held: its ID kept (G18)
+        if step == "abort" and action == "abort":
+            return 200, [], {"outcome": "pending", "import_id": committed["import_id"], "targets": []}
+        if action == step and status == 200:
+            return status, headers, {**body, "outcome": "pending"}
+        return status, headers, body
+
+    async def check():
+        nonlocal server
+        server, url = serve(ShapedImports(shape))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            import_id = screen.import_id
+            if step == "commit":
+                await press(pilot, wait_until, screen, "import-write", then="result")
+            elif step == "abort":
+                await press(pilot, wait_until, screen, "import-write", then="preview")
+                assert next_start(app) == [import_id]
+                await press(pilot, wait_until, screen, "import-abort", then="result")
+            else:
+                await press(pilot, wait_until, screen, "import-write", then="progress")
+                app.pop_screen()
+                screen = await open_import(app, pilot, wait_until, login=False, resume=True)
+                screen.query_one("#import-resume-id", Input).value = import_id
+                await press(pilot, wait_until, screen, "import-resume-go", then="result")
+            result = str(screen.query_one("#import-result", Static).content)
+            assert result == (f"Import {import_id}: the core answered an outcome this TUI does not know (pending). "
+                              "Nothing is taken as written, and its ID stays kept for Resume import…."), result
+            assert next_start(app) == [import_id]
+
+    server = None
+    asyncio.run(check())
+
+
 def next_start(app) -> list[str]:
     """The import IDs a TUI started again would find for this core and login: the state file on disk, read anew."""
     return target_import.kept_imports(SimpleNamespace(_broker_url=app._broker_url, username=app.username))
+
+
+def test_a_keep_and_a_forget_from_two_threads_lose_neither_update(monkeypatch):
+    """A commit's worker keeps its ID while a background abort forgets another one on the event loop: each change to
+    the state file is whole, so the forgotten ID stays gone and the kept one stays kept."""
+    login = SimpleNamespace(_broker_url="https://core.example", username="fixture-user")
+    target_import.keep_import(login, "imp-left")
+    writing, go_on = threading.Event(), threading.Event()
+    write = target_import._write_state
+
+    def held(state):
+        if threading.current_thread().name == "keeper":
+            writing.set()
+            assert go_on.wait(10)
+        write(state)
+
+    monkeypatch.setattr(target_import, "_write_state", held)
+    keeper = threading.Thread(target=target_import.keep_import, args=(login, "imp-committed"), name="keeper")
+    keeper.start()
+    assert writing.wait(10)
+    forgetter = threading.Thread(target=target_import.forget_import, args=(login, "imp-left"), name="forgetter")
+    forgetter.start()
+    forgetter.join(0.5)  # with nothing ordering the two, the forget reads the file before the keep has written it
+    go_on.set()
+    keeper.join(10)
+    forgetter.join(10)
+    assert target_import.kept_imports(login) == ["imp-committed"]
 
 
 def test_the_import_id_is_on_disk_before_the_commit_is_answered(serve, wait_until, tmp_path):
