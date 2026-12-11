@@ -553,6 +553,55 @@ def test_a_refused_drive_edit_leaves_a_form_showing_the_records_effective_patter
     asyncio.run(check())
 
 
+def test_a_drive_edit_with_an_own_pattern_set_between_its_reads_shows_the_template(serve, tmp_path, monkeypatch):
+    """Drive's edit reads the definition, then the record. An own pattern another client sets between the two is
+    the record's effective pattern but not the definition's state: the form left by a refused edit shows the
+    vendor's template on its effective line, and Own there starts from the template."""
+    monkeypatch.setattr(_serve, "VENDOR_PROMPT_TEMPLATES", dict(ONE_VENDOR))
+    between = "between[$]"
+
+    class RefusesTheWrite(_serve.ServeApp):
+        def http(self, method, path, headers, body):
+            if method == "PUT" and path == "/targets/vp-follow" and body.get("name") == "Refused":
+                return 422, [], {"error": {"code": "invalid_request", "message": "refused for the test"}}
+            return super().http(method, path, headers, body)
+
+    async def check():
+        server, url = serve(RefusesTheWrite())
+        seed_target(url, _serve.USER, {"id": "vp-follow", "type": "ssh", "host": "vp.example",
+                                       "vendor": "fixture-vendor"})
+        read = Client.get_target_definition
+        left = [True]
+
+        def read_then_owned(client, tid, *args, **kwargs):
+            definition = read(client, tid, *args, **kwargs)
+            if tid == "vp-follow" and left:
+                left.clear()
+                other = Client(url)
+                other.login(_serve.USER, _serve.PASSWORD)
+                other.replace_target(tid, {**definition, "prompt_pattern": between})
+            return definition
+
+        monkeypatch.setattr(Client, "get_target_definition", read_then_owned)
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            refused = await rig.cmd("target_edit", target="vp-follow", name="Refused")
+            assert not refused["ok"] and refused["error"] == "invalid_request", refused
+            assert server.target_definitions["vp-follow"].get("prompt_pattern") == between, "no write between"
+            form = await rig.app_call(lambda: rig.app.screen)
+            assert isinstance(form, TargetFormScreen)
+            for _ in range(200):
+                if "fixture-vendor" in form._templates:
+                    break
+                await asyncio.sleep(0.05)
+            effective = await rig.app_call(lambda: str(form.query_one("#target-prompt-effective", Static).content))
+            assert effective == f"Effective (read-only, never saved) · {ONE_VENDOR['fixture-vendor']}", effective
+            await rig.app_call(form.set_prompt_state, PROMPT_OWN)
+            typed = await rig.app_call(lambda: form.query_one("#target-prompt-pattern", Input).value)
+            assert typed == ONE_VENDOR["fixture-vendor"], typed
+    asyncio.run(check())
+
+
 def test_drive_keeps_a_stored_vendor_outside_the_catalogue_and_refuses_another(serve, tmp_path, monkeypatch):
     """A target whose stored vendor this release's catalogue lacks (an import or an older release set it): an edit
     naming that same vendor is the unchanged value and saves, sending no `vendor`; another vendor outside the

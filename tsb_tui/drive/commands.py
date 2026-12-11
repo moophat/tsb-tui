@@ -590,15 +590,15 @@ class Commands:
         return answer
 
     async def _target_form(self, definition: dict, *, editing: bool, stored: dict | None = None,
-                           effective: str | None = None, confirm: bool = False) -> dict[str, Any]:
+                           record: dict | None = None, confirm: bool = False) -> dict[str, Any]:
         """Fill the target form with `definition` and save it. An edit's form opens on the `stored` definition and the
-        record's `effective` pattern, as a person's editor does, so `vendor` and `prompt_pattern` are sent only when the
+        `record` read after it, as a person's editor does, so `vendor` and `prompt_pattern` are sent only when the
         command changed them. `confirm` is the person's Save anyway: a pattern the TUI cannot build is sent as given."""
         from ..screens.target_form import PatternWarning, TargetFormScreen
 
         screen = self._screen()
         client, generation = self.d.app.client, self.d.app._login_gen
-        form = TargetFormScreen(stored if editing else None, effective=effective)
+        form = TargetFormScreen(stored if editing else None, record=record)
         # A refused drive write leaves its form visible, just like a person's Save. Replace that
         # form on the next explicit write rather than stacking another over it.
         if isinstance(self.d.app.screen, TargetFormScreen):
@@ -793,7 +793,7 @@ class Commands:
         if definition["type"] == "telnet":
             definition.pop("user", None)
         return await self._target_form(definition, editing=True, stored=stored,
-                                       effective=record.get("effective_prompt_pattern"),
+                                       record=record,
                                        confirm=cmd.get("confirm") is True)
 
     async def op_target_delete(self, cmd: dict[str, Any]) -> dict[str, Any]:

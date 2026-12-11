@@ -1629,8 +1629,7 @@ class TerminalScreen(Screen):
                 if client is not self.app.client or generation != self.app._login_gen:
                     return  # the login that asked has ended: its target is never shown to the next one
                 definition, record = read_back
-                self.app.push_screen(TargetFormScreen(definition, effective=record.get("effective_prompt_pattern")),
-                                     self.target_saved)
+                self.app.push_screen(TargetFormScreen(definition, record=record), self.target_saved)
 
             self.app.call_api(read, row.id, on_done=edit, on_error=self._target_write_failed)
         else:

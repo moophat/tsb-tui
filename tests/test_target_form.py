@@ -1040,6 +1040,53 @@ def test_the_effective_pattern_is_shown_apart_and_never_sent(serve, wait_until, 
     asyncio.run(check())
 
 
+OWN_BETWEEN = "between[$]"
+
+
+def owned_between_the_reads(monkeypatch, url: str, target_id: str) -> None:
+    """Another client gives `target_id` an own pattern after the editor's definition read and before its record
+    read, once: the record then answers that own pattern as its effective one, beside a definition that follows."""
+    read = Client.get_target_definition
+    left = [True]
+
+    def read_then_owned(client, tid, *args, **kwargs):
+        definition = read(client, tid, *args, **kwargs)
+        if tid == target_id and left:
+            left.clear()
+            other = Client(url)
+            other.login(_serve.USER, _serve.PASSWORD)
+            other.replace_target(tid, {**definition, "prompt_pattern": OWN_BETWEEN})
+        return definition
+
+    monkeypatch.setattr(Client, "get_target_definition", read_then_owned)
+
+
+def test_an_own_pattern_set_between_the_edits_reads_is_not_shown_as_the_template(serve, wait_until, monkeypatch):
+    """The editor reads the definition, then the record for its effective pattern. An own pattern another client sets
+    between the two is the record's effective pattern but not the definition's state: the form, which follows the
+    vendor as the definition does, shows the vendor's template, and Own starts from the template."""
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        server, url = serve()
+        seed_shared(url, "follows", vendor="fixture-vendor")
+        owned_between_the_reads(monkeypatch, url, "follows")
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            _screen, view = await open_targets(app, pilot, wait_until)
+            form = await open_editor(app, pilot, wait_until, view, "follows")
+            await vendor_ready(form, pilot, wait_until)
+            assert server.target_definitions["follows"].get("prompt_pattern") == OWN_BETWEEN, "no write between"
+            assert prompt_state(form) == "follow"
+            await wait_until(pilot, lambda: ONE_VENDOR["fixture-vendor"] in effective_text(form),
+                             "the vendor's template on the effective line", timeout_s=TARGET_FORM_WAIT_S)
+            assert OWN_BETWEEN not in effective_text(form), effective_text(form)
+            form.set_prompt_state("own")
+            await pilot.pause()
+            assert form.query_one("#target-prompt-pattern", Input).value == ONE_VENDOR["fixture-vendor"]
+    asyncio.run(check())
+
+
 def test_no_detection_sends_an_empty_pattern_and_following_is_never_offered_again(serve, wait_until, monkeypatch):
     """Requirement 3: clearing a following target's pattern (No detection) sends `""`, never `null`; the target is
     detached for good, so its editor offers no way back to following."""

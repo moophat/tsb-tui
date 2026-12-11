@@ -106,12 +106,16 @@ class TargetFormScreen(ModalScreen[dict | None]):
     """
     BINDINGS: ClassVar[list[Binding]] = [Binding("escape", "cancel", "Cancel")]
 
-    def __init__(self, definition: dict | None = None, *, effective: str | None = None) -> None:
-        """`effective` is the record's `effective_prompt_pattern` (None when the record has none), shown while an
-        edit keeps following the record's vendor."""
+    def __init__(self, definition: dict | None = None, *, record: dict | None = None) -> None:
+        """`record` is the target's record, read after `definition` for an edit. Its `effective_prompt_pattern` (None
+        when it has none) is shown while the edit keeps following the record's vendor, and only when the record holds
+        the definition's prompt state: the same vendor, and an own pattern in both or in neither. Another client's
+        write between the two reads makes them differ, and the vendor's template is shown instead."""
         super().__init__()
         self.initial = dict(definition or {})
-        self.effective = effective
+        self.effective = (record or {}).get("effective_prompt_pattern")
+        self._record_holds_prompt = record is not None and record.get("vendor") == self.initial.get("vendor") and (
+            ("prompt_pattern" in record) == ("prompt_pattern" in self.initial))
         # A definition with no `id` is the Add row's prefill (the address field, nothing else): a new target, not
         # an edit. Only a record that carries an id opens the editor.
         self.edit_id = definition.get("id") if definition is not None else None
@@ -388,7 +392,8 @@ class TargetFormScreen(ModalScreen[dict | None]):
 
     def _follows_record(self, vendor: str) -> bool:
         """An edit still following the vendor the record follows: the record's effective pattern is its template."""
-        return vendor == self._initial_vendor and self.edit_id is not None and self._initial_prompt[0] == PROMPT_FOLLOW
+        return (vendor == self._initial_vendor and self.edit_id is not None and self._initial_prompt[0] == PROMPT_FOLLOW
+                and self._record_holds_prompt)
 
     def _template_pattern(self, vendor: str) -> str | None:
         """The template's pattern while following `vendor`, or None (no vendor, no template, or not read yet)."""
