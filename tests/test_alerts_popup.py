@@ -120,6 +120,40 @@ def test_dismiss_removes_one_popup_and_the_alert_stays_active(wait_until) -> Non
     asyncio.run(_check())
 
 
+def test_a_popup_still_composing_is_clicked_once_its_choices_exist(wait_until, monkeypatch) -> None:
+    """A popup is in the screen's DOM from the moment it is mounted, but its lines and choices are composed a moment
+    later, in its own message loop. A click that waits only for the popup must wait for its choice too: composition
+    is held here until the test has seen the choice missing, and released only then, with the click's first check
+    next and nothing awaited between, so the click always meets the choice missing, whatever the timing."""
+    pre_process = AlertPopup._pre_process
+    gate: dict[str, asyncio.Event] = {}
+
+    async def composing_late(self) -> bool:
+        await gate["composed"].wait()
+        return await pre_process(self)
+
+    monkeypatch.setattr(AlertPopup, "_pre_process", composing_late)
+
+    async def _check() -> None:
+        gate["composed"] = asyncio.Event()
+        stub = _stub()
+        with StubServer(stub) as url:
+            app = TsbTuiApp(url)
+            async with app.run_test(size=(140, 40)) as pilot:
+                screen = await _terminal(app, pilot, wait_until)
+                stub.push_alert(_alert("a1", "vt_unavailable"))
+                await wait_until(pilot, lambda: len(_popups(screen)) == 1, "the popup")
+                assert not screen.query("AlertPopup Choice"), "the popup's choices were composed at once"
+                # Released on that check: composition resumes only once this task awaits, after the click's first
+                # check has met the choice missing.
+                gate["composed"].set()
+                await click_laid_out(pilot, wait_until, "AlertPopup Choice")  # Dismiss
+                await wait_until(pilot, lambda: not _popups(screen), "the dismissal")
+                stub.alerts_stop.set()
+
+    asyncio.run(_check())
+
+
 def test_a_dismissed_alert_resent_after_a_reopen_stays_dismissed(wait_until) -> None:
     """Operator-alerts step 2: a reconnecting surface gets the active set again. An alert the operator
     dismissed must not pop up again because the stream was reopened."""
