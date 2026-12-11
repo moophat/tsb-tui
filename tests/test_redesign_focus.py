@@ -47,12 +47,26 @@ def snapshot(app, name):
 
 
 async def snap(pilot, wait_until, screen, app, name):
-    """A baseline taken at a moment the fixture's alert stream has raised nothing (its `!n` would change the picture)."""
-    await settle(pilot, wait_until, screen, alerts_quiet=True)
+    """A baseline taken at a moment the fixture's alert stream has raised nothing (its `!n` would change the picture).
+    The stream is reopened on its backoff and raises again, so the quiet moment found before a capture can end during
+    it: a capture that does not match, and that an alert change reached, is taken again at the next quiet moment."""
     path = Path(__file__).parent / "snapshots" / "redesign-p2b" / f"{name}.svg"
-    await settle_snapshot(
-        app, pilot, path, title="P2b", terminal_tag="terminal-p2b", update_env="UPDATE_P2B_SNAPSHOTS"
-    )
+    changes: list[None] = []
+    stop_watching = app.watch_alerts(lambda: changes.append(None))
+    try:
+        for attempt in range(5):
+            await settle(pilot, wait_until, screen, alerts_quiet=True)
+            changes.clear()
+            try:
+                await settle_snapshot(
+                    app, pilot, path, title="P2b", terminal_tag="terminal-p2b", update_env="UPDATE_P2B_SNAPSHOTS"
+                )
+                return
+            except AssertionError:
+                if not changes or attempt == 4:
+                    raise
+    finally:
+        stop_watching()
 
 
 def heavy_panes(app, screen, screen_text):
