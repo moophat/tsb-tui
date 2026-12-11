@@ -46,27 +46,27 @@ def snapshot(app, name):
     assert path.read_text() == svg
 
 
+# The fixture's alert stream with no event. The stock stream (`tsbc._serve.ALERTS`) raises an alert and clears it on
+# every reopen of the TUI's backoff, and a reopen inside a capture paints `! Alerts 1` on the rail. A test that takes a
+# snapshot serves this one, so `! Alerts 0` is the only state its rail can show. The alerts themselves are tested where
+# they live (the rail's and the alerts' own tests).
+NO_ALERTS = b": keepalive\n\n"
+
+
+def snapshot_server(serve):
+    """The fixture server of a test that takes a snapshot: its alert stream sends no event."""
+    serve_app, url = serve(InputRecordingApp())
+    serve_app.alerts_body = NO_ALERTS
+    return serve_app, url
+
+
 async def snap(pilot, wait_until, screen, app, name):
-    """A baseline taken at a moment the fixture's alert stream has raised nothing (its `!n` would change the picture).
-    The stream is reopened on its backoff and raises again, so the quiet moment found before a capture can end during
-    it: a capture that does not match, and that an alert change reached, is taken again at the next quiet moment."""
+    """A baseline of a test served by `snapshot_server`: its alert stream sends no event, so its `!n` stays 0."""
+    await settle(pilot, wait_until, screen, alerts_quiet=True)
     path = Path(__file__).parent / "snapshots" / "redesign-p2b" / f"{name}.svg"
-    changes: list[None] = []
-    stop_watching = app.watch_alerts(lambda: changes.append(None))
-    try:
-        for attempt in range(5):
-            await settle(pilot, wait_until, screen, alerts_quiet=True)
-            changes.clear()
-            try:
-                await settle_snapshot(
-                    app, pilot, path, title="P2b", terminal_tag="terminal-p2b", update_env="UPDATE_P2B_SNAPSHOTS"
-                )
-                return
-            except AssertionError:
-                if not changes or attempt == 4:
-                    raise
-    finally:
-        stop_watching()
+    await settle_snapshot(
+        app, pilot, path, title="P2b", terminal_tag="terminal-p2b", update_env="UPDATE_P2B_SNAPSHOTS"
+    )
 
 
 def heavy_panes(app, screen, screen_text):
@@ -202,7 +202,7 @@ def test_an_unfocused_list_keeps_its_selection_as_a_dim_bar_with_a_marker(serve,
 @pytest.mark.parametrize("size", SIZES)
 def test_after_login_the_keys_land_in_the_targets_filter(serve, wait_until, screen_text, size):
     async def check():
-        _, url = serve(InputRecordingApp())
+        _, url = snapshot_server(serve)
         app = TsbTuiApp(url)
         async with app.run_test(size=size) as pilot:
             screen = await key_login(pilot, app, wait_until)
@@ -223,7 +223,7 @@ def test_after_login_the_keys_land_in_the_targets_filter(serve, wait_until, scre
 @pytest.mark.parametrize("size", SIZES)
 def test_new_is_the_last_selectable_rail_row_and_n_or_enter_opens_it(serve, wait_until, screen_text, size):
     async def check():
-        _, url = serve(InputRecordingApp())
+        _, url = snapshot_server(serve)
         app = TsbTuiApp(url)
         async with app.run_test(size=size) as pilot:
             screen = await key_login(pilot, app, wait_until)
@@ -305,7 +305,7 @@ def test_compact_rows_activate_by_up_down_enter_with_their_exact_marks(serve, wa
 @pytest.mark.parametrize("size", SIZES)
 def test_vault_and_alerts_are_reachable_by_keys_alone(serve, wait_until, screen_text, size):
     async def check():
-        _, url = serve(InputRecordingApp())
+        _, url = snapshot_server(serve)
         app = TsbTuiApp(url)
         async with app.run_test(size=size) as pilot:
             screen = await key_login(pilot, app, wait_until)
@@ -433,7 +433,7 @@ def test_rail_lists_the_open_sessions_by_number_and_name(serve, wait_until, size
 @pytest.mark.parametrize("size", SIZES)
 def test_a_background_session_that_printed_gets_a_mark_until_it_is_shown(serve, wait_until, size):
     async def check():
-        serve_app, url = serve(InputRecordingApp())
+        serve_app, url = snapshot_server(serve)
         app = TsbTuiApp(url)
         async with app.run_test(size=size) as pilot:
             screen, (first, second) = await workspace_with_sessions(
@@ -658,7 +658,7 @@ def test_leader_then_f1_sends_f1_to_the_session_and_plain_f1_opens_the_menu(serv
 @pytest.mark.parametrize("size", SIZES)
 def test_the_frame_says_so_when_the_keyboard_moves_to_you(serve, wait_until, screen_text, size):
     async def check():
-        serve_app, url = serve(InputRecordingApp())
+        serve_app, url = snapshot_server(serve)
         (sid,) = named_sessions(url, serve_app, "rtr-core-01")
         app = TsbTuiApp(url)
         async with app.run_test(size=size) as pilot:
@@ -688,7 +688,7 @@ def test_the_frame_says_so_when_the_keyboard_moves_to_you(serve, wait_until, scr
 def test_ctrl_right_bracket_detaches_from_the_canvas_and_the_lists_and_the_hint_never_drops(
         serve, wait_until, screen_text, size):
     async def check():
-        serve_app, url = serve(InputRecordingApp())
+        serve_app, url = snapshot_server(serve)
         app = TsbTuiApp(url)
         async with app.run_test(size=size) as pilot:
             screen, _sids = await workspace_with_sessions(
@@ -754,7 +754,7 @@ def test_the_menu_keeps_a_detach_item_and_the_leader_letter_still_detaches(serve
 @pytest.mark.parametrize("size", SIZES)
 def test_z_folds_the_other_list_and_z_again_restores(serve, wait_until, screen_text, size):
     async def check():
-        serve_app, url = serve(InputRecordingApp())
+        serve_app, url = snapshot_server(serve)
         app = TsbTuiApp(url)
         async with app.run_test(size=size) as pilot:
             screen, (_sid,) = await workspace_with_sessions(app, pilot, wait_until, serve_app, url, "rtr-core-01")
