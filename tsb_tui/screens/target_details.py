@@ -19,7 +19,7 @@ from typing import Any, ClassVar
 from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Vertical
+from textual.containers import VerticalScroll
 from textual.widgets import Static
 
 from ..model.targets import as_text
@@ -59,8 +59,17 @@ def detail_lines(record: Mapping[str, Any], width: int) -> list[str]:
     return lines
 
 
+class _DetailBody(Static):
+    """The fields' text, wrapped again whenever its own laid-out width changes (rule 6, 2026-11-23): a resize, or the
+    panel's scrollbar coming or going, which the screen's size does not show."""
+
+    def on_resize(self, event: events.Resize) -> None:
+        self.screen.sync()
+
+
 class TargetDetailsScreen(_Dialog):
     """The details view as a dialog over the workspace: the fields in one block, the whole width at 80 columns.
+    Taller than the dialog (a long pattern is shown twice), the panel scrolls, so every field can be read.
     It registers with the screen like every dialog, so the status row says `keys → …` while it is open (D14)."""
 
     DEFAULT_CSS = """
@@ -89,15 +98,13 @@ class TargetDetailsScreen(_Dialog):
         self.app.pop_screen()
 
     def compose(self) -> ComposeResult:
-        with Vertical(classes="panel"):
-            yield Static("", id="detail-body", markup=False)
+        with VerticalScroll(classes="panel", id="detail-scroll"):
+            yield _DetailBody("", id="detail-body", markup=False)
 
     def on_mount(self) -> None:
         # `_Dialog.on_mount` (the registration with the terminal) runs on its own: Textual calls every handler.
-        self.sync()
-
-    def on_resize(self, event: events.Resize) -> None:
-        # The panel's laid-out content width changed: wrap again to it (rule 6, 2026-11-23).
+        # The panel holds the focus, so the scroll keys move it.
+        self.query_one("#detail-scroll", VerticalScroll).focus()
         self.sync()
 
     def sync(self) -> None:

@@ -14,7 +14,7 @@ from workspace_support import fixture_login
 
 from tsb_tui.app import TsbTuiApp
 from tsb_tui.drive.prompt_pattern import ParseError, compile_pattern
-from tsb_tui.screens import target_form
+from tsb_tui.screens import target_details, target_form
 from tsb_tui.screens.fleet_view import TAB_TARGETS
 from tsb_tui.screens.login import LoginScreen
 from tsb_tui.screens.target_details import TargetDetailsScreen
@@ -1451,6 +1451,53 @@ def test_the_details_show_the_vendor_the_own_pattern_and_the_effective_one(serve
                 await pilot.press("escape")
                 await wait_until(pilot, lambda: not any(isinstance(d, TargetDetailsScreen) for d in screen.dialogs),
                                  "details closed")
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("size", [(80, 24), (160, 45)])
+def test_every_detail_of_a_long_pattern_is_reachable(serve, wait_until, screen_text, size):
+    """An own target with a 256-character pattern shows it twice, as its own and as the effective one. At 80x24 that
+    is more lines than the dialog has rows: the panel scrolls, and `End` brings `last_seen` into view, so every field
+    is read at its place; each line stays wrapped within the body beside the scrollbar. At 160x45 it all fits."""
+    pattern = "a" * 252 + "[#>]"
+    compile_pattern(pattern)  # a pattern the TUI can use: only its length is out of the ordinary
+    labels = {f"{field}:" for field in target_details.FIELDS}
+
+    async def check():
+        _, url = serve()
+        long = seed_target(url, _serve.USER, {"type": "ssh", "host": "long.example", "prompt_pattern": pattern,
+                                              "share": [_serve.USER]})["id"]
+        app = TsbTuiApp(url)
+        async with app.run_test(size=size) as pilot:
+            screen = await fixture_login(app, pilot)
+            await wait_until(pilot, lambda: screen.targets.record(long) is not None, "the own target",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            screen._open_target_details(long)
+            await details_body(screen, pilot, wait_until)
+            details = next(d for d in screen.dialogs if isinstance(d, TargetDetailsScreen))
+            body = details.query_one("#detail-body", Static)
+            shown: set[str] = set()
+
+            def wrapped() -> bool:
+                width = body.size.width
+                return width > 1 and all(len(line) <= width for line in str(body.content).splitlines())
+
+            def shown_now() -> set[str]:
+                """The field labels at the start of a row of the dialog's panel as drawn (`prompt_pattern:` is also
+                inside `effective_prompt_pattern:`)."""
+                panel = details.query_one(".panel").region
+                rows = (row[panel.x:panel.right].lstrip(" │")
+                        for row in screen_text(app).splitlines()[panel.y:panel.bottom])
+                shown.update(label for row in rows for label in labels if row.startswith(label))
+                return shown
+
+            await wait_until(pilot, lambda: wrapped() and "id:" in shown_now(), "the fields wrapped at the body's width")
+            if size == (160, 45):
+                await wait_until(pilot, lambda: shown_now() == labels, "every field, unscrolled, at 160x45")
+            await pilot.press("end")
+            await wait_until(pilot, lambda: "last_seen:" in shown_now(), "last_seen scrolled into view")
+            assert shown == labels, labels - shown
+            assert wrapped(), body.size
     asyncio.run(check())
 
 
