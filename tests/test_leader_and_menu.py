@@ -52,6 +52,24 @@ def _detached(screen: TerminalScreen) -> bool:
     return not screen.slots and screen.sidebar_open
 
 
+async def _label_at_rest(pilot, app, screen_text, wait_until, label: str) -> tuple[int, int]:
+    """Where the screen shows `label` once it stays there for a turn, as (column, row). The Menu's first frame is not
+    always its last: its list wraps its entries again a turn later, for the scrollbar it then shows (at 65 columns
+    Who's here takes two lines, so Size moves down a row), and a click lands on what is there when it arrives."""
+    seen: list[tuple[int, int] | None] = [None]
+
+    def at_rest() -> bool:
+        rows = screen_text(app).splitlines()
+        y = next((i for i, row in enumerate(rows) if label in row), None)
+        at = None if y is None else (rows[y].index(label), y)
+        same, seen[0] = at is not None and at == seen[0], at
+        return same
+
+    await wait_until(pilot, at_rest, f"{label} to stay where the Menu shows it")
+    assert seen[0] is not None
+    return seen[0]
+
+
 def _menu_texts(palette: CommandPalette) -> list[str]:
     """The Menu's entries as the operator reads them (name, then its help line), or [] before the list exists."""
     try:
@@ -454,10 +472,8 @@ def test_every_menu_action_is_reachable_by_a_click_alone(
                 await wait_until(pilot, lambda: len(_menu_texts(app.screen)) == len(A.menu_actions()),
                                  "the Menu to fill")
                 # Find the entry's name on the screen, as a person would, and click there.
-                label = A.BY_ID[action_id].label
-                rows = screen_text(app).splitlines()
-                y = next(i for i, row in enumerate(rows) if label in row)
-                await pilot.click(offset=(rows[y].index(label) + 2, y))
+                x, y = await _label_at_rest(pilot, app, screen_text, wait_until, A.BY_ID[action_id].label)
+                await pilot.click(offset=(x + 2, y))
                 await wait_until(pilot, lambda expected=expected: isinstance(app.screen, expected),
                                  f"{action_id} to open from a click in the Menu")
                 app.screen.dismiss(None)
