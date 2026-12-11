@@ -77,7 +77,10 @@ def _left_message(app) -> str:
 def test_all_keys_lists_every_actions_key_from_the_table_and_follows_a_rebinding() -> None:
     """D40: the list is written from the one action table, so an action with a key is in it with that key, the
     letter after the leader is the one `keys.leader_map` says, and Quit's `:q` is there (design §2.4)."""
-    text = "\n".join(keys_lines(_cfg()))
+    # A login that may write targets: an action behind a right is listed only for a login holding it.
+    text = "\n".join(keys_lines(_cfg(), A.Facts(None, permissions=frozenset(A.TARGET_WRITE_RIGHTS))))
+    bare = "\n".join(keys_lines(_cfg(), A.Facts(None)))
+    assert "Import targets…" not in bare and "Ctrl+\\ I" not in bare, "a login without a write right sees no Import"
     for action in A.ACTIONS:
         if action.scope != A.SCOPE_SESSION or action.key is None:
             continue

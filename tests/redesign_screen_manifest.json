@@ -1107,6 +1107,132 @@
       },
       "baseline_80x24": "text-screen-all-keys-80x24.svg",
       "baseline_160x45": "text-screen-all-keys-160x45.svg"
+    },
+    {
+      "id": "target-import",
+      "screen_class": "TargetImportScreen",
+      "module": "tsb_tui.screens.target_import",
+      "state": "choose",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "I"
+      ],
+      "expect": {
+        "texts": [
+          "Import targets",
+          "Format, as you declare it"
+        ]
+      },
+      "baseline_80x24": "target-import-80x24.svg",
+      "baseline_160x45": "target-import-160x45.svg"
+    },
+    {
+      "id": "target-import-preview",
+      "screen_class": "TargetImportScreen",
+      "module": "tsb_tui.screens.target_import",
+      "state": "preview",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "I",
+        "import-file",
+        "tab",
+        "enter",
+        "tab",
+        "tab",
+        "tab",
+        "enter"
+      ],
+      "expect": {
+        "texts": [
+          "2 to create",
+          "1 credential",
+          "Save",
+          "Discard"
+        ]
+      },
+      "baseline_80x24": "target-import-preview-80x24.svg",
+      "baseline_160x45": "target-import-preview-160x45.svg"
+    },
+    {
+      "id": "target-import-result",
+      "screen_class": "TargetImportScreen",
+      "module": "tsb_tui.screens.target_import",
+      "state": "result",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "I",
+        "import-file",
+        "tab",
+        "enter",
+        "tab",
+        "tab",
+        "tab",
+        "enter",
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "enter"
+      ],
+      "expect": {
+        "texts": [
+          "Written: import",
+          "Credentials: discard"
+        ]
+      },
+      "baseline_80x24": "target-import-result-80x24.svg",
+      "baseline_160x45": "target-import-result-160x45.svg"
+    },
+    {
+      "id": "target-import-progress",
+      "screen_class": "TargetImportScreen",
+      "module": "tsb_tui.screens.target_import",
+      "state": "progress",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "I",
+        "import-file",
+        "tab",
+        "enter",
+        "tab",
+        "tab",
+        "tab",
+        "enter",
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "enter"
+      ],
+      "expect": {
+        "texts": [
+          "did not finish",
+          "Effects known: yes",
+          "Resume"
+        ]
+      },
+      "baseline_80x24": "target-import-progress-80x24.svg",
+      "baseline_160x45": "target-import-progress-160x45.svg"
     }
   ]
 }

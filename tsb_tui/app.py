@@ -744,6 +744,9 @@ class TsbTuiApp(App):
     async def action_quit(self) -> None:
         """Leave the TUI (D38): `Ctrl-Q` in a full view, Menu ▸ Quit and `^\\ :q`. Nothing is sent to any session and no
         session is ended: they keep running, and the TUI prints which it was holding open."""
+        from .screens.target_import import abort_on_quit
+
+        await abort_on_quit(self)
         workspace = self.workspace()
         running = workspace.running_sessions() if workspace is not None else []
         if running:

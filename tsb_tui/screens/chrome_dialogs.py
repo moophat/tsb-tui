@@ -60,6 +60,7 @@ FLEET_VIEW_KEYS = (
     ("a", "Targets tab: Add target (needs target.edit or target.private)"),
     ("e", "Targets tab: edit a target (needs target.edit; your own: target.private)"),
     ("D", "Targets tab: delete a target (needs target.edit; your own: target.private)"),
+    ("I", "Targets tab: import targets from an export (needs target.edit or target.private)"),
     ("Tab", "the next tab"),
     ("Ctrl-Q", "quit; every session keeps running"),
     ("Esc", "back to the session"),
