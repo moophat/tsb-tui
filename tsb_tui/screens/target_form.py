@@ -141,9 +141,10 @@ class TargetFormScreen(ModalScreen[dict | None]):
         self._catalogue_done = asyncio.Event()
         # The own pattern the person was warned about: a second Save sends it as typed (the core stores any pattern).
         self._armed_pattern: str | None = None
-        # Own chosen while following a vendor whose template was still being read: it fills the field on arrival.
+        # The vendor whose template, still being read, Own's untouched field waits for: it fills the field on arrival.
         self._prefill_vendor: str | None = None
-        # The template the form wrote into the own pattern's field, until the person edits it (None: no such text).
+        # The template the form wrote into the own pattern's field, until the person edits it; "" when the vendor
+        # selected has none (or not yet). None: the text is the person's or the definition's, never replaced.
         self._seed: str | None = None
 
     def compose(self) -> ComposeResult:
@@ -354,6 +355,9 @@ class TargetFormScreen(ModalScreen[dict | None]):
         event.stop()
         self._wanted_vendor = str(event.value)
         self._vendor_shown(self._wanted_vendor)
+        if self._prompt == PROMPT_OWN and self._seed is not None:
+            self._reseed()  # a copied template, untouched, follows the vendor picked
+            self._show_prompt()
 
     @property
     def prompt_state(self) -> str:
@@ -370,23 +374,30 @@ class TargetFormScreen(ModalScreen[dict | None]):
             button.value = True
 
     def _enter_prompt(self, state: str) -> None:
-        """Follow → Own starts the own pattern from the template the form is following, as its text to edit. A text
-        the form copied from an earlier vendor's template, untouched since, is replaced by the template followed now
-        (none: empty); text the person typed is kept."""
+        """Own starts from the template of the vendor selected: Follow → Own fills an empty field with it, and a text
+        the form copied, untouched since, follows the vendor selected whichever state Own is entered from. Text the
+        person typed is kept."""
         before, self._prompt = self._prompt, state
         if state != before:  # the radio's own message re-enters the state just set: nothing to reset
             self._prefill_vendor = None
         pattern = self.query_one("#target-prompt-pattern", Input)
-        if before == PROMPT_FOLLOW and state == PROMPT_OWN and pattern.value in ("", self._seed):
-            template = self._template_pattern(self._wanted_vendor)
-            self._write_seed(template or "")
-            if not template and self._wanted_vendor in self._reading:
-                self._prefill_vendor = self._wanted_vendor  # filled when it arrives, unless the person types first
+        if state == PROMPT_OWN and before != PROMPT_OWN and (
+                self._seed is not None or (before == PROMPT_FOLLOW and not pattern.value)):
+            self._reseed()
         self._show_prompt()
+
+    def _reseed(self) -> None:
+        """The own pattern's field takes the template of the vendor selected now: empty for no vendor or no template,
+        and, for a template still being read, until it arrives."""
+        vendor = self._wanted_vendor
+        template = self._template_pattern(vendor)
+        self._write_seed(template or "")
+        # Filled when it arrives, unless the person types first.
+        self._prefill_vendor = vendor if not template and vendor in self._reading else None
 
     def _write_seed(self, template: str) -> None:
         """The form writes a template into the own pattern's field: it stays the form's until the person edits it."""
-        self._seed = template or None
+        self._seed = template
         self.query_one("#target-prompt-pattern", Input).value = template
 
     def _prefill_arrived(self, vendor: str) -> None:
@@ -397,7 +408,7 @@ class TargetFormScreen(ModalScreen[dict | None]):
         self._prefill_vendor = None
         template = self._templates.get(vendor)
         pattern = self.query_one("#target-prompt-pattern", Input)
-        if template and self._prompt == PROMPT_OWN and vendor == self._wanted_vendor and not pattern.value:
+        if template and self._prompt == PROMPT_OWN and vendor == self._wanted_vendor and self._seed == "" == pattern.value:
             self._write_seed(template)
 
     def _follows_record(self, vendor: str) -> bool:
@@ -460,12 +471,12 @@ class TargetFormScreen(ModalScreen[dict | None]):
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "target-prompt-pattern":
-            if event.value:
-                self._prefill_vendor = None  # the person typed: a template still on its way no longer replaces it
             if self._seed is not None and event.input.value != self._seed:
-                # The person edited the copied template: it is their text now. The input's text, not the event's, so
-                # the event of an earlier write the form made cannot count as an edit.
+                # The person edited the text the form wrote: it is theirs now, and a template still on its way no
+                # longer replaces it. The input's text, not the event's, so the event of an earlier write the form
+                # made cannot count as an edit.
                 self._seed = None
+                self._prefill_vendor = None
             if self._armed_pattern is not None and event.input.value != self._armed_pattern:
                 # An edited pattern is checked again: the earlier Save anyway was for other text. The input's text
                 # now, not the event's, so an event queued before the confirmation cannot undo it.

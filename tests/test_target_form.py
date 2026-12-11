@@ -1326,6 +1326,89 @@ def test_an_untouched_template_follows_the_vendor_and_typed_text_stays(serve, wa
         release.set()
 
 
+# Ruling G22's sequences, each run from Own holding vendor A's template as the form copied it: a step is a prompt
+# state pressed or a vendor picked. "held" sequences read B's template behind a gate the test opens.
+SEED_SEQUENCES = {
+    "own-none-b-own": [("state", "none"), ("vendor", "vendor-b"), ("state", "own")],
+    "b-while-own": [("vendor", "vendor-b")],
+    "no-vendor-while-own": [("vendor", target_form.NO_VENDOR)],
+    "no-vendor-then-b-while-own": [("vendor", target_form.NO_VENDOR), ("vendor", "vendor-b")],
+}
+SEED_RUNS = [(name, False) for name in SEED_SEQUENCES] + [("b-while-own", True), ("no-vendor-then-b-while-own", True)]
+
+
+@pytest.mark.parametrize("typed", [None, "mine[$]"], ids=["untouched", "typed"])
+@pytest.mark.parametrize(("sequence", "held"), SEED_RUNS,
+                         ids=[name + ("-template-still-read" if held else "") for name, held in SEED_RUNS])
+def test_an_untouched_template_follows_the_vendor_selected_in_every_transition(serve, wait_until, monkeypatch,
+                                                                                sequence, held, typed):
+    """Ruling G22: an own pattern the form copied from vendor A's template, untouched, always follows the vendor now
+    selected: through No detection and back, and on a vendor picked while Own is chosen (B's template; a template still
+    being read leaves the field empty and fills it when it arrives, as G16). No vendor clears it to an empty Own field,
+    which Save refuses, and that field still follows a vendor picked after. Text the person typed never changes."""
+    monkeypatch.setattr(_serve, "VENDOR_PROMPT_TEMPLATES", dict(TWO_VENDORS))
+    entered, release = threading.Event(), threading.Event()
+    original = Client.get_vendor_prompt_template
+
+    def gated(self, vendor):
+        if held and vendor == "vendor-b":
+            entered.set()
+            release.wait(10)
+        return original(self, vendor)
+
+    monkeypatch.setattr(Client, "get_vendor_prompt_template", gated)
+    final_vendor = [value for kind, value in SEED_SEQUENCES[sequence] if kind == "vendor"][-1]
+    expected = typed if typed is not None else TWO_VENDORS.get(final_vendor, "")
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, _view = await open_targets(app, pilot, wait_until)
+            form = await open_new_form(app, pilot, wait_until)
+            vendor = await vendor_ready(form, pilot, wait_until)
+            new_shared(form, "followed")
+            vendor.value = "vendor-a"
+            await wait_until(pilot, lambda: TWO_VENDORS["vendor-a"] in effective_text(form), "A's template",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            form.set_prompt_state("own")
+            pattern = form.query_one("#target-prompt-pattern", Input)
+            assert pattern.value == TWO_VENDORS["vendor-a"]
+            if typed is not None:
+                pattern.value = typed
+            await pilot.pause()
+            for kind, value in SEED_SEQUENCES[sequence]:
+                if kind == "state":
+                    form.set_prompt_state(value)
+                    await pilot.pause()
+                    continue
+                vendor.value = value
+                await wait_until(pilot, lambda value=value: form._wanted_vendor == value,
+                                 f"{value or 'no vendor'} picked", timeout_s=TARGET_FORM_WAIT_S)
+                if held and value == "vendor-b":
+                    await wait_until(pilot, entered.is_set, "B's template read to start", timeout_s=TARGET_FORM_WAIT_S)
+                    await pilot.pause()
+                    assert pattern.value == (typed or ""), "while B's template was read, the field held another"
+                    release.set()
+                if value != target_form.NO_VENDOR:
+                    await wait_until(pilot, lambda value=value: value in form._templates, f"{value}'s template",
+                                     timeout_s=TARGET_FORM_WAIT_S)
+                await pilot.pause()
+            assert form.prompt_state == "own"
+            if expected:
+                await press_save(app, pilot, wait_until, screen, form, "own pattern saved")
+                body = last_body(server, "POST", "/targets")
+                assert (body.get("vendor"), body["prompt_pattern"]) == (final_vendor or None, expected), body
+            else:
+                error = await press_save_kept(app, pilot, wait_until, form, "an empty own pattern")
+                assert error == target_form.OWN_PATTERN_EMPTY, error
+                assert not posted(server, "POST", "/targets")
+    try:
+        asyncio.run(check())
+    finally:
+        release.set()
+
+
 def test_clearing_the_vendor_sends_null_and_an_unchanged_vendor_is_omitted(serve, wait_until, monkeypatch):
     """Requirement 5: an unchanged vendor is not sent on a replace; No vendor sends `null`, which clears it."""
     serve_one_vendor(monkeypatch)

@@ -449,7 +449,8 @@ The form asks for:
   with a note, until you change it.
 - **Prompt pattern**: how TSB finds the device's prompt (the prompt marks, and drive's send gate).
   - **Follow the vendor's template**: the pattern is the vendor's, and changes when TSB's release changes it.
-  - **Own pattern**: your own pattern, typed below. Chosen while following, it starts from the template's text.
+  - **Own pattern**: your own pattern, typed below. Chosen while following, it starts from the template's text,
+    and until you type in it, that text follows the vendor you select (empty for No vendor). What you type stays.
     It cannot be empty: for no pattern, choose No detection.
   - **No detection**: no prompt is detected, even with a vendor.
 
