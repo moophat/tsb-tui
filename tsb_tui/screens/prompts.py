@@ -400,10 +400,14 @@ class AlertPopup(Vertical):
 
 
 class AlertStack(Vertical):
-    """The popups for the alerts not dismissed, newest on top. Sits at the top right and takes no keys."""
+    """The popups for the alerts not dismissed, newest on top. Sits at the top right and takes no keys.
+
+    It is an overlay (design F9): it covers what is under it. Its dock takes space only from its own layer, so it has
+    a layer of its own (`#canvases` lists it last, above `overlay`): on `overlay` it took its 60 columns from the full
+    fleet view, the stale prompt and the device login, which draw there over the session."""
 
     DEFAULT_CSS = """
-    AlertStack { dock: right; layer: overlay; width: 60; height: auto; margin-top: 1; }
+    AlertStack { dock: right; layer: alerts; width: 60; height: auto; margin-top: 1; }
     """
 
     def __init__(self, terminal: Any) -> None:

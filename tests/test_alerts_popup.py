@@ -287,6 +287,41 @@ def test_all_alerts_when_fleet_tabs_omit_alerts(wait_until) -> None:
     asyncio.run(_check())
 
 
+def test_the_popup_overlays_the_full_view_and_never_narrows_it(wait_until) -> None:
+    """The popup is an overlay (design F9): it covers the top-right of what is under it. The full fleet view under it
+    keeps its width and its rows; a popup that took its columns from the view relaid every row without TYPE, OPEN,
+    CLIENTS, OWNER, ENDS IN and REC, the rows below the popup included."""
+    import re
+
+    def rows(view) -> str:
+        return re.sub(r"Alerts \d+", "Alerts N", view.text)  # the tab counts the alert; the rows must not change
+
+    async def _check() -> None:
+        stub = _stub()
+        with StubServer(stub) as url:
+            app = TsbTuiApp(url)
+            async with app.run_test(size=(120, 40)) as pilot:
+                screen = await _terminal(app, pilot, wait_until)
+                screen.open_fleet_view()
+                view = screen.fleet_view
+                # The rows are read once the poll has listed the attached session as live, so only the popup could
+                # change them afterwards.
+                await wait_until(pilot, lambda: screen.view_open and view.size.width > 0 and "● live" in view.text,
+                                 "the full view listing the session live")
+                width, before = view.size.width, rows(view)
+                stub.push_alert(_alert("al.77e1ab", "supervisor_unresponsive", supervisor_id="sv.3c9d7f"))
+                stack = screen.query_one(AlertStack)
+                await wait_until(pilot, lambda: len(_popups(screen)) == 1 and stack.region.width > 0, "the popup")
+                await pilot.pause()
+                assert view.size.width == width, f"the popup took {width - view.size.width} columns from the view"
+                assert rows(view) == before
+                frame = screen.query_one("#canvases").content_region
+                assert (stack.region.right, stack.region.y) == (frame.right, frame.y + 1), "top-right, as it was"
+                stub.alerts_stop.set()
+
+    asyncio.run(_check())
+
+
 def test_with_alerts_popup_off_nothing_pops_but_the_alert_is_still_active(wait_until, monkeypatch) -> None:
     monkeypatch.setenv("TSB_TUI_ALERTS_POPUP", "false")
 
