@@ -78,7 +78,7 @@ def read_export(path: Path, limit: int) -> bytes:
             _check_export(os.fstat(handle.fileno()), limit)  # the file opened: a pipe swapped in meanwhile never waits
             data = handle.read(limit + 1)
     except OSError as exc:
-        raise ExportRefused(f"The file could not be read ({exc.strerror or 'read failed'}); nothing was sent.") from None
+        raise ExportRefused(f"The file could not be read ({_os_words(exc) or 'read failed'}); nothing was sent.") from None
     if len(data) > limit:
         del data
         raise ExportRefused(f"The file is larger than import.max_file_bytes ({limit} bytes); nothing was sent.")
@@ -777,13 +777,17 @@ class TargetImportScreen(Screen):
         client, who = self.app.client, _login(self.app)
         self._start()
         answer = await asyncio.to_thread(_ask, lambda: client.resume_import(import_id))
+        if (answer.value is not None and _finished(answer.value)) or answer.code == STALE:
+            _keeping(self.app, who, forget_import, import_id)
+        # Taken away while drive awaited the resume (a 401 elsewhere went to Login): the answer is still drive's. Its
+        # leaving the screen stack is the sign: a popped screen stays attached until its removal ends, its widgets
+        # already pruned meanwhile, and stays mounted after.
+        if self not in self.app.screen_stack:
+            return self._land(answer)
         if answer.value is not None:
-            if _finished(answer.value):
-                _keeping(self.app, who, forget_import, import_id)
             self._show_result(answer.value, who)
             self._refresh_targets()
         elif answer.code == STALE:
-            _keeping(self.app, who, forget_import, import_id)
             if self._view == "resume":
                 self._fill_kept()
             self._say(f"No import {as_text(import_id)} of yours is recorded (it was never committed, or the core no "

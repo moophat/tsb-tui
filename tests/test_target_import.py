@@ -1194,6 +1194,113 @@ def test_the_abort_after_a_crashed_commit_forgets_the_id_under_the_login_that_se
     asyncio.run(check())
 
 
+READ_FAILED = "The file could not be read (OSError: Input/output error); nothing was sent."
+
+
+def _read_fails_with_the_export_in_its_words(monkeypatch, export):
+    """The export's own open fails with an I/O error whose strerror holds the export: the OS's words are the type and
+    its table text for the errno, never what the raiser wrote."""
+    real_open = os.open
+
+    def failing(path, flags, *args, **kwargs):
+        if os.fspath(path) == str(export):
+            raise OSError(errno.EIO, f"<sensitive> {EXPORT_PLAIN.decode()}")
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", failing)
+
+
+@pytest.mark.parametrize("step", ["preview", "commit"])
+def test_a_file_that_cannot_be_read_is_refused_with_the_os_words_only(step, serve, wait_until, monkeypatch, tmp_path):
+    """The export's read failing is refused locally with the error's type and the OS's table text for its errno: no
+    byte of what the raiser put in its strerror reaches the screen, and nothing is sent."""
+    path = write_export(tmp_path, EXPORT_PLAIN)
+
+    async def check():
+        _server, url = serve(ShapedImports())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            if step == "commit":
+                await previewed(pilot, wait_until, screen, path)
+            _read_fails_with_the_export_in_its_words(monkeypatch, path)
+            if step == "preview":
+                await choose(pilot, screen, path, "tabby")
+                await press(pilot, wait_until, screen, "import-preview", then="choose")
+            else:
+                await press(pilot, wait_until, screen, "import-write", then="preview")
+            assert screen.error_text == READ_FAILED, screen.error_text
+            told = [screen.error_text, *(str(note.message) for note in app._notifications)]
+            assert not [mark for mark in ("<sensitive>", *EXPORT_MARKS) for text in told if mark in text], told
+
+    asyncio.run(check())
+
+
+def test_drive_answers_a_file_that_cannot_be_read_with_the_os_words_only(serve, tmp_path, monkeypatch):
+    path = write_export(tmp_path, EXPORT_PLAIN)
+
+    async def check():
+        _server, url = serve(ShapedImports())
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            _read_fails_with_the_export_in_its_words(monkeypatch, path)
+            refused = await drive_import(rig, step="preview", path=str(path), format="tabby")
+            assert refused == {**refused, "ok": False, "error": "bad_request", "why": READ_FAILED}, refused
+
+    asyncio.run(check())
+
+
+def test_drive_resume_answers_its_result_when_the_import_screen_was_removed_meanwhile(serve, tmp_path, monkeypatch):
+    """Drive awaits a resume outside the screen, so a 401 elsewhere that takes the person to Login removes the import
+    screen while it waits. The resume still answers the core's result, and forgets the ID under the login that sent
+    it."""
+    path = write_export(tmp_path)
+    entered, release = threading.Event(), threading.Event()
+    resume = Client.resume_import
+
+    def held(client, *args, **kwargs):
+        entered.set()
+        release.wait(10)
+        return resume(client, *args, **kwargs)
+
+    def shape(action, status, headers, body):
+        if action == "commit" and status == 200:  # written, but the answer says how far it got: the ID stays kept
+            return server.error(503, "inventory_unavailable", progress_of(body))
+        return status, headers, body
+
+    def kept(app):
+        return target_import.kept_imports(SimpleNamespace(_broker_url=app._broker_url, username=_serve.USER))
+
+    async def check():
+        nonlocal server
+        server, url = serve(ShapedImports(shape))
+        try:
+            async with Rig(url, tmp_path=tmp_path) as rig:
+                await rig.login()
+                previewed = await drive_import(rig, step="preview", path=str(path), format="tabby")
+                import_id = previewed["preview"]["import_id"]
+                failed = await drive_import(rig, step="commit", choice="discard")
+                assert failed["error"] == "inventory_unavailable" and kept(rig.app) == [import_id], failed
+                monkeypatch.setattr(Client, "resume_import", held)
+                resuming = asyncio.ensure_future(drive_import(rig, step="resume", import_id=import_id))
+                for _ in range(200):
+                    if entered.is_set():
+                        break
+                    await asyncio.sleep(0.05)
+                assert entered.is_set(), "the resume was not sent"
+                await rig.app_call(rig.app._to_login)
+                assert not any(isinstance(item, TargetImportScreen) for item in rig.app.screen_stack)
+                release.set()
+                resumed = await asyncio.wait_for(resuming, 20)
+                assert resumed["ok"] and resumed["result"]["outcome"] == "written", resumed
+                assert kept(rig.app) == []
+        finally:
+            release.set()
+
+    server = None
+    asyncio.run(check())
+
+
 def test_an_abort_left_behind_answered_an_unknown_outcome_is_a_failed_abort(serve, wait_until, tmp_path):
     """The abort a left preview sends behind, answered with an outcome other than aborted, did not abort it: the ID a
     refused commit kept stays, and the failed abort's toast says so."""
