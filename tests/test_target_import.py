@@ -749,16 +749,21 @@ def test_a_quit_abort_answered_aborted_forgets_the_kept_import_id(serve, wait_un
     asyncio.run(check())
 
 
-def test_a_state_file_that_cannot_be_written_keeps_no_export_alive(serve, wait_until, monkeypatch, tmp_path):
+@pytest.mark.parametrize("words", ["from-the-os", "none-from-the-os"])
+def test_a_state_file_that_cannot_be_written_keeps_no_export_alive(words, serve, wait_until, monkeypatch, tmp_path):
     """A state file that refuses the ID (its replace fails) is told in a warning naming the ID, and when the person is
-    told, the commit answered, nothing reaches the export: of the error that met the commit's bytes only its words are
-    kept, never the exception, its traceback or a frame."""
+    told, the commit answered, nothing reaches the export: of the error that met the commit's bytes only the words the
+    OS wrote are kept, never the exception, its traceback, a frame or text another raiser put in it; an error without
+    the OS's words is told in fixed words."""
     reads = Reads(monkeypatch, tracked=True)
     path = write_export(tmp_path, EXPORT_PLAIN)
     told: list[tuple[str, int]] = []
+    raised_text = "text a raiser put in the error, not the OS"
 
     def refuse(_src, _dst):
-        raise PermissionError(errno.EACCES, "Permission denied")
+        if words == "from-the-os":
+            raise PermissionError(errno.EACCES, "Permission denied")
+        raise OSError(raised_text)
 
     async def check():
         _server, url = serve(ShapedImports())
@@ -778,7 +783,10 @@ def test_a_state_file_that_cannot_be_written_keeps_no_export_alive(serve, wait_u
             monkeypatch.setattr(os, "replace", refuse)
             await press(pilot, wait_until, screen, "import-write", then="result")
             ((message, alive),) = [(text, alive) for text, alive in told if import_id in text]
-            assert "Permission denied" in message
+            if words == "from-the-os":
+                assert "(Permission denied)" in message, message
+            else:
+                assert "(the state file could not be written)" in message and raised_text not in message, message
             assert alive == 0, "the warning is raised while an object still reaches the export"
             assert reads.count == 2 and live_exports() == 0
 
@@ -787,8 +795,8 @@ def test_a_state_file_that_cannot_be_written_keeps_no_export_alive(serve, wait_u
 
 @pytest.mark.parametrize("step", ["preview", "commit", "commit-recorded"])
 def test_a_request_that_crashes_keeps_no_export_and_previews_again(step, serve, wait_until, monkeypatch, tmp_path):
-    """An exception the request has no answer for (a TypeError in the client) is not an answer: only its type and
-    words are kept, on the failure line, no export is held, and the chooser, its path and format still filled, previews
+    """An exception the request has no answer for (a TypeError in the client) is not an answer: only its type is
+    kept, on the failure line, no export is held, and the chooser, its path and format still filled, previews
     again. A commit that crashed drops its preview and sends the abort behind: answered aborted, the ID kept before
     the commit left goes (nothing was recorded); refused as a conflict because the core recorded the commit (an abort
     never undoes one), the ID stays and the person is told the import may have been written and Resume finishes it."""
@@ -806,8 +814,7 @@ def test_a_request_that_crashes_keeps_no_export_and_previews_again(step, serve, 
         raise crashes.pop()  # popped: the test itself keeps no reference to the raised exception
 
     monkeypatch.setattr(Client, name, crashing)
-    line = ("The import request failed: TypeError: the client met a value it cannot send. Nothing was confirmed; "
-            "preview again.")
+    line = "The import request failed: TypeError. Nothing was confirmed; preview again."
 
     async def check():
         server, url = serve(ShapedImports())
@@ -841,6 +848,109 @@ def test_a_request_that_crashes_keeps_no_export_and_previews_again(step, serve, 
             assert screen.holds_preview and live_exports() == 0
             assert reads.count == (2 if step == "preview" else 3)
 
+    asyncio.run(check())
+
+
+EXPORT_MARKS = ("profiles:", "lab-c.invalid")  # in the export's bytes, never in a line the screen draws of a crash
+
+
+def _crash_with_the_export(monkeypatch, names):
+    """The client raises an exception whose words are the export it was given, once per request named."""
+    for name in names:
+        original = getattr(Client, name)
+        left = [True]
+
+        def crashing(client, *args, _original=original, _left=left, **kwargs):
+            if not _left:
+                return _original(client, *args, **kwargs)
+            _left.clear()
+            export = next(arg for arg in args if isinstance(arg, bytes))
+            raise ValueError(export)
+
+        monkeypatch.setattr(Client, name, crashing)
+
+
+@pytest.mark.parametrize("step", ["preview", "commit"])
+def test_a_crash_that_carries_the_export_shows_only_its_type(step, serve, wait_until, monkeypatch, tmp_path):
+    """An exception the client raises with the export in it is named by its type alone: no byte of the export reaches
+    the failure line or a toast, and no export is held after it."""
+    reads = Reads(monkeypatch, tracked=True)
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    _crash_with_the_export(monkeypatch, ["preview_import" if step == "preview" else "commit_import"])
+
+    async def check():
+        _server, url = serve(ShapedImports())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            if step == "preview":
+                await choose(pilot, screen, path, "tabby")
+                await press(pilot, wait_until, screen, "import-preview", then="choose")
+            else:
+                await previewed(pilot, wait_until, screen, path)
+                await press(pilot, wait_until, screen, "import-write", then="choose")
+            assert screen.error_text == "The import request failed: ValueError. Nothing was confirmed; preview again."
+            told = [screen.error_text, *(str(note.message) for note in app._notifications)]
+            assert not [mark for mark in EXPORT_MARKS for text in told if mark in text], told
+            assert live_exports() == 0
+            assert reads.count == (1 if step == "preview" else 2)
+
+    asyncio.run(check())
+
+
+def test_drive_answers_a_crash_that_carries_the_export_with_its_type_only(serve, tmp_path, monkeypatch):
+    """Under drive the same crash answers `request_failed` naming the type alone: no byte of the export in the
+    answer."""
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    _crash_with_the_export(monkeypatch, ["preview_import", "commit_import"])
+    line = "The import request failed: ValueError. Nothing was confirmed; preview again."
+
+    async def check():
+        _server, url = serve(ShapedImports())
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            crashed = await drive_import(rig, step="preview", path=str(path), format="tabby")
+            assert not crashed["ok"] and crashed["why"] == line, crashed
+            assert not [mark for mark in EXPORT_MARKS if mark in json.dumps(crashed)], crashed
+            assert (await drive_import(rig, step="preview", path=str(path), format="tabby"))["ok"]
+            crashed = await drive_import(rig, step="commit")
+            assert not crashed["ok"] and crashed["why"] == line, crashed
+            assert not [mark for mark in EXPORT_MARKS if mark in json.dumps(crashed)], crashed
+
+    asyncio.run(check())
+
+
+def test_an_abort_left_behind_answered_an_unknown_outcome_is_a_failed_abort(serve, wait_until, tmp_path):
+    """The abort a left preview sends behind, answered with an outcome other than aborted, did not abort it: the ID a
+    refused commit kept stays, and the failed abort's toast says so."""
+    path = write_export(tmp_path, EXPORT_PLAIN)
+
+    def shape(action, status, headers, body):
+        if action == "commit":
+            return server.error(422, "invalid_request")  # refused, the preview held: its ID kept (G18)
+        if action == "abort":
+            return 200, [], {**body, "outcome": "pending"}
+        return status, headers, body
+
+    async def check():
+        nonlocal server
+        server, url = serve(ShapedImports(shape))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            import_id = screen.import_id
+            await press(pilot, wait_until, screen, "import-write", then="preview")
+            assert next_start(app) == [import_id]
+            await pilot.press("escape")
+            assert not isinstance(app.screen, TargetImportScreen)
+            toast = (f"Import preview {import_id} was not aborted: the core answered an outcome this TUI does not know "
+                     "(pending). It expires on its own.")
+            await wait_until(pilot, lambda: any(str(note.message) == toast for note in app._notifications),
+                             "the failed abort's toast")
+            assert next_start(app) == [import_id]
+
+    server = None
     asyncio.run(check())
 
 
@@ -1020,8 +1130,7 @@ def test_drive_answers_a_crashed_preview_or_commit_request_failed_with_the_failu
     """Under drive a preview or commit that crashed in the client answers `request_failed`, its words the failure line;
     the crashed commit leaves no preview held, so the next step is a new preview."""
     path = write_export(tmp_path, EXPORT_PLAIN)
-    line = ("The import request failed: TypeError: the client met a value it cannot send. Nothing was confirmed; "
-            "preview again.")
+    line = "The import request failed: TypeError. Nothing was confirmed; preview again."
     for name in ("preview_import", "commit_import"):
         original = getattr(Client, name)
         crashes = [TypeError("the client met a value it cannot send")]

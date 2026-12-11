@@ -48,7 +48,7 @@ QUIT_ABORT_WAIT_S = 2.0
 STATE_NAME = "imports.json"
 VIEWS = {"choose": "import-choose", "preview": "import-preview-view", "org-class": "import-org-view",
          "result": "import-result-view", "progress": "import-progress-view", "resume": "import-resume-view"}
-CRASHED = "The import request failed: {kind}: {text}. Nothing was confirmed; preview again."
+CRASHED = "The import request failed: {kind}. Nothing was confirmed; preview again."
 PREVIEW_AGAIN = ("This preview no longer holds: the file changed, it expired, or it was aborted. Preview again.")
 
 
@@ -107,7 +107,7 @@ class Answer:
 
 def _ask(call: Callable[[], dict], *, carries_export: bool = False) -> Answer:
     """Run one request (in a worker thread) and keep only what the screen shows of its answer. A request that carried
-    the export and raised anything else crashed: that is no answer, and only its type and words are kept."""
+    the export and raised anything else crashed: that is no answer, and only its type is kept."""
     try:
         return Answer(call())
     except ExportRefused as exc:
@@ -121,8 +121,9 @@ def _ask(call: Callable[[], dict], *, carries_export: bool = False) -> Answer:
     except Exception as exc:
         if not carries_export:
             raise
-        # Never the exception: its traceback holds the frames that held the export.
-        return Answer(code="request_failed", message=CRASHED.format(kind=type(exc).__name__, text=exc), crashed=True)
+        # Never the exception, its words or its arguments: its traceback holds the frames that held the export, and
+        # whatever raised it may have put the export in its words.
+        return Answer(code="request_failed", message=CRASHED.format(kind=type(exc).__name__), crashed=True)
 
 
 # -- the import IDs kept across a restart --
@@ -211,9 +212,10 @@ def _keeping(app: Any, change: Callable[[Any, str], None], import_id: str) -> No
 
 
 def _why(exc: OSError) -> str:
-    """The words of a state file's error: what is kept of it, never the exception, whose traceback holds the frames
-    it passed through (the commit's among them, with the export)."""
-    return exc.strerror or str(exc)
+    """The words of a state file's error: what is kept of it, only the words the OS wrote, never the exception, whose
+    traceback holds the frames it passed through (the commit's among them, with the export), nor words another raiser
+    put in it."""
+    return exc.strerror or "the state file could not be written"
 
 
 def _unkept(app: Any, import_id: str, why: str) -> None:
@@ -847,9 +849,12 @@ async def _abort_left(app: Any, held: Held, *, after_crash: bool = False) -> Non
     crashed, a conflict means the core recorded that commit (an abort never undoes one): the import may be written."""
     client = app.client
     answer = await asyncio.to_thread(_ask, lambda: client.abort_import(held.token))
-    if answer.value is not None:
-        if _finished(answer.value):
-            _keeping(app, forget_import, held.import_id)
+    if answer.value is not None and _finished(answer.value):
+        _keeping(app, forget_import, held.import_id)
+    elif answer.value is not None:  # an outcome this TUI does not know: the preview may not be aborted, its ID stays
+        app.notify(f"Import preview {held.import_id} was not aborted: the core answered an outcome this TUI does not "
+                   f"know ({as_text(answer.value.get('outcome'))}). It expires on its own.", title="import",
+                   severity="warning", markup=False)
     elif after_crash and answer.code == "import_conflict":
         app.notify(f"Import {held.import_id} may have been written before the request failed. Use Resume import… to "
                    "finish it.", title="import", severity="warning", markup=False)
