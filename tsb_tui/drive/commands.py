@@ -589,11 +589,16 @@ class Commands:
             answer["more"] = True
         return answer
 
-    async def _target_form(self, definition: dict, *, editing: bool) -> dict[str, Any]:
-        from ..screens.target_form import TargetFormScreen
+    async def _target_form(self, definition: dict, *, editing: bool, stored: dict | None = None,
+                           record: dict | None = None, confirm: bool = False) -> dict[str, Any]:
+        """Fill the target form with `definition` and save it. An edit's form opens on the `stored` definition and the
+        `record` read after it, as a person's editor does, so `vendor` and `prompt_pattern` are sent only when the
+        command changed them. `confirm` is the person's Save anyway: a pattern the TUI cannot build is sent as given."""
+        from ..screens.target_form import PatternWarning, TargetFormScreen
 
         screen = self._screen()
-        form = TargetFormScreen(definition if editing else None)
+        client, generation = self.d.app.client, self.d.app._login_gen
+        form = TargetFormScreen(stored if editing else None, record=record)
         # A refused drive write leaves its form visible, just like a person's Save. Replace that
         # form on the next explicit write rather than stacking another over it.
         if isinstance(self.d.app.screen, TargetFormScreen):
@@ -601,13 +606,26 @@ class Commands:
         await self.d.app.push_screen(form, screen.target_saved)
         # A create's kind is the command's, as the contract reads a create's body: `share` makes it own.
         form.set_own("share" in definition)
-        form.fill(definition)
+        await form.ready()  # the vendor choices are the core's catalogue, read before the vendor is set
+        if client is not self.d.app.client or generation != self.d.app._login_gen:
+            raise DriveError("not_logged_in", "the login changed")  # Login took the form away during the wait
+        if form not in self.d.app.screen_stack:
+            raise DriveError("not_available", "the target form was closed; nothing was sent")  # a person's Cancel
+        try:
+            form.fill(definition)
+        except ValueError as exc:
+            raise DriveError("bad_request", str(exc)) from None
+        if confirm:
+            form.confirm_pattern()
         if self.d.app.screen_lock.locked or self.d.screen_lock.check():
             raise DriveError("not_available", "the screen is locked")
         try:
             record = await form.save()
         except ApiError as exc:
             raise DriveError(exc.code, exc.message) from None
+        except PatternWarning as exc:
+            raise DriveError("bad_request", f"prompt_pattern: the TUI cannot build this pattern: {exc.error}; "
+                                            "send confirm: true to save it as given") from None
         except ValueError as exc:
             raise DriveError("bad_request", str(exc)) from None
         except (HttpError, OSError) as exc:
@@ -649,6 +667,19 @@ class Commands:
             if not editing and "id" in fields:
                 raise DriveError("bad_request", "id: an own target's id is generated; send no id with share")
             fields["share"] = value
+        if "vendor" in cmd:
+            # A vendor ID from the core's catalogue; `null` clears it (on a create: no vendor).
+            value = cmd["vendor"]
+            if value is not None and (not isinstance(value, str) or not value):
+                raise DriveError("bad_request", "vendor: expected a vendor ID, or null for no vendor")
+            fields["vendor"] = value
+        if "prompt_pattern" in cmd:
+            # The own pattern: a string, `""` for no detection. Absent follows (a create) or keeps it (an edit); the
+            # contract has no `null` pattern.
+            value = cmd["prompt_pattern"]
+            if not isinstance(value, str):
+                raise DriveError("bad_request", 'prompt_pattern: expected a string ("" for no detection), never null')
+            fields["prompt_pattern"] = value
         return fields
 
     async def _account(self, cmd: dict[str, Any], operation: str) -> dict[str, Any]:
@@ -718,7 +749,8 @@ class Commands:
         if self.d.app.screen_lock.locked or self.d.screen_lock.check():
             raise DriveError("not_available", "the screen is locked")
         self._screen()
-        return await self._target_form(self._target_fields(cmd, editing=False), editing=False)
+        return await self._target_form(self._target_fields(cmd, editing=False), editing=False,
+                                       confirm=cmd.get("confirm") is True)
 
     async def op_target_edit(self, cmd: dict[str, Any]) -> dict[str, Any]:
         if self.d.app.screen_lock.locked or self.d.screen_lock.check():
@@ -726,15 +758,33 @@ class Commands:
         self._screen()
         target = _field(cmd, "target", str)
         changes = self._target_fields(cmd, editing=True)
+        # The reads belong to the login that sent the command: an answer that comes after it ended is dropped, so the
+        # next login never sees, or writes, the previous login's target.
+        app = self.d.app
+        client, generation = app.client, app._login_gen
+
+        def same_login() -> None:
+            if client is not app.client or generation != app._login_gen:
+                raise DriveError("not_logged_in", "the login changed")
+
         try:
-            definition = await asyncio.to_thread(self.d.app.client.get_target_definition, target)
+            definition = await asyncio.to_thread(client.get_target_definition, target)
+            # The record, for its effective pattern (shown, never sent).
+            record = await asyncio.to_thread(client.get_target, target)
         except ApiError as exc:
+            same_login()
+            if exc.status == 401:
+                app.notify_api_error(exc, client=client, generation=generation)  # the login ended: back to Login
+                raise DriveError("not_logged_in", "log in first: the login command, or --user and --password-file") from None
             raise DriveError(exc.code, exc.message) from None
         except (HttpError, OSError) as exc:
+            same_login()
             raise DriveError("request_failed", str(exc)) from None
+        same_login()  # `_target_form` takes this same login: nothing below waits before it does
         if "share" in changes and "share" not in definition:
             # A shared target's editor never sends `share` (no move between shared and own).
             raise DriveError("bad_request", "share: this target is shared and has no share list")
+        stored = dict(definition)
         for key, value in changes.items():
             if value is None:
                 definition.pop(key, None)
@@ -742,7 +792,9 @@ class Commands:
                 definition[key] = value
         if definition["type"] == "telnet":
             definition.pop("user", None)
-        return await self._target_form(definition, editing=True)
+        return await self._target_form(definition, editing=True, stored=stored,
+                                       record=record,
+                                       confirm=cmd.get("confirm") is True)
 
     async def op_target_delete(self, cmd: dict[str, Any]) -> dict[str, Any]:
         if self.d.app.screen_lock.locked or self.d.screen_lock.check():
@@ -1295,9 +1347,12 @@ class Commands:
             check.retry = True
             return
         try:
-            if "prompt_pattern" not in record:
+            # The record's effective pattern, so a target that follows its vendor's template is checked
+            # against it; one with neither an own pattern nor a template stays unchecked, as before, and so does an
+            # empty one: no detection, even with a vendor (Storage §3.6).
+            if record.get("effective_prompt_pattern", "") == "":
                 return
-            check.source = record["prompt_pattern"]
+            check.source = record["effective_prompt_pattern"]
             check.compiled = compile_pattern(check.source)
         except ParseError as exc:
             check.why = f"target prompt pattern cannot be parsed or built: {exc}"

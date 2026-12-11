@@ -206,6 +206,22 @@ CONSUMER_MUSTS: dict[str, list[tuple[str, str]]] = {
         ("test_target_form.py", "test_the_compatibility_refusals_keep_the_form"),
         ("test_target_form.py", "test_duplicate_keeps_every_field_and_core_message"),
     ],
+    "target-write § Vendor prompt catalogue: the surface shows the core's catalogue and templates, never a list of its own": [
+        ("test_target_form.py", "test_the_vendor_choices_are_the_cores_catalogue"),
+        ("test_u7_graders.py", "test_vendor_prompt_template_reads"),
+    ],
+    "target-write step 3: an omitted `prompt_pattern` follows, an empty one detaches, a null one is never sent": [
+        ("test_target_form.py", "test_no_detection_sends_an_empty_pattern_and_following_is_never_offered_again"),
+        ("test_target_form.py", "test_an_unrelated_edit_keeps_following_and_detached_state"),
+        ("test_drive_target_writes.py", "test_drive_refuses_a_malformed_vendor_or_pattern_and_sends_nothing"),
+    ],
+    "target-write step 3: an omitted `vendor` is kept and a null one clears it": [
+        ("test_target_form.py", "test_clearing_the_vendor_sends_null_and_an_unchanged_vendor_is_omitted"),
+        ("test_target_form.py", "test_a_vendor_outside_the_catalogue_is_shown_and_kept"),
+    ],
+    "inventory-list: the effective pattern is read-only and never submitted as the own field": [
+        ("test_target_form.py", "test_the_effective_pattern_is_shown_apart_and_never_sent"),
+    ],
     "target-import security: a session on a target the principal's list does not name shows the target's ID only": [
         ("test_u7_graders.py", "test_target_private_session_disclosure"),
     ],
