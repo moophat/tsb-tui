@@ -1392,13 +1392,15 @@ def test_the_form_buttons_draw_their_labels(serve, wait_until, screen_text, size
         async with app.run_test(size=size) as pilot:
             await open_targets(app, pilot, wait_until)
             await pilot.press("a")
-            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "the form",
-                             timeout_s=TARGET_FORM_WAIT_S)
+            # The vendor reads answer after the form opens and change its height: the rows are read once they did.
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen) and app.screen.loaded,
+                             "the form and its vendor reads", timeout_s=TARGET_FORM_WAIT_S)
             form = app.screen
             for name, label in (("target-save", "Save target"), ("target-cancel", "Cancel")):
                 button = form.query_one(f"#{name}", Button)
                 button.focus()
-                await pilot.pause()
+                # Focus scrolls the button into view as an animation: its row is read once the form shows all of it.
+                await wait_until(pilot, lambda button=button: form.can_view_entire(button), f"{name} scrolled into view")
                 region = button.region
                 row = screen_text(app).splitlines()[region.y]
                 assert label in row[region.x:region.right], (name, region, row)
