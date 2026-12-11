@@ -204,6 +204,7 @@ async def test_missing_target_stays_unchecked_until_reattach(rig, server, sid, s
     server.target_read_error = None
     server.prompt_pattern = "never-matches"
     sent(await send_line(rig, look=await look(rig)))
+    await barrier(rig, server)  # the echo is applied before the detach, or only the reattach's dump shows it
     assert server.target_reads == 1
     await rig.cmd("detach")
     await rig.attach(sid)
