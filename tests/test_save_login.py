@@ -18,18 +18,22 @@ Server: `tsbc serve` (`VaultServe`). Every secret is synthetic.
 from __future__ import annotations
 
 import asyncio
+import threading
 
+import pytest
 from test_vault_unlock import _answer, _prompt
 from textual import events
 from textual.widgets import Button, Input, RadioButton
 from textual.worker import WorkerState
+from tsb_contract_client import Client
 from tsbc import _serve
 from vault_support import CHAIN, RECORDING_LINE, VaultServe
 from workspace_support import fixture_login
 
+from tsb_tui import vault_flow
 from tsb_tui.app import TsbTuiApp
 from tsb_tui.screens import credentials
-from tsb_tui.screens.credentials import KeyField, SaveLoginScreen
+from tsb_tui.screens.credentials import CredentialsScreen, KeyField, SaveLoginScreen
 from tsb_tui.screens.vault_prompts import InitScreen
 from tsb_tui.vault_flow import SaveOutcome, save_login
 
@@ -413,3 +417,100 @@ def _holds(obj, needle: str, seen: set | None = None) -> bool:
     if isinstance(obj, (list, tuple, set, frozenset)):
         return any(_holds(item, needle, seen) for item in obj)
     return False
+
+
+class _HeldRequest:
+    """One client request held in its thread before it reaches the core, then let go: the request is in flight, sent
+    by the save and not yet answered."""
+
+    def __init__(self, monkeypatch, name: str) -> None:
+        self.entered, self.release, self.finished = threading.Event(), threading.Event(), threading.Event()
+        real = getattr(Client, name)
+
+        def held(client, *args, **kwargs):
+            self.entered.set()
+            self.release.wait(10)
+            try:
+                return real(client, *args, **kwargs)
+            finally:
+                self.finished.set()
+
+        monkeypatch.setattr(Client, name, held)
+
+    def reached(self) -> bool:
+        return self.entered.is_set()
+
+    async def settle(self, pilot, wait_until) -> None:
+        self.release.set()
+        await wait_until(pilot, self.finished.is_set, "the held request completes")
+
+
+class _MappingNotYetSent:
+    """The save's worker held after the store's answer, before it hands the mapping to the client."""
+
+    def __init__(self, monkeypatch) -> None:
+        self.at_mapping = False
+        real = vault_flow.call
+
+        async def held(app, func, *args, **kwargs):
+            if getattr(func, "__name__", "") == "map_profiles":
+                self.at_mapping = True
+                await asyncio.Event().wait()  # only a cancel ends this: the mapping is never sent
+            return await real(app, func, *args, **kwargs)
+
+        monkeypatch.setattr(vault_flow, "call", held)
+
+    def reached(self) -> bool:
+        return self.at_mapping
+
+    async def settle(self, pilot, wait_until) -> None:
+        return None
+
+
+@pytest.mark.parametrize("step", ["store sent, not answered", "store answered, mapping not sent",
+                                  "mapping sent, not answered"])
+def test_esc_during_a_save_leaves_no_stored_login_unlisted_or_silently_unmapped(serve, wait_until, monkeypatch,
+                                                                               step) -> None:
+    """Esc while a save is in flight, at each of its steps (#183). Afterwards a login the vault holds is shown in the
+    credentials list behind the form, and it is mapped to the target the form named or the person is told it is not.
+    Whatever the save does on Esc (finishes its steps, reports what it left done, or Esc waits for it), a person must
+    not be left with a stored login they cannot see or one silently left unmapped."""
+    hold = {"store sent, not answered": lambda: _HeldRequest(monkeypatch, "store_credential"),
+            "store answered, mapping not sent": lambda: _MappingNotYetSent(monkeypatch),
+            "mapping sent, not answered": lambda: _HeldRequest(monkeypatch, "map_profiles")}[step]()
+
+    async def check() -> None:
+        serve_app, url = serve(_locked_vault_serve())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await fixture_login(app, pilot)
+            serve_app.unlocked.update(serve_app.logins)
+            form = await _open_form(app, pilot, wait_until)
+            listing = app.screen_stack[-2]
+            assert isinstance(listing, CredentialsScreen)
+            _fill(form, targets="normal", username="oper", password=PASSWORD, reference="mine")
+            form.query_one("#save-send", Button).press()
+            await wait_until(pilot, hold.reached, f"the save at its step: {step}")
+            worker = next(w for w in app.workers if w.name == "_save")
+            listed_before = len(serve_app.calls("GET", "/vault/credentials"))
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: not isinstance(app.screen, SaveLoginScreen), "the form closes")
+            await wait_until(pilot, lambda: listing.loaded
+                             and len(serve_app.calls("GET", "/vault/credentials")) > listed_before,
+                             "the list behind the form reloads")
+            await wait_until(pilot, lambda: worker.is_finished, "the save's worker ends")
+            await hold.settle(pilot, wait_until)
+            await pilot.pause()
+
+            stored = "mine" in serve_app.creds.get(_serve.USER, {})
+            mapped = serve_app.profiles.get(_serve.USER, {}).get("normal") == "mine"
+            listed = "mine" in listing._references
+            told = (any("mine" in str(n.message) for n in app._notifications)
+                    or "mine" in str(listing.query_one("#cred-status").content))
+            facts = (f"{step}: worker {worker.state.name}, vault holds it {stored}, mapped {mapped}, "
+                     f"listed {listed}, told {told}")
+            print(facts)
+            assert not stored or listed, f"a stored login the list does not show ({facts})"
+            assert not stored or mapped or told, f"a stored login left unmapped, and nothing said so ({facts})"
+
+    asyncio.run(check())
