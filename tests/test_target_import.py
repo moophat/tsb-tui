@@ -750,12 +750,12 @@ def test_a_quit_abort_answered_aborted_forgets_the_kept_import_id(serve, wait_un
     asyncio.run(check())
 
 
-@pytest.mark.parametrize("words", ["from-the-os", "none-from-the-os"])
+@pytest.mark.parametrize("words", ["from-the-os", "strerror-from-the-raiser", "none-from-the-os"])
 def test_a_state_file_that_cannot_be_written_keeps_no_export_alive(words, serve, wait_until, monkeypatch, tmp_path):
     """A state file that refuses the ID (its replace fails) is told in a warning naming the ID, and when the person is
-    told, the commit answered, nothing reaches the export: of the error that met the commit's bytes only the words the
-    OS wrote are kept, never the exception, its traceback, a frame or text another raiser put in it; an error without
-    the OS's words is told in fixed words."""
+    told, the commit answered, nothing reaches the export: of the error that met the commit's bytes only its type and
+    the OS's table text for its errno are kept, never the exception, its traceback, a frame, its text or its strerror
+    (both the raiser's to write); an error without an errno is told in fixed words."""
     reads = Reads(monkeypatch, tracked=True)
     path = write_export(tmp_path, EXPORT_PLAIN)
     told: list[tuple[str, int]] = []
@@ -764,6 +764,8 @@ def test_a_state_file_that_cannot_be_written_keeps_no_export_alive(words, serve,
     def refuse(_src, _dst):
         if words == "from-the-os":
             raise PermissionError(errno.EACCES, "Permission denied")
+        if words == "strerror-from-the-raiser":
+            raise PermissionError(errno.EACCES, raised_text)
         raise OSError(raised_text)
 
     async def check():
@@ -784,8 +786,8 @@ def test_a_state_file_that_cannot_be_written_keeps_no_export_alive(words, serve,
             monkeypatch.setattr(os, "replace", refuse)
             await press(pilot, wait_until, screen, "import-write", then="result")
             ((message, alive),) = [(text, alive) for text, alive in told if import_id in text]
-            if words == "from-the-os":
-                assert "(Permission denied)" in message, message
+            if words != "none-from-the-os":
+                assert "(PermissionError: Permission denied)" in message and raised_text not in message, message
             else:
                 assert "(the state file could not be written)" in message and raised_text not in message, message
             assert alive == 0, "the warning is raised while an object still reaches the export"
@@ -922,16 +924,18 @@ def test_drive_answers_a_crash_that_carries_the_export_with_its_type_only(serve,
     asyncio.run(check())
 
 
-def _unsent(kind: str):
-    """A failure to send, as the client may raise it, its words holding the export: an `OSError` with or without the
-    OS's words, and an `HttpError` raised over its cause as the transport does (`from None`, the cause kept as the
-    context), or with none."""
+def _failing(kind: str):
+    """A failed request, as a client may raise it, its words holding the export: an `OSError` with or without an
+    errno, and an `HttpError` raised over its cause (`from None`, the cause kept as the context), or with none."""
     def raiser(export: bytes) -> BaseException:
         if kind == "oserror":
             return OSError(export)
         if kind == "oserror-strerror":
             return OSError(errno.EPIPE, "Broken pipe", export)
+        if kind == "oserror-eio-export":
+            return OSError(errno.EIO, export.decode())  # its strerror is whatever the raiser wrote: the export
         cause = {"http-oserror-cause": ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused", export),
+                 "http-oserror-cause-export": ConnectionRefusedError(errno.ECONNREFUSED, export.decode()),
                  "http-other-cause": http.client.BadStatusLine(repr(export)),
                  "http-no-cause": None}[kind]
         if cause is None:
@@ -943,23 +947,28 @@ def _unsent(kind: str):
     return raiser
 
 
-UNSENT_WORDS = {"oserror": "the request could not be sent",
-                "oserror-strerror": "Broken pipe",
-                "http-oserror-cause": "the request could not be sent: ConnectionRefusedError: Connection refused",
-                "http-other-cause": "the request could not be sent: BadStatusLine",
-                "http-no-cause": "the request could not be sent"}
+FAILED = "the request failed and its outcome is unknown"  # a POST may be recorded before its answer is lost
+FAILED_WORDS = {"oserror": FAILED,
+                "oserror-strerror": f"{FAILED}: BrokenPipeError: Broken pipe",
+                "oserror-eio-export": f"{FAILED}: OSError: Input/output error",
+                "http-oserror-cause": f"{FAILED}: ConnectionRefusedError: Connection refused",
+                "http-oserror-cause-export": f"{FAILED}: ConnectionRefusedError: Connection refused",
+                "http-other-cause": f"{FAILED}: BadStatusLine",
+                "http-no-cause": FAILED}
 
 
-@pytest.mark.parametrize("kind", list(UNSENT_WORDS))
+@pytest.mark.parametrize("kind", list(FAILED_WORDS))
 @pytest.mark.parametrize("step", ["preview", "commit"])
-def test_a_request_not_sent_says_so_with_no_byte_of_the_export(step, kind, serve, wait_until, monkeypatch,
-                                                                tmp_path):
-    """A request that carried the export and failed to be sent is told by the OS's words or the cause's type, never by
-    the exception's text: no byte of the export reaches the screen, and none is held after."""
+def test_a_request_that_failed_is_told_with_no_byte_of_the_export(step, kind, serve, wait_until, monkeypatch,
+                                                                    tmp_path):
+    """A request that carried the export and failed is told in neutral words (the core may have recorded it before
+    its answer was lost), with its type, or its cause's, and the OS's own table text for its errno; never the
+    exception's text or its strerror, which the raiser writes. No byte of the export reaches the screen, and none is
+    held after."""
     reads = Reads(monkeypatch, tracked=True)
     path = write_export(tmp_path, EXPORT_PLAIN)
-    _crash_with_the_export(monkeypatch, ["preview_import" if step == "preview" else "commit_import"], _unsent(kind))
-    words = UNSENT_WORDS[kind]
+    _crash_with_the_export(monkeypatch, ["preview_import" if step == "preview" else "commit_import"], _failing(kind))
+    words = FAILED_WORDS[kind]
 
     async def check():
         _server, url = serve(ShapedImports())
@@ -982,11 +991,11 @@ def test_a_request_not_sent_says_so_with_no_byte_of_the_export(step, kind, serve
     asyncio.run(check())
 
 
-def test_drive_answers_a_request_not_sent_with_no_byte_of_the_export(serve, tmp_path, monkeypatch):
+def test_drive_answers_a_request_that_failed_with_no_byte_of_the_export(serve, tmp_path, monkeypatch):
     """Under drive the same failures answer `request_failed` with the same words: no byte of the export."""
     path = write_export(tmp_path, EXPORT_PLAIN)
-    _crash_with_the_export(monkeypatch, ["preview_import"], _unsent("http-oserror-cause"))
-    _crash_with_the_export(monkeypatch, ["commit_import"], _unsent("oserror"))
+    _crash_with_the_export(monkeypatch, ["preview_import"], _failing("http-oserror-cause-export"))
+    _crash_with_the_export(monkeypatch, ["commit_import"], _failing("oserror-eio-export"))
 
     async def check():
         _server, url = serve(ShapedImports())
@@ -994,13 +1003,193 @@ def test_drive_answers_a_request_not_sent_with_no_byte_of_the_export(serve, tmp_
             await rig.login()
             unsent = await drive_import(rig, step="preview", path=str(path), format="tabby")
             assert not unsent["ok"] and unsent["error"] == "request_failed", unsent
-            assert unsent["why"] == UNSENT_WORDS["http-oserror-cause"], unsent
+            assert unsent["why"] == FAILED_WORDS["http-oserror-cause-export"], unsent
             assert not [mark for mark in EXPORT_MARKS if mark in json.dumps(unsent)], unsent
             assert (await drive_import(rig, step="preview", path=str(path), format="tabby"))["ok"]
             unsent = await drive_import(rig, step="commit")
             assert not unsent["ok"] and unsent["error"] == "request_failed", unsent
-            assert unsent["why"] == UNSENT_WORDS["oserror"], unsent
+            assert unsent["why"] == FAILED_WORDS["oserror-eio-export"], unsent
             assert not [mark for mark in EXPORT_MARKS if mark in json.dumps(unsent)], unsent
+
+    asyncio.run(check())
+
+
+def _refused_below_the_client(monkeypatch):
+    """The connection refused under the client's own HTTP layer, for an import request only, the OS error's text
+    holding the export: the failure the application meets is the one the real client raises from it."""
+    request = http.client.HTTPConnection.request
+
+    def refused(connection, method, url, *args, **kwargs):
+        if method == "POST" and url.endswith("/target-imports"):
+            raise ConnectionRefusedError(errno.ECONNREFUSED, EXPORT_PLAIN.decode())
+        return request(connection, method, url, *args, **kwargs)
+
+    monkeypatch.setattr(http.client.HTTPConnection, "request", refused)
+
+
+@pytest.mark.parametrize("step", ["preview", "commit"])
+def test_a_transport_failure_through_the_real_client_is_told_in_the_neutral_words(step, serve, wait_until,
+                                                                                  monkeypatch, tmp_path):
+    """The real client keeps only a failure's text and raises a fresh `HttpError` with no cause: what the screen
+    shows of it is the neutral words alone, with no byte of the export the OS error's text carried."""
+    path = write_export(tmp_path, EXPORT_PLAIN)
+
+    async def check():
+        _server, url = serve(ShapedImports())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            if step == "commit":
+                await previewed(pilot, wait_until, screen, path)
+            _refused_below_the_client(monkeypatch)
+            with pytest.raises(HttpError) as caught:
+                app.client.preview_import("tabby", EXPORT_PLAIN)
+            assert caught.value.__cause__ is None and caught.value.__context__ is None
+            assert "lab-c.invalid" in str(caught.value), "the client's own error carries the OS error's text"
+            caught = None
+            if step == "preview":
+                await choose(pilot, screen, path, "tabby")
+                await press(pilot, wait_until, screen, "import-preview", then="choose")
+                assert screen.error_text == FAILED
+            else:
+                await press(pilot, wait_until, screen, "import-write", then="preview")
+                assert screen.error_text.startswith(f"The core did not answer ({FAILED}): "), screen.error_text
+            told = [screen.error_text, *(str(note.message) for note in app._notifications)]
+            assert not [mark for mark in EXPORT_MARKS for text in told if mark in text], told
+
+    asyncio.run(check())
+
+
+def test_drive_answers_a_transport_failure_through_the_real_client_in_the_neutral_words(serve, tmp_path,
+                                                                                        monkeypatch):
+    """Under drive the same failure answers `request_failed` in the neutral words: no byte of the export."""
+    path = write_export(tmp_path, EXPORT_PLAIN)
+
+    async def check():
+        _server, url = serve(ShapedImports())
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            assert (await drive_import(rig, step="preview", path=str(path), format="tabby"))["ok"]
+            _refused_below_the_client(monkeypatch)
+            failed = await drive_import(rig, step="commit")
+            assert not failed["ok"] and failed["error"] == "request_failed" and failed["why"] == FAILED, failed
+            assert not [mark for mark in EXPORT_MARKS if mark in json.dumps(failed)], failed
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("step", ["abort", "resume"])
+def test_an_unknown_outcome_for_an_id_never_kept_says_to_note_it(step, serve, wait_until, tmp_path):
+    """An unknown outcome for an import this TUI never recorded (a fresh preview's Abort; a typed Resume ID never
+    saved) promises no kept ID: it asks the person to note the ID, and nothing is recorded."""
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    typed = "imp-" + "a" * 26
+
+    def shape(action, status, headers, body):
+        if action == "abort" and step == "abort":
+            return 200, [], {**body, "outcome": "pending"}
+        if action == "resume" and step == "resume":
+            return 200, [], {"outcome": "pending", "import_id": typed, "targets": []}
+        return status, headers, body
+
+    async def check():
+        _server, url = serve(ShapedImports(shape))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            if step == "abort":
+                screen = await open_import(app, pilot, wait_until)
+                await previewed(pilot, wait_until, screen, path)
+                import_id = screen.import_id
+                await press(pilot, wait_until, screen, "import-abort", then="result")
+            else:
+                screen = await open_import(app, pilot, wait_until, resume=True)
+                import_id = typed
+                screen.query_one("#import-resume-id", Input).value = import_id
+                await press(pilot, wait_until, screen, "import-resume-go", then="result")
+            result = str(screen.query_one("#import-result", Static).content)
+            assert result == (f"Import {import_id}: the core answered an outcome this TUI does not know (pending). "
+                              f"Nothing is taken as written. Note this import ID: {import_id}."), result
+            assert next_start(app) == []
+
+    asyncio.run(check())
+
+
+def test_a_login_switch_during_the_commits_file_read_keeps_the_id_under_the_login_that_sent_it(
+        serve, wait_until, monkeypatch, tmp_path):
+    """The commit keeps its ID for the login that sent it: a sign-out and another login while the commit's file read
+    runs keep it under the first login only, never in the next login's list."""
+    from tsb_tui.screens.login import LoginScreen
+
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    original = target_import.read_export
+    reads, entered, release = [0], threading.Event(), threading.Event()
+
+    def read(file, limit):
+        reads[0] += 1
+        if reads[0] == 2:  # the commit's read
+            entered.set()
+            assert release.wait(10)
+        return original(file, limit)
+
+    monkeypatch.setattr(target_import, "read_export", read)
+
+    def kept_for(app, user):
+        return target_import.kept_imports(SimpleNamespace(_broker_url=app._broker_url, username=user))
+
+    async def check():
+        _server, url = serve(ShapedImports())
+        app = TsbTuiApp(url)
+        try:
+            async with app.run_test(size=(120, 40)) as pilot:
+                screen = await open_import(app, pilot, wait_until)
+                await previewed(pilot, wait_until, screen, path)
+                import_id = screen.import_id
+                screen.query_one("#import-write", Button).press()
+                await wait_until(pilot, entered.is_set, "the commit's file read")
+                app._to_login()
+                await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen) and bool(app.screen.query(
+                    "#username")), "the login screen")
+                await fixture_login(app, pilot, user=_serve.PEER)
+                assert app.username == _serve.PEER
+                release.set()
+                await wait_until(pilot, lambda: import_id in kept_for(app, _serve.USER) or import_id in kept_for(
+                    app, _serve.PEER), "the commit's ID kept")
+                assert kept_for(app, _serve.USER) == [import_id]
+                assert kept_for(app, _serve.PEER) == [], "the next login's list holds the previous login's import"
+        finally:
+            release.set()
+
+    asyncio.run(check())
+
+
+def test_the_abort_after_a_crashed_commit_forgets_the_id_under_the_login_that_sent_the_commit(
+        serve, wait_until, monkeypatch, tmp_path):
+    """Drive awaits a commit outside the screen, so a login change does not cancel it. When that commit crashes, the
+    abort sent behind forgets the ID under the login that sent the commit, never under the login the app holds by
+    then."""
+    path = write_export(tmp_path, EXPORT_PLAIN)
+
+    def kept_for(app, user):
+        return target_import.kept_imports(SimpleNamespace(_broker_url=app._broker_url, username=user))
+
+    async def check():
+        _server, url = serve(ShapedImports())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            await previewed(pilot, wait_until, screen, path)
+            import_id, user = screen.import_id, app.username
+
+            def another_login(export):  # the app's login changes while the commit is out, then the client crashes
+                app.username = _serve.PEER
+                return ValueError("the client crashed")
+
+            _crash_with_the_export(monkeypatch, ["commit_import"], raiser=another_login)
+            answer = await screen.commit(None)
+            assert answer.crashed, answer
+            await wait_until(pilot, lambda: import_id not in kept_for(app, user),
+                             "the commit's ID forgotten once its abort answered aborted")
+            assert kept_for(app, _serve.PEER) == []
 
     asyncio.run(check())
 

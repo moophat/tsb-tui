@@ -22,6 +22,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 from rich.text import Text
@@ -49,7 +50,8 @@ STATE_NAME = "imports.json"
 VIEWS = {"choose": "import-choose", "preview": "import-preview-view", "org-class": "import-org-view",
          "result": "import-result-view", "progress": "import-progress-view", "resume": "import-resume-view"}
 CRASHED = "The import request failed: {kind}. Nothing was confirmed; preview again."
-UNSENT = "the request could not be sent"
+# A request whose answer never came: the core may have recorded it before the answer was lost.
+FAILED = "the request failed and its outcome is unknown"
 PREVIEW_AGAIN = ("This preview no longer holds: the file changed, it expired, or it was aborted. Preview again.")
 
 
@@ -118,7 +120,7 @@ def _ask(call: Callable[[], dict], *, carries_export: bool = False) -> Answer:
         return Answer(code=exc.code or "", message=exc.message, status=exc.status,
                       progress=progress if isinstance(progress, dict) else None)
     except (HttpError, OSError) as exc:
-        return Answer(code="request_failed", message=_unsent(exc) if carries_export else str(exc))
+        return Answer(code="request_failed", message=_failed(exc) if carries_export else str(exc))
     except Exception as exc:
         if not carries_export:
             raise
@@ -127,18 +129,27 @@ def _ask(call: Callable[[], dict], *, carries_export: bool = False) -> Answer:
         return Answer(code="request_failed", message=CRASHED.format(kind=type(exc).__name__), crashed=True)
 
 
-def _unsent(exc: HttpError | OSError) -> str:
-    """The words for a request that carried the export and was not sent: an `OSError`'s OS words; an `HttpError`'s
-    cause (the transport raises over it), named by its type, with its OS words when it is an `OSError`. Never any
-    exception's text, which whatever raised it may have filled with the export."""
+def _os_words(exc: OSError) -> str | None:
+    """An `OSError` told by its type and the OS's own text for its errno, or nothing without an errno: never its text
+    or its strerror, which whatever raised it writes (and may have filled with the export)."""
+    if not isinstance(exc.errno, int):
+        return None
+    try:
+        return f"{type(exc).__name__}: {os.strerror(exc.errno)}"
+    except (ValueError, OverflowError):
+        return None
+
+
+def _failed(exc: HttpError | OSError) -> str:
+    """The words for a request that carried the export and failed: neutral, since the core may have recorded it, with
+    the `OSError`'s words, or the `HttpError`'s cause (when one is kept) by its type, and its words when it is an
+    `OSError`. Never any exception's text."""
     if isinstance(exc, OSError):
-        return exc.strerror or UNSENT
-    cause = exc.__cause__ or exc.__context__
-    if cause is None:
-        return UNSENT
-    if isinstance(cause, OSError) and cause.strerror:
-        return f"{UNSENT}: {type(cause).__name__}: {cause.strerror}"
-    return f"{UNSENT}: {type(cause).__name__}"
+        words = _os_words(exc)
+    else:
+        cause = exc.__cause__ or exc.__context__
+        words = _os_words(cause) if isinstance(cause, OSError) else type(cause).__name__ if cause else None
+    return f"{FAILED}: {words}" if words else FAILED
 
 
 # -- the import IDs kept across a restart --
@@ -176,6 +187,12 @@ def _write_state(state: dict) -> None:
             os.unlink(name)
         except FileNotFoundError:
             pass
+
+
+def _login(app: Any) -> SimpleNamespace:
+    """The core and login a request is sent for, taken when it starts: its answer keeps and forgets the import ID
+    under that login, whichever login holds the app by then."""
+    return SimpleNamespace(_broker_url=app._broker_url, username=app.username)
 
 
 def kept_imports(app: Any) -> list[str]:
@@ -218,19 +235,20 @@ def forget_import(app: Any, import_id: str) -> None:
             _set_kept(app, [item for item in ids if item != import_id])
 
 
-def _keeping(app: Any, change: Callable[[Any, str], None], import_id: str) -> None:
-    """Keep or forget an ID; a state file that cannot be written is said, with the ID to note down."""
+def _keeping(app: Any, who: SimpleNamespace, change: Callable[[Any, str], None], import_id: str) -> None:
+    """Keep or forget an ID for the login `who`; a state file that cannot be written is said, with the ID to note
+    down."""
     try:
-        change(app, import_id)
+        change(who, import_id)
     except OSError as exc:
         _unkept(app, import_id, _why(exc))
 
 
 def _why(exc: OSError) -> str:
-    """The words of a state file's error: what is kept of it, only the words the OS wrote, never the exception, whose
-    traceback holds the frames it passed through (the commit's among them, with the export), nor words another raiser
-    put in it."""
-    return exc.strerror or "the state file could not be written"
+    """The words of a state file's error: its type and the OS's text for its errno, never the exception, whose
+    traceback holds the frames it passed through (the commit's among them, with the export), nor its text or strerror,
+    which whatever raised it writes."""
+    return _os_words(exc) or "the state file could not be written"
 
 
 def _unkept(app: Any, import_id: str, why: str) -> None:
@@ -279,14 +297,16 @@ def _finished(result: dict) -> bool:
     return result.get("outcome") in ("written", "aborted")
 
 
-def _result_text(result: dict) -> str:
+def _result_text(result: dict, kept: bool) -> str:
+    """`kept`: the import's ID is recorded for Resume import…, so an outcome this TUI does not know can say it stays."""
     import_id = as_text(result.get("import_id"))
     if result.get("outcome") == "aborted":
         return f"Aborted: import {import_id}. Nothing was written."
     if not _finished(result):
-        return (f"Import {import_id}: the core answered an outcome this TUI does not know "
-                f"({as_text(result.get('outcome'))}). Nothing is taken as written, and its ID stays kept for Resume "
-                "import….")
+        unknown = (f"Import {import_id}: the core answered an outcome this TUI does not know "
+                   f"({as_text(result.get('outcome'))}). Nothing is taken as written")
+        return (f"{unknown}, and its ID stays kept for Resume import…." if kept
+                else f"{unknown}. Note this import ID: {import_id}.")
     targets = result.get("targets") or []
     issues = result.get("not_carried") or []
     credentials = result.get("credentials") or {}
@@ -656,14 +676,14 @@ class TargetImportScreen(Screen):
             return self._refuse("No preview is open: preview the file first.")
         app = self.app
         limit = app.cfg["import.max_file_bytes"]
-        client = app.client
+        client, who = app.client, _login(app)
         unkept: list[str] = []
 
         def send(data: bytes) -> dict:
             # The ID is on disk before the commit leaves: the core may record it before it answers, and a TUI that
             # dies meanwhile must still find the import at its next start.
             try:
-                keep_import(app, held.import_id)
+                keep_import(who, held.import_id)
             except OSError as exc:
                 unkept.append(_why(exc))
             return client.commit_import(held.token, held.format, data, share=held.share, credential_choice=choice,
@@ -683,15 +703,15 @@ class TargetImportScreen(Screen):
                                             "Abort.")
                 return self._land(answer)
             break
-        self._committed(held, answer)
+        self._committed(held, answer, client, who)
         return self._land(answer)
 
-    def _committed(self, held: Held, answer: Answer) -> None:
+    def _committed(self, held: Held, answer: Answer, client: Any, who: SimpleNamespace) -> None:
         if answer.value is not None:
             self._held = None
             if _finished(answer.value):
-                _keeping(self.app, forget_import, held.import_id)
-            self._show_result(answer.value)
+                _keeping(self.app, who, forget_import, held.import_id)
+            self._show_result(answer.value, who)
             self._refresh_targets()
         elif answer.code == STALE:
             self._held = None
@@ -704,7 +724,7 @@ class TargetImportScreen(Screen):
             self._held = None
             self._show("choose")
             self._say(answer.message)
-            self.app.run_worker(_abort_left(self.app, held, after_crash=True), exclusive=False)
+            self.app.run_worker(_abort_left(self.app, held, after_crash=True, sent=(client, who)), exclusive=False)
         elif answer.progress is not None:
             other = answer.progress.get("import_id")
             if other == held.import_id:
@@ -731,14 +751,14 @@ class TargetImportScreen(Screen):
         held = self._held
         if held is None:
             return self._refuse("No preview is open: there is nothing to abort.")
-        client = self.app.client
+        client, who = self.app.client, _login(self.app)
         self._start()
         answer = await asyncio.to_thread(_ask, lambda: client.abort_import(held.token))
         if answer.value is not None:
             self._held = None
             if _finished(answer.value):
-                _keeping(self.app, forget_import, held.import_id)
-            self._show_result(answer.value)
+                _keeping(self.app, who, forget_import, held.import_id)
+            self._show_result(answer.value, who)
         elif answer.code == STALE:
             self._held = None
             self._show("choose")
@@ -754,16 +774,16 @@ class TargetImportScreen(Screen):
     async def resume(self, import_id: str) -> Answer:
         if not import_id:
             return self._refuse("Type or pick the import ID to resume.")
-        client = self.app.client
+        client, who = self.app.client, _login(self.app)
         self._start()
         answer = await asyncio.to_thread(_ask, lambda: client.resume_import(import_id))
         if answer.value is not None:
             if _finished(answer.value):
-                _keeping(self.app, forget_import, import_id)
-            self._show_result(answer.value)
+                _keeping(self.app, who, forget_import, import_id)
+            self._show_result(answer.value, who)
             self._refresh_targets()
         elif answer.code == STALE:
-            _keeping(self.app, forget_import, import_id)
+            _keeping(self.app, who, forget_import, import_id)
             if self._view == "resume":
                 self._fill_kept()
             self._say(f"No import {as_text(import_id)} of yours is recorded (it was never committed, or the core no "
@@ -835,8 +855,9 @@ class TargetImportScreen(Screen):
             table.add_row(*(Text(cell) for cell in (index, name, as_text(entry.get("change")), as_text(target.get("id")),
                                                     _planned(target), _mapping(entry.get("mapping")))))
 
-    def _show_result(self, result: dict) -> None:
-        self.query_one("#import-result", Static).update(Text(_result_text(result)))
+    def _show_result(self, result: dict, who: SimpleNamespace) -> None:
+        kept = result.get("import_id") in kept_imports(who)
+        self.query_one("#import-result", Static).update(Text(_result_text(result, kept)))
         self._show("result")
         self.query_one("#import-close", Button).focus()
 
@@ -859,13 +880,15 @@ class TargetImportScreen(Screen):
             table.add_row(Text(as_text(import_id)))
 
 
-async def _abort_left(app: Any, held: Held, *, after_crash: bool = False) -> None:
+async def _abort_left(app: Any, held: Held, *, after_crash: bool = False,
+                      sent: tuple[Any, SimpleNamespace] | None = None) -> None:
     """The abort of a preview whose screen was left: it runs behind; only a failure is said. After a commit that
-    crashed, a conflict means the core recorded that commit (an abort never undoes one): the import may be written."""
-    client = app.client
+    crashed, a conflict means the core recorded that commit (an abort never undoes one): the import may be written.
+    `sent`: the client and login the commit went with, which its abort goes with too."""
+    client, who = sent if sent is not None else (app.client, _login(app))
     answer = await asyncio.to_thread(_ask, lambda: client.abort_import(held.token))
     if answer.value is not None and _finished(answer.value):
-        _keeping(app, forget_import, held.import_id)
+        _keeping(app, who, forget_import, held.import_id)
     elif answer.value is not None:  # an outcome this TUI does not know: the preview may not be aborted, its ID stays
         app.notify(f"Import preview {held.import_id} was not aborted: the core answered an outcome this TUI does not "
                    f"know ({as_text(answer.value.get('outcome'))}). It expires on its own.", title="import",
@@ -887,7 +910,7 @@ async def abort_on_quit(app: Any) -> None:
             screen._held = None
     if not held:
         return
-    client = app.client
+    client, who = app.client, _login(app)
     finished = threading.Event()
 
     def send() -> None:
@@ -896,7 +919,7 @@ async def abort_on_quit(app: Any) -> None:
                 answered = _ask(lambda token=preview.token: client.abort_import(token)).value
                 if answered is not None and _finished(answered):
                     with contextlib.suppress(OSError):  # quitting: nowhere left to say so
-                        forget_import(app, preview.import_id)
+                        forget_import(who, preview.import_id)
         finally:
             finished.set()
 
