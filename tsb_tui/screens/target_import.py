@@ -49,6 +49,7 @@ STATE_NAME = "imports.json"
 VIEWS = {"choose": "import-choose", "preview": "import-preview-view", "org-class": "import-org-view",
          "result": "import-result-view", "progress": "import-progress-view", "resume": "import-resume-view"}
 CRASHED = "The import request failed: {kind}. Nothing was confirmed; preview again."
+UNSENT = "the request could not be sent"
 PREVIEW_AGAIN = ("This preview no longer holds: the file changed, it expired, or it was aborted. Preview again.")
 
 
@@ -117,13 +118,27 @@ def _ask(call: Callable[[], dict], *, carries_export: bool = False) -> Answer:
         return Answer(code=exc.code or "", message=exc.message, status=exc.status,
                       progress=progress if isinstance(progress, dict) else None)
     except (HttpError, OSError) as exc:
-        return Answer(code="request_failed", message=str(exc))
+        return Answer(code="request_failed", message=_unsent(exc) if carries_export else str(exc))
     except Exception as exc:
         if not carries_export:
             raise
         # Never the exception, its words or its arguments: its traceback holds the frames that held the export, and
         # whatever raised it may have put the export in its words.
         return Answer(code="request_failed", message=CRASHED.format(kind=type(exc).__name__), crashed=True)
+
+
+def _unsent(exc: HttpError | OSError) -> str:
+    """The words for a request that carried the export and was not sent: an `OSError`'s OS words; an `HttpError`'s
+    cause (the transport raises over it), named by its type, with its OS words when it is an `OSError`. Never any
+    exception's text, which whatever raised it may have filled with the export."""
+    if isinstance(exc, OSError):
+        return exc.strerror or UNSENT
+    cause = exc.__cause__ or exc.__context__
+    if cause is None:
+        return UNSENT
+    if isinstance(cause, OSError) and cause.strerror:
+        return f"{UNSENT}: {type(cause).__name__}: {cause.strerror}"
+    return f"{UNSENT}: {type(cause).__name__}"
 
 
 # -- the import IDs kept across a restart --

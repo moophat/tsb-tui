@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import http.client
 import json
 import os
 import threading
@@ -33,7 +34,7 @@ from import_support import (
 )
 from test_vault_unlock import _answer, _prompt
 from textual.widgets import Button, Input, RadioButton, RadioSet, Static
-from tsb_contract_client import Client
+from tsb_contract_client import Client, HttpError
 from tsbc import _serve
 from vault_support import CHAIN
 from workspace_support import fixture_login
@@ -854,8 +855,9 @@ def test_a_request_that_crashes_keeps_no_export_and_previews_again(step, serve, 
 EXPORT_MARKS = ("profiles:", "lab-c.invalid")  # in the export's bytes, never in a line the screen draws of a crash
 
 
-def _crash_with_the_export(monkeypatch, names):
-    """The client raises an exception whose words are the export it was given, once per request named."""
+def _crash_with_the_export(monkeypatch, names, raiser=lambda export: ValueError(export)):
+    """The client raises an exception whose words are the export it was given (`raiser` builds it, or raises it),
+    once per request named."""
     for name in names:
         original = getattr(Client, name)
         left = [True]
@@ -865,7 +867,7 @@ def _crash_with_the_export(monkeypatch, names):
                 return _original(client, *args, **kwargs)
             _left.clear()
             export = next(arg for arg in args if isinstance(arg, bytes))
-            raise ValueError(export)
+            raise raiser(export)
 
         monkeypatch.setattr(Client, name, crashing)
 
@@ -916,6 +918,89 @@ def test_drive_answers_a_crash_that_carries_the_export_with_its_type_only(serve,
             crashed = await drive_import(rig, step="commit")
             assert not crashed["ok"] and crashed["why"] == line, crashed
             assert not [mark for mark in EXPORT_MARKS if mark in json.dumps(crashed)], crashed
+
+    asyncio.run(check())
+
+
+def _unsent(kind: str):
+    """A failure to send, as the client may raise it, its words holding the export: an `OSError` with or without the
+    OS's words, and an `HttpError` raised over its cause as the transport does (`from None`, the cause kept as the
+    context), or with none."""
+    def raiser(export: bytes) -> BaseException:
+        if kind == "oserror":
+            return OSError(export)
+        if kind == "oserror-strerror":
+            return OSError(errno.EPIPE, "Broken pipe", export)
+        cause = {"http-oserror-cause": ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused", export),
+                 "http-other-cause": http.client.BadStatusLine(repr(export)),
+                 "http-no-cause": None}[kind]
+        if cause is None:
+            return HttpError(f"POST /targets/import: {export!r}")
+        try:
+            raise cause
+        except (OSError, http.client.HTTPException):  # as the transport catches it
+            raise HttpError(f"POST /targets/import: {type(cause).__name__}: {cause}") from None
+    return raiser
+
+
+UNSENT_WORDS = {"oserror": "the request could not be sent",
+                "oserror-strerror": "Broken pipe",
+                "http-oserror-cause": "the request could not be sent: ConnectionRefusedError: Connection refused",
+                "http-other-cause": "the request could not be sent: BadStatusLine",
+                "http-no-cause": "the request could not be sent"}
+
+
+@pytest.mark.parametrize("kind", list(UNSENT_WORDS))
+@pytest.mark.parametrize("step", ["preview", "commit"])
+def test_a_request_not_sent_says_so_with_no_byte_of_the_export(step, kind, serve, wait_until, monkeypatch,
+                                                                tmp_path):
+    """A request that carried the export and failed to be sent is told by the OS's words or the cause's type, never by
+    the exception's text: no byte of the export reaches the screen, and none is held after."""
+    reads = Reads(monkeypatch, tracked=True)
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    _crash_with_the_export(monkeypatch, ["preview_import" if step == "preview" else "commit_import"], _unsent(kind))
+    words = UNSENT_WORDS[kind]
+
+    async def check():
+        _server, url = serve(ShapedImports())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await open_import(app, pilot, wait_until)
+            if step == "preview":
+                await choose(pilot, screen, path, "tabby")
+                await press(pilot, wait_until, screen, "import-preview", then="choose")
+                assert screen.error_text == words
+            else:
+                await previewed(pilot, wait_until, screen, path)
+                await press(pilot, wait_until, screen, "import-write", then="preview")
+                assert screen.error_text.startswith(f"The core did not answer ({words}): "), screen.error_text
+            told = [screen.error_text, *(str(note.message) for note in app._notifications)]
+            assert not [mark for mark in EXPORT_MARKS for text in told if mark in text], told
+            assert live_exports() == 0
+            assert reads.count == (1 if step == "preview" else 2)
+
+    asyncio.run(check())
+
+
+def test_drive_answers_a_request_not_sent_with_no_byte_of_the_export(serve, tmp_path, monkeypatch):
+    """Under drive the same failures answer `request_failed` with the same words: no byte of the export."""
+    path = write_export(tmp_path, EXPORT_PLAIN)
+    _crash_with_the_export(monkeypatch, ["preview_import"], _unsent("http-oserror-cause"))
+    _crash_with_the_export(monkeypatch, ["commit_import"], _unsent("oserror"))
+
+    async def check():
+        _server, url = serve(ShapedImports())
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            unsent = await drive_import(rig, step="preview", path=str(path), format="tabby")
+            assert not unsent["ok"] and unsent["error"] == "request_failed", unsent
+            assert unsent["why"] == UNSENT_WORDS["http-oserror-cause"], unsent
+            assert not [mark for mark in EXPORT_MARKS if mark in json.dumps(unsent)], unsent
+            assert (await drive_import(rig, step="preview", path=str(path), format="tabby"))["ok"]
+            unsent = await drive_import(rig, step="commit")
+            assert not unsent["ok"] and unsent["error"] == "request_failed", unsent
+            assert unsent["why"] == UNSENT_WORDS["oserror"], unsent
+            assert not [mark for mark in EXPORT_MARKS if mark in json.dumps(unsent)], unsent
 
     asyncio.run(check())
 
