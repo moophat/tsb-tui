@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import threading
 
+import pytest
 from prompt_support import NOW, click_laid_out, iso, open_stub_terminal
 from stub_server import SlowChunkedApp, StubServer
 
@@ -287,10 +288,12 @@ def test_all_alerts_when_fleet_tabs_omit_alerts(wait_until) -> None:
     asyncio.run(_check())
 
 
-def test_the_popup_overlays_the_full_view_and_never_narrows_it(wait_until) -> None:
-    """The popup is an overlay (design F9): it covers the top-right of what is under it. The full fleet view under it
-    keeps its width and its rows; a popup that took its columns from the view relaid every row without TYPE, OPEN,
-    CLIENTS, OWNER, ENDS IN and REC, the rows below the popup included."""
+@pytest.mark.parametrize("size", [(80, 24), (120, 40), (160, 45)])
+def test_the_popup_overlays_the_full_view_and_never_narrows_it(wait_until, size) -> None:
+    """The popup is an overlay (design F9): it covers the top-right of what is under it, drawn on top. The full fleet
+    view under it keeps its width and its rows; a popup that took its columns from the view relaid every row without
+    TYPE, OPEN, CLIENTS, OWNER, ENDS IN and REC, the rows below the popup included. Each row of the popup is the
+    popup's where it is drawn: a layer the screen does not list sorts first, under the view."""
     import re
 
     def rows(view) -> str:
@@ -300,7 +303,7 @@ def test_the_popup_overlays_the_full_view_and_never_narrows_it(wait_until) -> No
         stub = _stub()
         with StubServer(stub) as url:
             app = TsbTuiApp(url)
-            async with app.run_test(size=(120, 40)) as pilot:
+            async with app.run_test(size=size) as pilot:
                 screen = await _terminal(app, pilot, wait_until)
                 screen.open_fleet_view()
                 view = screen.fleet_view
@@ -317,6 +320,11 @@ def test_the_popup_overlays_the_full_view_and_never_narrows_it(wait_until) -> No
                 assert rows(view) == before
                 frame = screen.query_one("#canvases").content_region
                 assert (stack.region.right, stack.region.y) == (frame.right, frame.y + 1), "top-right, as it was"
+                popup = _popups(screen)[0].region
+                assert view.region.overlaps(popup), (view.region, popup)  # the view is under it
+                for y in range(popup.y, popup.bottom):
+                    shown, _ = screen.get_widget_at(popup.x + popup.width // 2, y)
+                    assert stack in (shown, *shown.ancestors), f"row {y} of the popup draws {shown!r}"
                 stub.alerts_stop.set()
 
     asyncio.run(_check())

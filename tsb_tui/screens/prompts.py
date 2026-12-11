@@ -403,8 +403,9 @@ class AlertStack(Vertical):
     """The popups for the alerts not dismissed, newest on top. Sits at the top right and takes no keys.
 
     It is an overlay (design F9): it covers what is under it. Its dock takes space only from its own layer, so it has
-    a layer of its own (`#canvases` lists it last, above `overlay`): on `overlay` it took its 60 columns from the full
-    fleet view, the stale prompt and the device login, which draw there over the session."""
+    a layer of its own: on `overlay` it took its 60 columns from the full fleet view, the stale prompt and the device
+    login, which draw there over the session. `TerminalScreen` lists `alerts` last, so it draws above `overlay`: the
+    screen's list is the one Textual orders by, and a layer missing from it sorts first, under everything."""
 
     DEFAULT_CSS = """
     AlertStack { dock: right; layer: alerts; width: 60; height: auto; margin-top: 1; }
