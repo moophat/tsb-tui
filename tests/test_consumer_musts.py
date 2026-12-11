@@ -209,6 +209,32 @@ CONSUMER_MUSTS: dict[str, list[tuple[str, str]]] = {
     "target-import security: a session on a target the principal's list does not name shows the target's ID only": [
         ("test_u7_graders.py", "test_target_private_session_disclosure"),
     ],
+    "target-import: the format is declared, never taken from a file name": [
+        ("test_target_import.py", "test_the_format_is_declared_never_guessed"),
+    ],
+    "target-import: the export is held only for the active request, forgotten after the answer and read again for "
+    "the commit; no key-file path is followed": [
+        ("test_u7_graders.py", "test_target_import_surface_memory"),
+        ("test_target_import.py", "test_a_save_on_a_locked_vault_unlocks_and_reads_the_file_again"),
+    ],
+    "target-import: save or discard of listed credentials is the person's explicit choice": [
+        ("test_target_import.py", "test_no_credential_choice_is_made_for_the_person"),
+        ("test_target_import.py", "test_save_to_org_is_offered_to_vault_admins_and_asks_the_class_with_none_chosen"),
+    ],
+    "target-import: the import ID is kept from the preview onward and a resume carries it alone": [
+        ("test_target_import.py", "test_progress_is_shown_and_resume_sends_the_import_id_alone"),
+        ("test_target_import.py", "test_a_committed_import_id_is_kept_until_a_complete_result"),
+    ],
+    "target-import: a save on a locked vault unlocks through the existing flow before the export is sent again": [
+        ("test_target_import.py", "test_a_save_on_a_locked_vault_unlocks_and_reads_the_file_again"),
+        ("test_target_import.py", "test_a_save_on_a_vault_never_initialised_offers_initialisation"),
+    ],
+    "target-import: a mapping state `ambiguous` is rendered if it appears": [
+        ("test_target_import.py", "test_ambiguous_is_rendered_in_a_preview_mapping_and_a_result_mapping"),
+    ],
+    "target-import: key-file references are reported without paths": [
+        ("test_u7_graders.py", "test_target_import_key_file_report"),
+    ],
 }
 
 

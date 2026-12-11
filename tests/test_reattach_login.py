@@ -79,11 +79,13 @@ class RestartStub(SlowChunkedApp):
 class LateCreateStub(RestartStub):
     """The restart stub with `POST /sessions` held in flight until the test releases `create_gate`, so a
     create request is running while the login goes 401, and its completion arrives after Login. The create
-    itself keeps succeeding: a restarted core erases logins, it does not make a valid create fail."""
+    itself keeps succeeding: a restarted core erases logins, it does not make a valid create fail.
+    `create_sent` is set once the create has arrived, so a test declares the restart only after it."""
 
     def __init__(self, *, create_gate: threading.Event, **kw) -> None:
         super().__init__(**kw)
         self.create_gate = create_gate
+        self.create_sent = threading.Event()
 
     def http(self, method, path, headers, body):
         if method == "GET" and path.split("?", 1)[0] == "/targets":
@@ -93,6 +95,7 @@ class LateCreateStub(RestartStub):
                       "discovered_by": "manual", "last_seen": "2026-09-23T12:00:00Z", "host": "192.0.2.50", "port": 22}
             return 200, [], {"targets": [record]}
         if method == "POST" and path == "/sessions":
+            self.create_sent.set()
             # The stub answers the create on its own timeout, so this bound must exceed the 30 s login wait: a slow
             # run could finish the create before Login. A released gate costs nothing.
             self.create_gate.wait(60)
@@ -340,7 +343,9 @@ def test_a_create_that_completes_after_the_login_is_gone_is_discarded(wait_until
     nothing above the base, and the completion that arrives afterwards is discarded — the stack stays
     `[base, LoginScreen]`, and the session the create made stays on the broker as a detached session, for the
     operator to attach to after logging in (the ruling's item 3: nothing reattaches on its own across a
-    logout). The create is held in flight by a gate so the order is fixed, not raced, and the assertions wait
+    logout). The core restarts only once the create has reached it: a restart declared before the click lets
+    the fleet poll's 401 take the dialog away first, and the click then lands on Login and sends nothing. The
+    create is held in flight by a gate so the order is fixed, not raced, and the assertions wait
     on a spy wrapped around the dialog's own `_on_create_done`, so they read the state after that callback has
     run — never after a server-side insert or a fixed pause, which say nothing about the UI thread."""
 
@@ -361,8 +366,9 @@ def test_a_create_that_completes_after_the_login_is_gone_is_discarded(wait_until
                     done.set()
 
                 dialog._on_create_done = spy
-                stub.restart = True
                 await pilot.click("#create-button")
+                await wait_until(pilot, stub.create_sent.is_set, "the create in flight", 30.0)
+                stub.restart = True
                 await _at_login_with_no_workspace(app, pilot, wait_until, 30.0)
                 gate.set()
                 await wait_until(pilot, done.is_set, "_on_create_done to run after Login", 30.0)

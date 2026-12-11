@@ -478,6 +478,33 @@ connect.
 - Each answers with the `target` record the core returned, or with the core's error code and message. Drive does not
   save credentials: that is the TUI's `l`.
 
+**Importing from another client.** Press `I` on the Targets tab, or `Ctrl-\` then `I`, or pick **Import targets…** in
+the Menu (offered with `target.edit` or `target.private`). Type the export file's path (`~` is your home folder) and
+choose its format, Tabby, SecureCRT, MobaXterm or YAML inventory; the TUI never guesses it from the file name, and
+**Preview** waits until you choose. Own or Shared and **Share with** work as in the form. Files larger than
+`import.max_file_bytes` in `config.toml` (16 MiB by default) are refused before they are read.
+
+The preview shows the import's ID, then counts (to create, to update, skipped, credentials) and the planned targets,
+which the filter narrows by name, source reference or target id. Rows the export could not carry, and the credentials
+it holds, are listed under them. Nothing is written yet. When the export holds credentials, choose **Save** (into your
+vault), **Save to org…** (with `vault.admin`; you then choose the unlock class, none chosen for you), **Discard** or
+**Abort**; without credentials, **Write** or **Abort**. Nothing is chosen for you, and `Enter` on the preview writes
+nothing. The file is read again for the write: if it changed since the preview, preview it again. A save on a locked
+vault asks for your passphrase, then sends again. Leaving the preview (`Esc`) aborts it.
+
+If the core stops partway, the screen shows how far the import got and offers **Resume**. The TUI keeps the ID of each
+import it sent until the import is complete, so after a restart **Resume import…** (in the Menu, or its button on the
+import screen) lists them; you can also type an ID.
+
+In `drive`, one command takes the same steps, fields as in [GUIDE.md section 5](../tsb_tui/drive/GUIDE.md#5-commands):
+
+    {"op":"target_import","step":"preview","path":"<file>","format":"tabby"}
+    {"op":"target_import","step":"commit","choice":"discard"}
+    {"op":"target_import","step":"abort"}
+    {"op":"target_import","step":"resume","import_id":"<import-id>"}
+
+A save on a locked vault answers `vault_locked` and sends nothing more: unlock in the TUI first.
+
 ## 12. Upgrading
 
 Find the version you run:
