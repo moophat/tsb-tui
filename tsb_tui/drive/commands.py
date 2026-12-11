@@ -622,6 +622,8 @@ class Commands:
         try:
             record = await form.save()
         except ApiError as exc:
+            if exc.status == 401:  # the login ended, not the write: the form's save already went back to Login
+                raise DriveError("not_logged_in", "log in first: the login command, or --user and --password-file") from None
             raise DriveError(exc.code, exc.message) from None
         except PatternWarning as exc:
             raise DriveError("bad_request", f"prompt_pattern: the TUI cannot build this pattern: {exc.error}; "

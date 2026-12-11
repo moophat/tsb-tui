@@ -596,13 +596,18 @@ class TargetFormScreen(ModalScreen[dict | None]):
         try:
             definition = self.definition()
             self._check_pattern(definition.get("prompt_pattern"))
-            client = self.app.client
+            client, generation = self.app.client, self.app._login_gen
             if self.edit_id is None:
                 record = await asyncio.to_thread(client.create_target, definition)
             else:
                 record = await asyncio.to_thread(client.replace_target, self.edit_id, definition)
         except (ValueError, ApiError, HttpError, OSError) as exc:
-            self.query_one("#target-error", Static).update(as_text(exc.message if isinstance(exc, ApiError) else str(exc)))
+            if isinstance(exc, ApiError) and exc.status == 401:
+                # The login ended, not the save: back to Login, or nothing when another login holds the app by now.
+                self.app.notify_api_error(exc, client=client, generation=generation)
+            else:
+                self.query_one("#target-error", Static).update(
+                    as_text(exc.message if isinstance(exc, ApiError) else str(exc)))
             raise
         else:
             self.dismiss(record)
