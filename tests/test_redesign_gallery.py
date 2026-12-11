@@ -38,12 +38,20 @@ SIZES = [(80, 24), (160, 45)]
 # "admin"    → type the fixture username one char at a time
 # "password" → type the fixture password one char at a time
 # "launch"   → no-op; the app is already at LoginScreen on start
+# "import-file" → type the import entries' export path (written into the test's home before the route)
 
+IMPORT_FILE = "~/import.yaml"
 _NAMED_STEPS: dict[str, tuple[str, ...]] = {
     "launch": (),
     "admin": tuple(_serve.USER),
     "password": tuple(_serve.PASSWORD),
+    "import-file": tuple(IMPORT_FILE),
 }
+# The import entries' answers carry IDs the fixture server draws at random: the import's, the planned targets' (keyed
+# per server) and the credential references made from the import's. The pictures pin each to one of the same length.
+IMPORT_IDS = ((re.compile(r"imp-[a-z2-7]{25}[aeimquy4]"), "imp-" + "a" * 26),
+              (re.compile(r"g-[a-z2-7]{26}"), "g-" + "a" * 26),
+              (re.compile(r"import-[a-z2-7]{8}-"), "import-aaaaaaaa-"))
 
 
 def _expand_route(route: list[str]) -> list[str]:
@@ -191,6 +199,8 @@ def _assert_declared_state(app, entry: dict) -> None:
         assert state == "viewer"
     elif screen_class == "SearchPrompt":
         assert state == "prompt-bar"
+    elif screen_class == "TargetImportScreen":
+        assert screen.view == state, f"Entry {entry_id}: expected the {state!r} view, got {screen.view!r}"
 
 
 def _normalize_svg(text: str) -> str:
@@ -289,6 +299,27 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
             _serve_app.alerts_body = b": keepalive\n\n"
         if entry_id == "vault-init":
             _serve_app.vault_users.discard(_serve.USER)
+        if entry_id.startswith("target-import"):
+            from import_support import EXPORT_WITH_LOGIN
+
+            Path(os.path.expanduser(IMPORT_FILE)).write_bytes(EXPORT_WITH_LOGIN)
+        if entry_id == "target-import-progress":
+            # The commit lands, then its answer is lost to a 503 carrying how far it got: Resume is offered.
+            served_import = _serve_app.import_http
+
+            def import_http(user, body, cookie):
+                status, headers, answer = served_import(user, body, cookie)
+                if isinstance(body, dict) and body.get("action") == "commit" and status == 200:
+                    status, headers, refused = _serve_app._err(503, "inventory_unavailable",
+                                                               "target import request refused")
+                    refused["error"]["import_progress"] = {
+                        "import_id": answer["import_id"], "credentials_stored": answer["credentials"]["stored"],
+                        "targets_written": [target["id"] for target in answer["targets"]], "mapping": "not_requested",
+                        "audit": "complete", "index": "pending", "effects_known": True}
+                    return status, headers + [("Cache-Control", "no-store")], refused
+                return status, headers, answer
+
+            _serve_app.import_http = import_http
         if entry_id == "confirm-remove-peer":
             _serve_app.after_attach = [
                 {"t": "clients", "v": 1, "clients": [
@@ -372,6 +403,15 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
                     await pilot.pause()
 
                 for step in route:
+                    if type(app.screen).__name__ == "TargetImportScreen":
+                        # A key that sends a request (Preview) returns before the answer: the next key waits for it.
+                        await wait_until(
+                            pilot,
+                            lambda: not app.screen.busy and not any(
+                                worker.node is app.screen and not worker.is_finished for worker in app.workers),
+                            f"the import screen's request answered for entry {entry_id}",
+                            timeout_s=10.0,
+                        )
                     if step == "escape" and entry_id == "target-details" and size == (80, 24):
                         await wait_until(
                             pilot,
@@ -436,6 +476,15 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
                     f"screen {screen_class} with settled targets status for entry {entry_id}",
                     timeout_s=10.0,
                 )
+            elif screen_class == "TargetImportScreen":
+                # The route's last key sends a request: its answer, not the key, settles the view.
+                await wait_until(
+                    pilot,
+                    lambda: (type(app.screen).__name__ == screen_class and app.screen.view == entry["state"]
+                             and not app.screen.busy and all(text in screen_text(app) for text in expect_texts)),
+                    f"the {entry['state']} view for entry {entry_id}",
+                    timeout_s=10.0,
+                )
             else:
                 await wait_until(
                     pilot,
@@ -472,6 +521,9 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
                     s = _mask_account_buttons(s)
                 elif entry_id in ("target-form", "target-form-own-edit", "confirm-delete-target") and size == (160, 45):
                     s = _mask_status_row(s)
+                elif entry_id.startswith("target-import"):
+                    for pattern, fixed in IMPORT_IDS:
+                        s = pattern.sub(fixed, s)
                 return s
 
             await settle_snapshot(

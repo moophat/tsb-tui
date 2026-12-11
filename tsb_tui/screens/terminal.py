@@ -164,6 +164,7 @@ from .fleet_view import (
     CMD_TAB_CHANGED,
     CMD_TARGET_DELETE,
     CMD_TARGET_EDIT,
+    CMD_TARGET_IMPORT,
     CMD_TARGET_NEW,
     GROUP_NEEDS,
     GROUP_TARGETS,
@@ -1548,6 +1549,8 @@ class TerminalScreen(Screen):
             self._open_target(sid)
         elif name in (CMD_TARGET_NEW, CMD_TARGET_EDIT, CMD_TARGET_DELETE):
             self._target_write_command(name, sid)
+        elif name == CMD_TARGET_IMPORT:
+            self.run_worker(self.run_action_id("target_import"), exclusive=False)
         elif name == CMD_SAVE_LOGIN:
             self._targets_to_vault(view, save=True)
         elif name == CMD_MAP:
@@ -1581,6 +1584,10 @@ class TerminalScreen(Screen):
             if self.fleet_view is not None:
                 self.fleet_view.query_text = ""
             self._fetch_targets(query=Query())
+
+    def refresh_targets(self) -> None:
+        """Read the Targets list again: targets were written elsewhere (an import)."""
+        self._fetch_targets()
 
     def _may_write_targets(self) -> bool:
         """Add is offered to a login holding either target-write right."""
@@ -3286,6 +3293,16 @@ class TerminalScreen(Screen):
         from .credentials import CredentialsScreen
 
         self.app.push_screen(CredentialsScreen())
+
+    def do_target_import(self) -> None:
+        from .target_import import TargetImportScreen
+
+        self.app.push_screen(TargetImportScreen())
+
+    def do_target_import_resume(self) -> None:
+        from .target_import import TargetImportScreen
+
+        self.app.push_screen(TargetImportScreen(resume=True))
 
     def do_accounts(self) -> None:
         from .accounts import AccountsScreen

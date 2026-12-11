@@ -67,6 +67,7 @@ from ..widgets.sidebar import (
 CMD_TARGET_NEW = "target_new"
 CMD_TARGET_EDIT = "target_edit"
 CMD_TARGET_DELETE = "target_delete"
+CMD_TARGET_IMPORT = "target_import"
 
 CMD_TAB = "tab"
 CMD_ENDED = "ended"  # the show-ended box
@@ -1059,6 +1060,8 @@ class FleetView(Widget):
         elif key in ("a", "e", "D") and self.tab == TAB_TARGETS and self._model.target_edit:
             command = {"a": CMD_TARGET_NEW, "e": CMD_TARGET_EDIT, "D": CMD_TARGET_DELETE}[key]
             self.post_message(self.Command(command, self.selected_session))
+        elif key == "I" and self.tab == TAB_TARGETS and self._model.target_edit:
+            self.post_message(self.Command(CMD_TARGET_IMPORT))
         elif key == "space" and self.tab == TAB_TARGETS:
             self.toggle_mark()
         elif key == "l" and self.tab == TAB_TARGETS:
