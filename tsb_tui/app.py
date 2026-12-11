@@ -227,7 +227,10 @@ class MenuPalette(CommandPalette):
     def _refresh_command_list(self, command_list, commands, clear_current):
         entries = {action.label: (action, keys, why)
                    for action, keys, why in self.app.workspace().menu_entries()}
-        width = max(12, (command_list.size.width or self.app.size.width - 2) - 4)
+        # Less the list's padding and, always, its vertical scrollbar's columns: sized to a list without one, an entry
+        # wraps once the scrollbar comes, and the Menu's first frame differs from the one it settles on (#176).
+        scrollbar = command_list.styles.scrollbar_size_vertical
+        width = max(12, (command_list.size.width or self.app.size.width - 2) - 4 - scrollbar)
         key_width = max(12, min(16, width // 4))
         name_width = min(30, max(8, width - key_width - 12))
 

@@ -19,6 +19,7 @@ from stub_server import create_owner_session
 from textual.command import CommandList, CommandPalette, SearchIcon
 from textual.content import Content
 from textual.css.query import NoMatches
+from textual.widgets import OptionList
 from tsbc import _serve
 from workspace_support import rail_row
 
@@ -402,6 +403,54 @@ def test_the_menu_names_a_key_only_where_there_is_one_mutes_what_is_unavailable_
             # The palette composes its children after it opens; wait for the icon rather than query at once.
             await wait_until(pilot, lambda: [i.icon for i in app.screen.query(SearchIcon)] == ["/"],
                              "the search icon to be the ASCII slash")  # fails today: Textual's emoji
+
+    asyncio.run(_check())
+
+
+@pytest.mark.parametrize("width", [65, 80, 120])
+def test_every_menu_entry_is_one_line_and_the_first_frame_is_the_settled_one(
+        serve, monkeypatch, wait_until, screen_text, width) -> None:
+    """#176, option (a): each Menu entry is sized to the list's width less its padding and the vertical scrollbar's 2
+    columns, whether the scrollbar shows or not. No entry wraps, and the frame drawn before the 28 entries' scrollbar
+    exists is the one the Menu settles on (the list's first Resize, once filled, comes in the pass that drew it)."""
+    _env(monkeypatch)
+    first: list[list[str]] = []
+    original = OptionList._on_resize
+
+    def list_rows(command_list: CommandList) -> list[str]:
+        """The list's rows on the screen, across its content and the scrollbar's columns."""
+        region = command_list.content_region
+        rows = screen_text(command_list.app).splitlines()[region.y:region.bottom]
+        return [row[region.x:region.right] for row in rows]
+
+    def first_frame(self) -> None:
+        if isinstance(self, CommandList) and not first and len(self.options) == len(A.menu_actions()):
+            first.append(list_rows(self))
+        original(self)
+
+    monkeypatch.setattr(OptionList, "_on_resize", first_frame)
+
+    async def _check() -> None:
+        serve_app, url = serve(InputRecordingApp())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(width, 40)) as pilot:
+            screen, _ = await _open(pilot, app, serve_app, wait_until)
+            await wait_until(pilot, lambda: screen.status.hit_x("scroll") is not None, "the row to fill")
+            await pilot.click(Rail, offset=(1, rail_row(screen, ACT_MENU)))
+            await wait_until(pilot, lambda: isinstance(app.screen, CommandPalette), "the Menu to open")
+            await wait_until(pilot, lambda: len(_menu_texts(app.screen)) == len(A.menu_actions()), "the Menu to fill")
+            await wait_until(pilot, lambda: bool(first), "the list's first frame")
+            command_list = app.screen.query_one(CommandList)
+            await wait_until(pilot, lambda: len(command_list._line_cache.heights) == len(command_list.options),
+                             "the list's lines rebuilt after its first frame")
+            await pilot.pause()
+            assert command_list.show_vertical_scrollbar, "28 entries in 60% of 40 rows: the list scrolls"
+            lines = [command_list._line_cache.heights[index] for index in range(len(command_list.options))]
+            assert lines == [1] * len(lines), f"lines per entry at {width} columns: {lines}"
+            # Both frames read within the entries' columns: the scrollbar draws its own column, absent at first.
+            columns = command_list.scrollable_content_region.width
+            before, after = ([row[:columns].rstrip() for row in rows] for rows in (first[0], list_rows(command_list)))
+            assert before == after, ("the first frame and the settled one differ", before, after)
 
     asyncio.run(_check())
 
