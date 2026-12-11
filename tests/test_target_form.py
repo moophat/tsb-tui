@@ -1380,3 +1380,26 @@ def test_the_details_show_the_vendor_the_own_pattern_and_the_effective_one(serve
                 await wait_until(pilot, lambda: not any(isinstance(d, TargetDetailsScreen) for d in screen.dialogs),
                                  "details closed")
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("size", [(80, 24), (160, 45)])
+def test_the_form_buttons_draw_their_labels(serve, wait_until, screen_text, size):
+    """A button's label is on the row the button takes: a one-row button whose top and bottom borders fill that row
+    shows a blank bar, and the person cannot tell Save target from Cancel."""
+    async def check():
+        _, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=size) as pilot:
+            await open_targets(app, pilot, wait_until)
+            await pilot.press("a")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "the form",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            form = app.screen
+            for name, label in (("target-save", "Save target"), ("target-cancel", "Cancel")):
+                button = form.query_one(f"#{name}", Button)
+                button.focus()
+                await pilot.pause()
+                region = button.region
+                row = screen_text(app).splitlines()[region.y]
+                assert label in row[region.x:region.right], (name, region, row)
+    asyncio.run(check())
