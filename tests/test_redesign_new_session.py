@@ -462,7 +462,8 @@ def test_two_size_baselines_for_the_ruled_states(serve, wait_until, size, case):
                 await pilot.press(*"router.example")
                 await pilot.pause()
                 await pilot.press("enter")
-                await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "the target form")
+                await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen) and app.screen.loaded,
+                                 "the target form and its vendor reads")
             elif case == "error":
                 served.create_refusal = (502, "target_auth_failed", "the target refused the login")
                 await _prefill(app, pilot, wait_until, "normal", "ssh")

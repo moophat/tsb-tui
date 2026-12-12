@@ -14,17 +14,28 @@ from tsb_tui.widgets.sidebar import Sidebar
 
 
 async def login(app: TsbTuiApp, pilot, user: str = "fixture-user", password: str = "fixture-password") -> TerminalScreen:
-    """Log in through the form, as a person does; returns the workspace login lands on."""
+    """Log in through the form, as a person does; returns the workspace login lands on. A login that does not land
+    says why: whether the click reached the Log in button, whether a login is in flight, and the form's error line."""
     screen = app.screen
     screen.query_one("#username").value = user
     screen.query_one("#password").value = password
-    await pilot.click("#login-button")
+    clicked = await pilot.click("#login-button")
     for _ in range(300):
         if isinstance(app.screen, TerminalScreen) and app.screen.is_mounted and app.screen.sidebar is not None:
             await pilot.pause()
             return app.screen
         await pilot.pause(0.01)
-    raise AssertionError(f"login did not reach the workspace: {app.screen!r}")
+    raise AssertionError(f"login did not reach the workspace: {app.screen!r}; {login_form_state(app, clicked)}")
+
+
+def login_form_state(app: TsbTuiApp, clicked: bool) -> str:
+    """What the Login form shows now, for a login that did not land: a click that missed, a login still in flight (Log
+    in is disabled from the submit to the answer) and a refusal (the error line) each look the same from outside."""
+    buttons, lines = app.screen.query("#login-button"), app.screen.query("#login-error")
+    in_flight = buttons.first().disabled if buttons else "no Log in button on this screen"
+    error = str(lines.first().render()) if lines else "no error line on this screen"
+    return f"the click landed on Log in: {clicked}; a login in flight (Log in disabled): {in_flight}; " \
+           f"the error line: {error!r}"
 
 
 async def fixture_login(app: TsbTuiApp, pilot, user: str | None = None) -> TerminalScreen:

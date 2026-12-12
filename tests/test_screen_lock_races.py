@@ -205,11 +205,13 @@ def test_a_lock_now_failure_that_arrives_after_a_sign_out_is_logged_and_never_sh
             caplog.clear()      # what the sign-out and the new login logged is not this
             serve_app.release.set()
             await wait_until(pilot, serve_app.answered.is_set, "the late failure to go out")
-            await pilot.pause(0.3)
+            # The answer has left the server, not yet reached the TUI: what it may not show is checked once the TUI has
+            # settled it, which it logs.
+            await wait_until(pilot, lambda: any("lock" in record.getMessage().lower() and record.name.startswith("tsb_tui")
+                                                for record in caplog.records),
+                             "the stale failure to be settled and logged")
             assert app.screen is new_lock and app.screen_lock.locked, "the newer login's lock stays"
             assert str(new_lock.query_one("#lock-error", Static).render()) == "", (
                 f"the old login's failure was shown over the newer login: {screen_text(app)!r}")
-            assert any("lock" in record.getMessage().lower() and record.name.startswith("tsb_tui")
-                       for record in caplog.records), "the stale failure was settled without a trace"
 
     asyncio.run(check())
