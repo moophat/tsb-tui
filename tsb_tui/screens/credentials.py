@@ -453,10 +453,11 @@ class SaveLoginScreen(Screen):
     async def _finish(self, saving: Coroutine[Any, Any, SaveOutcome], progress: SaveProgress) -> None:
         """The save and its outcome, on a worker the app owns: closing the form does not cut a save short once its store has
         gone out. A save the person left says how it ended in one toast and reloads the credentials list behind it, unless
-        the TSB login changed or ended under it (the person is then at Login, where the old login's names do not go)."""
+        the TSB login changed or ended under it (the person is then at Login, where the old login's names do not go). A
+        form the person left takes that way even while Textual has yet to remove it."""
         client, generation = self.app.client, self.app._login_gen
         outcome = await saving
-        if not self._live():
+        if progress.left or not self._live():
             if progress.left and self.app.client is client and self.app._login_gen == generation:
                 self.app.toast(as_text(outcome.message), title=outcome.status)
                 for screen in self.app.screen_stack:

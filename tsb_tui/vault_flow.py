@@ -157,6 +157,8 @@ async def init_vault(app: Any, salt: dict | None = None, *,
         return UnlockResult("error", failure_message(exc))
     except (HttpError, OSError) as exc:
         return UnlockResult("error", failure_message(exc))
+    if check_current is not None:
+        check_current()         # an answer that lands for a login since ended opens nothing over the next one
     screen = InitScreen()
     app.push_screen(screen)
     try:
@@ -205,6 +207,8 @@ async def unlock(app: Any, salt: dict | None = None, *, why: str = "",
         return UnlockResult("error", failure_message(exc))
     if not salt.get("initialized"):
         return await init_vault(app, salt, check_current=check_current)
+    if check_current is not None:
+        check_current()         # an answer that lands for a login since ended opens nothing over the next one
     screen = PassphraseScreen(why)
     app.push_screen(screen)
     try:
