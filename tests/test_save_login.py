@@ -19,15 +19,17 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from collections.abc import Awaitable, Callable
 
 import pytest
+from test_screen_lock import _locked, _unlock_with, _wire
 from test_vault_unlock import _answer, _prompt
 from textual import events
 from textual.widgets import Button, Input, RadioButton, Static
 from textual.worker import WorkerState
 from tsb_contract_client import Client
 from tsbc import _serve
-from vault_support import CHAIN, RECORDING_LINE, VaultServe
+from vault_support import CHAIN, RECORDING_LINE, VaultServe, flat
 from workspace_support import fixture_login
 
 from tsb_tui import vault_flow
@@ -473,9 +475,11 @@ STEPS = {"store sent, not answered": lambda monkeypatch: _HeldRequest(monkeypatc
          "mapping sent, not answered": lambda monkeypatch: _HeldRequest(monkeypatch, "map_profiles")}
 
 
-async def _leave_mid_save(app, pilot, serve_app, wait_until, hold, *, unlocked: bool = True) -> CredentialsScreen:
+async def _leave_mid_save(app, pilot, serve_app, wait_until, hold, *, unlocked: bool = True,
+                          before_the_answer: Callable[[], Awaitable[None]] | None = None) -> CredentialsScreen:
     """Send a save from the form over the credentials list and press Esc once it reaches `hold`'s step. Then let that
-    step go, and wait until every worker the save started has ended and the list behind the form is loaded."""
+    step go, and wait until every worker the save started has ended and the list behind the form is loaded.
+    `before_the_answer`, when given, runs once the form has closed and the list reloaded, before the step is let go."""
     await fixture_login(app, pilot)
     if unlocked:
         serve_app.unlocked.update(serve_app.logins)
@@ -492,6 +496,8 @@ async def _leave_mid_save(app, pilot, serve_app, wait_until, hold, *, unlocked: 
     await wait_until(pilot, lambda: not isinstance(app.screen, SaveLoginScreen), "the form closes")
     await wait_until(pilot, lambda: listing.loaded and len(serve_app.calls("GET", "/vault/credentials")) > listed_before,
                      "the list behind the form reloads")
+    if before_the_answer is not None:
+        await before_the_answer()
     await hold.settle(pilot, wait_until)
     await wait_until(pilot, lambda: all(w.is_finished for w in saving), "every worker of the save ends")
     await wait_until(pilot, lambda: listing.loaded, "the list behind the form is loaded")
@@ -552,26 +558,29 @@ def test_a_save_left_once_its_store_went_out_finishes_its_steps_and_says_so_once
     asyncio.run(check())
 
 
+class _RefusesMapping(VaultServe):
+    def vault_http(self, method, path, headers, body, query, user):
+        if (method, path) == ("POST", "/profiles/batch"):
+            return self._err(422, "invalid_request", "a target is not yours to map")
+        return super().vault_http(method, path, headers, body, query, user)
+
+
+_NOT_MAPPED = ("The login was stored as mine but not mapped to normal: a target is not yours to map. "
+               "Map or delete it from the credentials list.")
+
+
 def test_a_left_save_whose_mapping_is_refused_says_the_login_is_stored_but_not_mapped(serve, wait_until,
                                                                                        monkeypatch) -> None:
     """A save left while its store was in flight, whose mapping the core then refuses: the stored login shows in the
     list, and one toast gives the form's own "stored but not mapped" words."""
-    class RefusesMapping(VaultServe):
-        def vault_http(self, method, path, headers, body, query, user):
-            if (method, path) == ("POST", "/profiles/batch"):
-                return self._err(422, "invalid_request", "a target is not yours to map")
-            return super().vault_http(method, path, headers, body, query, user)
-
     hold = _HeldRequest(monkeypatch, "store_credential")
 
     async def check() -> None:
-        serve_app, url = serve(RefusesMapping(salt=CHAIN.salt, accept=CHAIN.wire))
+        serve_app, url = serve(_RefusesMapping(salt=CHAIN.salt, accept=CHAIN.wire))
         app = TsbTuiApp(url)
         async with app.run_test(size=(140, 40)) as pilot:
             listing = await _leave_mid_save(app, pilot, serve_app, wait_until, hold)
-            not_mapped = ("The login was stored as mine but not mapped to normal: a target is not yours to map. "
-                          "Map or delete it from the credentials list.")
-            assert _save_toasts(app) == [("error", not_mapped)]
+            assert _save_toasts(app) == [("error", _NOT_MAPPED)]
             assert "mine" in listing._references
             assert "normal" not in serve_app.profiles.get(_serve.USER, {})
 
@@ -787,5 +796,39 @@ def test_a_salt_read_answered_after_its_login_signed_out_opens_no_vault_setup_ov
             assert worker.state is WorkerState.SUCCESS, worker.error
             assert _vault_calls(serve_app) == [("GET", "/vault/salt")] and not serve_app.init_bodies
             assert _save_toasts(app) == []
+
+    asyncio.run(check())
+
+
+def test_a_left_save_that_ends_while_the_screen_is_locked_says_how_it_ended_once_it_is_unlocked(
+        serve, wait_until, monkeypatch, screen_text) -> None:
+    """A save left by Esc ends while the screen is locked: its mapping is refused, the login stays stored. Nothing of it
+    shows over the lock screen, neither a toast nor the credential's name. Once the person unlocks, one toast gives the
+    "stored but not mapped" words and the list behind the form shows the login. No toast is drawn while the screen is
+    locked, so an outcome toasted then was lost (#183)."""
+    hold = _HeldRequest(monkeypatch, "store_credential")
+
+    async def check() -> None:
+        serve_app, url = serve(_RefusesMapping(salt=CHAIN.salt, accept=CHAIN.wire, locks={"screen_lock_after": 30}))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(140, 40)) as pilot:
+            clock = _wire(app)
+            locks = []
+
+            async def lock_the_screen() -> None:
+                locks.append(await _locked(app, pilot, wait_until, clock, 31))
+
+            listing = await _leave_mid_save(app, pilot, serve_app, wait_until, hold, before_the_answer=lock_the_screen)
+            lock, = locks
+            assert app.screen is lock and app.screen_lock.locked, "the save ended while the screen was locked"
+            assert "mine" in serve_app.creds.get(_serve.USER, {}), "the login was stored"
+            assert _save_toasts(app) == [], "a toast showed over the lock screen"
+            assert "mine" not in flat(screen_text(app)), "the credential's name showed over the lock screen"
+            await _unlock_with(lock, _serve.PASSWORD)
+            await wait_until(pilot, lambda: not app.screen_lock.locked, "the screen to be unlocked")
+            await wait_until(pilot, lambda: bool(_save_toasts(app)), "the left save's outcome after the unlock")
+            assert _save_toasts(app) == [("error", _NOT_MAPPED)]
+            await wait_until(pilot, lambda: listing.loaded and "mine" in listing._references,
+                             "the list behind the form to show the login")
 
     asyncio.run(check())
