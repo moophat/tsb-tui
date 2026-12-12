@@ -14,6 +14,7 @@ from input_server import InputRecordingApp, make_session
 from stub_server import SlowChunkedApp, StubServer
 from test_drive_send_gate import barrier, output
 from tsb_contract_client import Client
+from tsbc import _serve
 
 
 class PromptApp(InputRecordingApp):
@@ -30,7 +31,8 @@ class PromptApp(InputRecordingApp):
             return status, [], {"error": {"code": code, "message": message}}
         status, headers, record = super()._get_target(target_id, *rest)
         if status == 200 and self.prompt_pattern is not None:
-            record = dict(record, prompt_pattern=self.prompt_pattern)
+            # Served as a core serves an own pattern: the own field, and the effective one beside it.
+            record = dict(record, prompt_pattern=self.prompt_pattern, effective_prompt_pattern=self.prompt_pattern)
         return status, headers, record
 
 
@@ -129,6 +131,16 @@ async def test_the_pattern_checks_only_line_sends_not_marked_full_screen(
 
 
 
+@scenario(pattern="")
+async def test_an_empty_pattern_is_no_detection_and_the_look_alone_decides(rig, server, sid, slot, clock, patch):
+    """An empty effective pattern detects no prompt, as no pattern does (Storage §3.6: "an empty value means no
+    detection, even with a vendor"): a line send on a valid look is neither checked against a prompt nor refused as an
+    unusable pattern."""
+    answer = await send_line(rig, "show version\r", look=await look(rig))
+    assert answer.get("error") not in ("prompt_mismatch", "prompt_unusable"), answer
+    assert answer.get("sent") is True, answer
+
+
 @scenario(pattern=None)
 async def test_no_pattern_or_a_404_target_record_means_the_look_alone(
         rig, server, sid, slot, clock, patch):
@@ -222,7 +234,7 @@ def test_bad_pattern_fails_closed_without_refetch(serve, tmp_path, monkeypatch, 
 
         def record(target, *rest):
             status, headers, body = original(target, *rest)
-            return status, headers, dict(body, prompt_pattern=pattern)
+            return status, headers, dict(body, prompt_pattern=pattern, effective_prompt_pattern=pattern)
 
         monkeypatch.setattr(app, "_get_target", record)
         async with Rig(url, tmp_path=tmp_path) as rig:
@@ -284,7 +296,8 @@ async def test_transport_failure_retries_and_rechecks_output_after_await(rig, se
 
     async def recovering(current):
         await output(rig, server, sid, b"new output")
-        patch.setattr(rig.app.client, "get_target", lambda target: {"id": target, "prompt_pattern": ".*"})
+        patch.setattr(rig.app.client, "get_target", lambda target: {"id": target, "prompt_pattern": ".*",
+                                                                     "effective_prompt_pattern": ".*"})
         await original(current)
 
     patch.setattr(rig.driver.commands, "_read_prompt", recovering)
@@ -294,7 +307,7 @@ async def test_transport_failure_retries_and_rechecks_output_after_await(rig, se
 def test_stub_server_serves_target_prompt_pattern():
     with StubServer(SlowChunkedApp(prompt_pattern="device[#>]")) as url:
         record = Client(url).get_target("device")
-        assert record["prompt_pattern"] == "device[#>]"
+        assert record["prompt_pattern"] == record["effective_prompt_pattern"] == "device[#>]"
 
 
 @scenario(pattern="never-matches")
@@ -310,12 +323,31 @@ async def test_no_look_error_precedes_unusable_pattern(rig, server, sid, slot, c
 
 @scenario(pattern=".*")
 async def test_non_object_target_record_is_retried(rig, server, sid, slot, clock, patch):
-    responses = iter([None, [], {"id": slot.target, "prompt_pattern": "never-matches"}])
+    responses = iter([None, [], {"id": slot.target, "prompt_pattern": "never-matches",
+                                         "effective_prompt_pattern": "never-matches"}])
     patch.setattr(rig.app.client, "get_target", lambda target: next(responses))
     await rig.cmd("detach")
     await rig.attach(sid)
     refused(await send_line(rig, look=await look(rig)), "prompt_unusable")
     refused(await send_line(rig, look=await look(rig)), "prompt_mismatch")
+
+
+def test_a_target_that_follows_its_vendors_template_is_checked_against_it(serve, tmp_path, monkeypatch):
+    """The gate reads the record's effective pattern, so a target with a vendor and no own pattern is
+    checked against its vendor's template; before, it went unchecked."""
+    monkeypatch.setattr(_serve, "VENDOR_PROMPT_TEMPLATES", {"fixture-vendor": "never-matches"})
+
+    async def check():
+        server, url = serve(PromptApp())
+        server.targets[_serve.TARGET]["vendor"] = "fixture-vendor"
+        sid = make_session(url)
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            await rig.attach(sid)
+            answer = await send_line(rig, look=await look(rig))
+            refused(answer, "prompt_mismatch")
+            assert "never-matches" in answer.get("why", ""), answer
+    asyncio.run(check())
 
 
 def test_new_reads_target_pattern_for_the_opened_session(serve, tmp_path):
@@ -339,7 +371,7 @@ async def test_attach_does_not_front_a_slot_closed_during_target_read(rig, serve
     def target_record(target):
         entered.set()
         assert release.wait(5)
-        return {"id": target, "prompt_pattern": ".*"}
+        return {"id": target, "prompt_pattern": ".*", "effective_prompt_pattern": ".*"}
 
     patch.setattr(rig.app.client, "get_target", target_record)
     fronts = []
@@ -382,9 +414,10 @@ def test_attach_with_send_gate_off_never_reads_target(serve, tmp_path, monkeypat
 async def test_target_record_id_must_match_and_is_retried(rig, server, sid, slot, clock, patch):
     # Exercise both malformed identities in one scenario: neither may disable the pattern.
     reads = []
-    records = iter([{"prompt_pattern": ".*"}, {"prompt_pattern": ".*"},
-                    {"id": "another-target", "prompt_pattern": ".*"},
-                    {"id": slot.target, "prompt_pattern": "never-matches"}])
+    records = iter([{"prompt_pattern": ".*", "effective_prompt_pattern": ".*"},
+                    {"prompt_pattern": ".*", "effective_prompt_pattern": ".*"},
+                    {"id": "another-target", "prompt_pattern": ".*", "effective_prompt_pattern": ".*"},
+                    {"id": slot.target, "prompt_pattern": "never-matches", "effective_prompt_pattern": "never-matches"}])
     def target_record(target):
         reads.append(target)
         return next(records)

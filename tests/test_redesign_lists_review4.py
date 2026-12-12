@@ -119,17 +119,22 @@ def test_a_failed_refresh_with_rows_shows_the_retry_line_and_r_clears_it(serve, 
         app = TsbTuiApp(url)
         async with app.run_test(size=(160, 45)) as pilot:
             screen, view = await _open_targets(app, pilot, wait_until, rows=28, timeout_s=30)
+
+            def retry_shown() -> bool:
+                return any("Could not load targets · r retry" in ln for ln in view.text.splitlines())
+
             screen._stop_targets_timer()
             scripted = _ScriptedTargets(app)
             scripted.fail[0] = ApiError(503, "inventory_unavailable", "the inventory is not answering")
             screen._fetch_targets(background=True)
             await wait_until(pilot, lambda: screen.targets.unavailable and screen.targets.rows, "the 503 with rows")
-            assert any("Could not load targets · r retry" in ln for ln in view.text.splitlines()), view.text
+            # The view is rebuilt after the model changes (`_mark_fleet_dirty` schedules the flush after a refresh):
+            # wait for the painted line, never one read of it.
+            await wait_until(pilot, retry_shown, "the retry line painted")
             scripted.fail.clear()
             screen._fleet_view_command("retry", "targets")
             await wait_until(pilot, lambda: not screen.targets.unavailable, "the read after `r`", 30)
-            await pilot.pause()
-            assert not any("Could not load targets · r retry" in ln for ln in view.text.splitlines()), view.text
+            await wait_until(pilot, lambda: not retry_shown(), "the retry line gone after `r`")
 
     asyncio.run(check())
 

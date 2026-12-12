@@ -340,7 +340,8 @@ class SlowChunkedApp:
                              "group": "stub", "tags": [], "discovered_by": "manual",
                              "last_seen": "2026-09-23T12:00:00Z", "host": "192.0.2.50", "port": 22}
             if self.prompt_pattern is not None:
-                record["prompt_pattern"] = self.prompt_pattern
+                # An own pattern, served as a core serves one: the effective pattern is the own one.
+                record["prompt_pattern"] = record["effective_prompt_pattern"] = self.prompt_pattern
             return 200, [], record
         if method == "GET" and path.startswith("/sessions/"):
             session = self.sessions.get(path.rsplit("/", 1)[-1])

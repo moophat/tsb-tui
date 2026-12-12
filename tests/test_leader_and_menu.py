@@ -19,6 +19,7 @@ from stub_server import create_owner_session
 from textual.command import CommandList, CommandPalette, SearchIcon
 from textual.content import Content
 from textual.css.query import NoMatches
+from textual.widgets import OptionList
 from tsbc import _serve
 from workspace_support import rail_row
 
@@ -50,6 +51,24 @@ async def _open(pilot, app, serve_app, wait_until):
 def _detached(screen: TerminalScreen) -> bool:
     """Detach left the only session: the workspace is empty and shows the sidebar (design §2.5)."""
     return not screen.slots and screen.sidebar_open
+
+
+async def _label_at_rest(pilot, app, screen_text, wait_until, label: str) -> tuple[int, int]:
+    """Where the screen shows `label` once it stays there for a turn, as (column, row). The Menu's first frame is not
+    always its last: its list wraps its entries again a turn later, for the scrollbar it then shows (at 65 columns
+    Who's here takes two lines, so Size moves down a row), and a click lands on what is there when it arrives."""
+    seen: list[tuple[int, int] | None] = [None]
+
+    def at_rest() -> bool:
+        rows = screen_text(app).splitlines()
+        y = next((i for i, row in enumerate(rows) if label in row), None)
+        at = None if y is None else (rows[y].index(label), y)
+        same, seen[0] = at is not None and at == seen[0], at
+        return same
+
+    await wait_until(pilot, at_rest, f"{label} to stay where the Menu shows it")
+    assert seen[0] is not None
+    return seen[0]
 
 
 def _menu_texts(palette: CommandPalette) -> list[str]:
@@ -388,6 +407,54 @@ def test_the_menu_names_a_key_only_where_there_is_one_mutes_what_is_unavailable_
     asyncio.run(_check())
 
 
+@pytest.mark.parametrize("width", [65, 80, 120])
+def test_every_menu_entry_is_one_line_and_the_first_frame_is_the_settled_one(
+        serve, monkeypatch, wait_until, screen_text, width) -> None:
+    """#176, option (a): each Menu entry is sized to the list's width less its padding and the vertical scrollbar's 2
+    columns, whether the scrollbar shows or not. No entry wraps, and the frame drawn before the 28 entries' scrollbar
+    exists is the one the Menu settles on (the list's first Resize, once filled, comes in the pass that drew it)."""
+    _env(monkeypatch)
+    first: list[list[str]] = []
+    original = OptionList._on_resize
+
+    def list_rows(command_list: CommandList) -> list[str]:
+        """The list's rows on the screen, across its content and the scrollbar's columns."""
+        region = command_list.content_region
+        rows = screen_text(command_list.app).splitlines()[region.y:region.bottom]
+        return [row[region.x:region.right] for row in rows]
+
+    def first_frame(self) -> None:
+        if isinstance(self, CommandList) and not first and len(self.options) == len(A.menu_actions()):
+            first.append(list_rows(self))
+        original(self)
+
+    monkeypatch.setattr(OptionList, "_on_resize", first_frame)
+
+    async def _check() -> None:
+        serve_app, url = serve(InputRecordingApp())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(width, 40)) as pilot:
+            screen, _ = await _open(pilot, app, serve_app, wait_until)
+            await wait_until(pilot, lambda: screen.status.hit_x("scroll") is not None, "the row to fill")
+            await pilot.click(Rail, offset=(1, rail_row(screen, ACT_MENU)))
+            await wait_until(pilot, lambda: isinstance(app.screen, CommandPalette), "the Menu to open")
+            await wait_until(pilot, lambda: len(_menu_texts(app.screen)) == len(A.menu_actions()), "the Menu to fill")
+            await wait_until(pilot, lambda: bool(first), "the list's first frame")
+            command_list = app.screen.query_one(CommandList)
+            await wait_until(pilot, lambda: len(command_list._line_cache.heights) == len(command_list.options),
+                             "the list's lines rebuilt after its first frame")
+            await pilot.pause()
+            assert command_list.show_vertical_scrollbar, "28 entries in 60% of 40 rows: the list scrolls"
+            lines = [command_list._line_cache.heights[index] for index in range(len(command_list.options))]
+            assert lines == [1] * len(lines), f"lines per entry at {width} columns: {lines}"
+            # Both frames read within the entries' columns: the scrollbar draws its own column, absent at first.
+            columns = command_list.scrollable_content_region.width
+            before, after = ([row[:columns].rstrip() for row in rows] for rows in (first[0], list_rows(command_list)))
+            assert before == after, ("the first frame and the settled one differ", before, after)
+
+    asyncio.run(_check())
+
+
 def test_keys_leader_map_rebinds_a_letter_and_the_old_letter_runs_nothing(
         serve, monkeypatch, wait_until) -> None:
     """Rebinding Detach to q leaves d unbound and the menu open, while q detaches."""
@@ -454,10 +521,8 @@ def test_every_menu_action_is_reachable_by_a_click_alone(
                 await wait_until(pilot, lambda: len(_menu_texts(app.screen)) == len(A.menu_actions()),
                                  "the Menu to fill")
                 # Find the entry's name on the screen, as a person would, and click there.
-                label = A.BY_ID[action_id].label
-                rows = screen_text(app).splitlines()
-                y = next(i for i, row in enumerate(rows) if label in row)
-                await pilot.click(offset=(rows[y].index(label) + 2, y))
+                x, y = await _label_at_rest(pilot, app, screen_text, wait_until, A.BY_ID[action_id].label)
+                await pilot.click(offset=(x + 2, y))
                 await wait_until(pilot, lambda expected=expected: isinstance(app.screen, expected),
                                  f"{action_id} to open from a click in the Menu")
                 app.screen.dismiss(None)
