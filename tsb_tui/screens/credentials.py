@@ -4,7 +4,9 @@
   Map to targets…, Delete… (which says it clears the reference's mappings, O30, and asks once) and Refresh.
 * `SaveLoginScreen`: the form of `vault_flow.save_login`: targets, username (required), a password (masked) or a private
   key (pasted into a masked multi-line field, or read once from a regular file of at most 16 KiB at a path the user types
-  on this host), a reference, an optional label. The secret and the path leave the form when they are read.
+  on this host), a reference, an optional label. The secret and the path leave the form when they are read. The save runs
+  in the app, not the form: Esc before the store has gone out stops it with nothing stored; Esc after lets it finish its
+  steps, then a toast says how it ended and the credentials list reloads (#183).
 * `MapScreen`: map existing credentials to targets in one batch call (the targets typed here or marked in the inventory
   browser).
 
@@ -17,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import os
 import stat
-from collections.abc import Sequence
+from collections.abc import Coroutine, Sequence
 from typing import Any, ClassVar
 
 from rich.text import Text
@@ -36,11 +38,20 @@ from textual.widgets import (
     Select,
     Static,
 )
+from textual.worker import Worker
 from tsb_contract_client import ApiError
 
 from .._transport import HttpError
 from ..model.targets import as_text
-from ..vault_flow import call, check_login, failure_message, save_login, with_unlock
+from ..vault_flow import (
+    SaveOutcome,
+    SaveProgress,
+    call,
+    check_login,
+    failure_message,
+    save_login,
+    with_unlock,
+)
 
 KEY_MAX_BYTES = 16 * 1024      # OPEN-12.2 (b): the largest key file read; also the core's bound on a secret
 MASK = "•"
@@ -328,6 +339,8 @@ class SaveLoginScreen(Screen):
         self._initial_targets = " ".join(targets)
         self._stored = False        # a credential was stored whose mapping failed: do not store it again
         self._finished = False
+        self._saving: Worker[None] | None = None    # the save in flight, run by the app
+        self._progress = SaveProgress()
 
     def compose(self) -> ComposeResult:
         with VerticalScroll(id="save-panel"):
@@ -375,6 +388,11 @@ class SaveLoginScreen(Screen):
             self.action_back()
 
     def action_back(self) -> None:
+        if self._saving is not None and not self._saving.is_finished:
+            if self._progress.store_sent:
+                self._progress.left = True      # the credential may land: the save finishes its steps and says so
+            else:
+                self._saving.cancel()           # nothing can have been stored yet: the save stops here
         self.dismiss(self._finished)
 
     def on_screen_resume(self) -> None:
@@ -426,10 +444,37 @@ class SaveLoginScreen(Screen):
         self.query_one("#save-key-path", Input).value = ""
         self.query_one("#save-send", Button).disabled = True
         self._say("Saving…")
-        outcome = await save_login(self.app, targets, username, password=password, key=key, reference=reference,
-                                   label=label)
+        progress = self._progress = SaveProgress()
+        saving = save_login(self.app, targets, username, password=password, key=key, reference=reference, label=label,
+                            progress=progress)
         key = password = secret = None
-        if not self._live():
+        self._saving = self.app.run_worker(self._finish(saving, progress), name="save-login")
+
+    async def _finish(self, saving: Coroutine[Any, Any, SaveOutcome], progress: SaveProgress) -> None:
+        """The save and its outcome, on a worker the app owns: closing the form does not cut a save short once its store has
+        gone out. A save the person left says how it ended in one toast and reloads the credentials list behind it, unless
+        the TSB login changed or ended under it (the person is then at Login, where the old login's names do not go). A
+        form the person left takes that way even while Textual has yet to remove it. While the screen is locked, the
+        toast and the reload wait for the unlock: nothing of the outcome shows over the lock screen."""
+        app = self.app
+        client, generation = app.client, app._login_gen
+        outcome = await saving
+        if progress.left or not self._live():
+            if not progress.left:
+                return
+
+            def say_how_it_ended() -> None:
+                if app.client is not client or app._login_gen != generation:
+                    return
+                app.toast(as_text(outcome.message), title=outcome.status)
+                for screen in app.screen_stack:
+                    if isinstance(screen, CredentialsScreen):
+                        screen.action_refresh()
+
+            if app.screen_lock.locked:
+                app.screen_lock.after_unlock(say_how_it_ended)
+            else:
+                say_how_it_ended()
             return
         self.query_one("#save-send", Button).disabled = False
         if outcome.status == "saved":

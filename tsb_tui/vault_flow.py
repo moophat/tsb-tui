@@ -10,7 +10,8 @@ by argon2id off the UI thread, sent in an untrusted unlock, and dropped; the cor
   repeat it once.
 * `save_login(...)`: THE function login-at-connect calls. Save a username with a password or a private key for a target:
   the salt is read, init is offered if the vault is not initialised, the store runs (asking the passphrase if the login
-  holds no unlock) and then one Layer 2a batch call maps every picked target to the reference.
+  holds no unlock) and then one Layer 2a batch call maps every picked target to the reference. A caller that may stop
+  watching it passes a `SaveProgress`: it says when the store has gone out, and a save the person left asks nothing more.
 
 Every function returns what happened and never raises for an answer the core gave: `SaveOutcome` / `UnlockResult` carry the
 core's own message. A 401 means the login ended: the app is sent to its login screen.
@@ -66,9 +67,20 @@ class SaveOutcome:
     error: Exception | None = None
 
 
+@dataclass
+class SaveProgress:
+    """One `save_login` seen by a caller that may stop watching it. `store_sent`: the store has gone to the core, so the
+    credential may land whatever the caller does now. `left`: set by the caller when the person left the save; a left save
+    asks nothing more, so a store answered `vault_locked` ends it with nothing stored."""
+
+    store_sent: bool = False
+    left: bool = False
+
+
 @dataclass(frozen=True)
 class Done:
-    """The result of `with_unlock`: `status` `ok` (then `value`), `cancelled` or `error` (then `error`, `message`)."""
+    """The result of `with_unlock`: `status` `ok` (then `value`), `cancelled`, `locked` (answered `vault_locked` when
+    asking was not allowed) or `error` (then `error`, `message`)."""
 
     status: str
     value: Any = None
@@ -145,6 +157,8 @@ async def init_vault(app: Any, salt: dict | None = None, *,
         return UnlockResult("error", failure_message(exc))
     except (HttpError, OSError) as exc:
         return UnlockResult("error", failure_message(exc))
+    if check_current is not None:
+        check_current()         # an answer that lands for a login since ended opens nothing over the next one
     screen = InitScreen()
     app.push_screen(screen)
     try:
@@ -193,6 +207,8 @@ async def unlock(app: Any, salt: dict | None = None, *, why: str = "",
         return UnlockResult("error", failure_message(exc))
     if not salt.get("initialized"):
         return await init_vault(app, salt, check_current=check_current)
+    if check_current is not None:
+        check_current()         # an answer that lands for a login since ended opens nothing over the next one
     screen = PassphraseScreen(why)
     app.push_screen(screen)
     try:
@@ -237,13 +253,17 @@ async def unlock(app: Any, salt: dict | None = None, *, why: str = "",
 
 
 async def with_unlock(app: Any, func: Callable[..., Any], *args: Any, salt: dict | None = None,
-                      check_current: Callable[[], None] | None = None) -> Done:
-    """Run a vault call that needs this login's unlock. Answered `vault_locked`: unlock, then repeat it once."""
+                      check_current: Callable[[], None] | None = None,
+                      may_ask: Callable[[], bool] | None = None) -> Done:
+    """Run a vault call that needs this login's unlock. Answered `vault_locked`: unlock, then repeat it once; `locked`
+    instead when `may_ask` says no passphrase may be asked now."""
     for attempt in (1, 2):
         try:
             return Done("ok", await call(app, func, *args, check_current=check_current))
         except ApiError as exc:
             if exc.code == VAULT_LOCKED and attempt == 1:
+                if may_ask is not None and not may_ask():
+                    return Done("locked")
                 result = await unlock(app, salt, check_current=check_current)
                 if result.status == "cancelled":
                     return Done("cancelled")
@@ -279,14 +299,17 @@ def check_login(target: str | Sequence[str], username: str, secret: str | None, 
 
 
 async def save_login(app: Any, target: str | Sequence[str], username: str, *, password: str | None = None,
-                     key: str | None = None, reference: str, label: str | None = None) -> SaveOutcome:
+                     key: str | None = None, reference: str, label: str | None = None,
+                     progress: SaveProgress | None = None) -> SaveOutcome:
     """Save a username with a password or a private key for one target or several, in the personal vault, then map them.
 
     The order is the plan's (phase 12 § C, D15): read the salt; offer init if the vault is not initialised; store, asking
     the passphrase first when this login holds no unlock; then one Layer 2a batch call `{target → reference}`. Returns
     `saved`, `cancelled` or `error`; a store the core refuses (a reference already in use, an encrypted key) is `error`
     with the core's message and nothing mapped. A failed mapping leaves the stored credential: `error` with `stored`
-    true. The secret is a local of this call, never kept; callers drop theirs once it returns."""
+    true. The secret is a local of this call, never kept; callers drop theirs once it returns. `progress`, when given,
+    records the store going out, and once the caller marks it left a store answered `vault_locked` ends the save
+    `cancelled` with nothing stored and no passphrase asked."""
     client, generation = app.client, app._login_gen
     was_stored = False
 
@@ -312,9 +335,14 @@ async def save_login(app: Any, target: str | Sequence[str], username: str, *, pa
                 return SaveOutcome("cancelled", reference, message="Not saved: the vault was not set up.")
             if opened.status != "unlocked":
                 return SaveOutcome("error", reference, message=opened.message)
+        if progress is not None:
+            progress.store_sent = True      # handed to the client in the same step, with no await in between
         stored = await with_unlock(app, client.store_credential, reference, kind, username.strip(), secret,
-                                   label or None, salt=salt, check_current=check_current)
+                                   label or None, salt=salt, check_current=check_current,
+                                   may_ask=None if progress is None else lambda: not progress.left)
         secret = None
+        if stored.status == "locked":
+            return SaveOutcome("cancelled", reference, message="Not saved: the vault is locked.")
         if stored.status == "cancelled":
             return SaveOutcome("cancelled", reference, message="Not saved: the vault was not unlocked.")
         if stored.status != "ok":
