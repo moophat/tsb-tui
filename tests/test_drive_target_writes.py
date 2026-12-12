@@ -447,6 +447,39 @@ def test_a_drive_edit_read_answered_401_sends_the_person_to_login(serve, tmp_pat
     asyncio.run(check())
 
 
+@pytest.mark.parametrize("op", ["target_new", "target_edit"])
+def test_a_drive_target_write_answered_401_sends_the_person_to_login(serve, tmp_path, op):
+    """A 401 on drive's target write is the login ending, as on its reads: the form's save goes back to Login, and the
+    command answers not_logged_in rather than the core's 401 code."""
+    from tsb_tui.screens.login import LoginScreen
+
+    class LoginEnded(_serve.ServeApp):
+        ended = False  # set once the target to edit is seeded
+
+        def _write_target(self, user, method, tid, body, query):
+            if self.ended and method in ("POST", "PUT"):  # the edit's definition read comes here too, and passes
+                return self._err(401, "unauthenticated", "log in first")
+            return super()._write_target(user, method, tid, body, query)
+
+    async def check():
+        server, url = serve(LoginEnded())
+        seed_target(url, _serve.USER, {"id": "ended-write", "type": "ssh", "host": "ended.example"})
+        server.ended = True
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            if op == "target_new":
+                result = await create(rig, id="ended-new", type="ssh", host="ended.example")
+            else:
+                result = await rig.cmd("target_edit", target="ended-write", name="Ended")
+            assert not result["ok"] and result["error"] == "not_logged_in", result
+            for _ in range(200):
+                if await rig.app_call(lambda: isinstance(rig.app.screen, LoginScreen)):
+                    break
+                await asyncio.sleep(0.05)
+            assert await rig.app_call(lambda: isinstance(rig.app.screen, LoginScreen)), "Login after the 401"
+    asyncio.run(check())
+
+
 def test_a_login_that_ends_while_drive_waits_for_the_catalogue_answers_not_logged_in(serve, tmp_path, monkeypatch):
     """A 401 elsewhere ends the login while drive's target edit waits for the vendor catalogue: Login takes the form
     away, and the command answers that the login changed, with nothing sent, never an internal error."""

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from textual.widgets import Button, Input, RadioButton, Select, Static
-from tsb_contract_client import Client
+from tsb_contract_client import ApiError, Client
 from tsbc import _serve
 from tsbc._serve import ServeApp
 from workspace_support import fixture_login
@@ -916,6 +916,104 @@ def test_a_vendor_read_answered_401_sends_the_person_to_login(serve, wait_until,
             await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), f"Login after the {read} read's 401",
                              timeout_s=TARGET_FORM_WAIT_S)
             assert not any(isinstance(item, TargetFormScreen) for item in app.screen_stack)
+    asyncio.run(check())
+
+
+def test_a_save_answered_401_sends_the_person_to_login(serve, wait_until):
+    """A 401 on Save means the login ended: the person goes back to Login, the form with it, as every 401 does, and no
+    line is written on the form."""
+    class LoginEnded(ServeApp):
+        def _write_target(self, user, method, tid, body, query):
+            if method == "POST":
+                return self._err(401, "unauthenticated", "log in first")
+            return super()._write_target(user, method, tid, body, query)
+
+    async def check():
+        _, url = serve(LoginEnded())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await open_targets(app, pilot, wait_until)
+            form = await open_new_form(app, pilot, wait_until)
+            form.fill({"host": "ended.example", "type": "ssh"})
+            line = form.query_one("#target-error", Static)
+            form.query_one("#target-save", Button).press()
+            await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), "Login after the save's 401",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            assert not any(isinstance(item, TargetFormScreen) for item in app.screen_stack)
+            assert not str(line.content), line.content
+    asyncio.run(check())
+
+
+def test_a_save_answered_401_after_the_login_changed_changes_nothing(serve, wait_until, monkeypatch):
+    """Drive awaits a save outside the form, so a login change does not cancel it. A 401 answered for the login that
+    already ended is stale: the next login stays where it is, and no line is written on the form it took away."""
+    entered, release = threading.Event(), threading.Event()
+    create = Client.create_target
+
+    def held(client, *args, **kwargs):  # the save is sent once the next login holds the app
+        entered.set()
+        release.wait(10)
+        return create(client, *args, **kwargs)
+
+    monkeypatch.setattr(Client, "create_target", held)
+
+    class LoginEnded(ServeApp):
+        def _write_target(self, user, method, tid, body, query):
+            if method == "POST":
+                return self._err(401, "unauthenticated", "log in first")
+            return super()._write_target(user, method, tid, body, query)
+
+    async def check():
+        _, url = serve(LoginEnded())
+        app = TsbTuiApp(url)
+        try:
+            async with app.run_test(size=(120, 40)) as pilot:
+                await open_targets(app, pilot, wait_until)
+                form = await open_new_form(app, pilot, wait_until)
+                form.fill({"host": "ended.example", "type": "ssh"})
+                line = form.query_one("#target-error", Static)
+                save = asyncio.ensure_future(form.save())  # awaited as drive awaits it
+                await wait_until(pilot, entered.is_set, "the save sent", timeout_s=TARGET_FORM_WAIT_S)
+                app._to_login()
+                await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen) and bool(app.screen.query(
+                    "#username")), "the login screen", timeout_s=TARGET_FORM_WAIT_S)
+                await fixture_login(app, pilot, user=_serve.PEER)
+                assert app.username == _serve.PEER
+                release.set()
+                with pytest.raises(ApiError) as caught:
+                    await save
+                assert caught.value.status == 401
+                await pilot.pause()
+                assert not isinstance(app.screen, LoginScreen), "a stale 401 ended the next login"
+                assert app.username == _serve.PEER
+                assert not str(line.content), line.content
+        finally:
+            release.set()
+    asyncio.run(check())
+
+
+def test_a_save_refused_otherwise_keeps_the_form_and_shows_the_refusal(serve, wait_until):
+    """Only a 401 goes back to Login. Any other refusal is the save's own: the core's message on the form's line, and
+    the form left open, under the same login, for the person to correct."""
+    class Refused(ServeApp):
+        def _write_target(self, user, method, tid, body, query):
+            if method == "POST":
+                return self._err(403, "forbidden", "target write permission is required")
+            return super()._write_target(user, method, tid, body, query)
+
+    async def check():
+        _, url = serve(Refused())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await open_targets(app, pilot, wait_until)
+            form = await open_new_form(app, pilot, wait_until)
+            form.fill({"host": "refused.example", "type": "ssh"})
+            line = form.query_one("#target-error", Static)
+            form.query_one("#target-save", Button).press()
+            await wait_until(pilot, lambda: bool(str(line.content)), "the refusal", timeout_s=TARGET_FORM_WAIT_S)
+            assert str(line.content) == "target write permission is required"
+            assert app.screen is form, app.screen
+            assert app.username == _serve.USER
     asyncio.run(check())
 
 
