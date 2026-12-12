@@ -1,0 +1,68 @@
+{
+  "seam": "C1",
+  "name": "reuse-named-connection-verification-fault",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    },
+    {
+      "unit": "U6",
+      "test": "core"
+    }
+  ],
+  "description": "A named eligible org-credential connection cannot have its credential verified because of a corrupt grant scan, while an unrelated personal mapping names a missing credential. The verification fault wins over mapped_credential_missing.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password",
+      "target_id"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "POST",
+          "path": "/sessions",
+          "body": {
+            "target_id": "${target_id}",
+            "connection": "reuse",
+            "term": "xterm-256color",
+            "cols": 120,
+            "rows": 40,
+            "connection_id": "fixture-conn-1"
+          }
+        },
+        "expect": {
+          "status": 500,
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "internal_error"
+            },
+            {
+              "pointer": "/error/connection_ids",
+              "absent": true
+            },
+            {
+              "pointer": "/error/credential_ref",
+              "absent": true
+            }
+          ],
+          "example": {
+            "error": {
+              "code": "internal_error",
+              "message": "internal error"
+            }
+          }
+        }
+      }
+    ]
+  }
+}
