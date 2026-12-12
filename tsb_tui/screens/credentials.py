@@ -454,15 +454,27 @@ class SaveLoginScreen(Screen):
         """The save and its outcome, on a worker the app owns: closing the form does not cut a save short once its store has
         gone out. A save the person left says how it ended in one toast and reloads the credentials list behind it, unless
         the TSB login changed or ended under it (the person is then at Login, where the old login's names do not go). A
-        form the person left takes that way even while Textual has yet to remove it."""
-        client, generation = self.app.client, self.app._login_gen
+        form the person left takes that way even while Textual has yet to remove it. While the screen is locked, the
+        toast and the reload wait for the unlock: nothing of the outcome shows over the lock screen."""
+        app = self.app
+        client, generation = app.client, app._login_gen
         outcome = await saving
         if progress.left or not self._live():
-            if progress.left and self.app.client is client and self.app._login_gen == generation:
-                self.app.toast(as_text(outcome.message), title=outcome.status)
-                for screen in self.app.screen_stack:
+            if not progress.left:
+                return
+
+            def say_how_it_ended() -> None:
+                if app.client is not client or app._login_gen != generation:
+                    return
+                app.toast(as_text(outcome.message), title=outcome.status)
+                for screen in app.screen_stack:
                     if isinstance(screen, CredentialsScreen):
                         screen.action_refresh()
+
+            if app.screen_lock.locked:
+                app.screen_lock.after_unlock(say_how_it_ended)
+            else:
+                say_how_it_ended()
             return
         self.query_one("#save-send", Button).disabled = False
         if outcome.status == "saved":
