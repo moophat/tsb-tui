@@ -1,6 +1,6 @@
 # Phase 03 — The import screen
 
-**Status:** draft; blocked on Coder01's rulings for Q1–Q3 and Q12–Q20. **Gate:** tsb-core phase 14 deployed on the lab
+**Status:** completed 2026-12-12 (built and released in v0.21.0). **Gate:** tsb-core phase 14 deployed on the lab
 (the route mounted, with phases 08, 09 and 10 behind it); B1 and B2 resolved as tsb-core's plan records.
 **After:** phase 01 (its share-list control). **Grades:** `C1/target-import-surface-memory` and
 `C1/target-import-key-file-report` (U7).

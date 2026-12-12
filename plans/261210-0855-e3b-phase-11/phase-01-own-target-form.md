@@ -1,6 +1,6 @@
 # Phase 01 — Own targets in the target form, with the share list
 
-**Status:** draft; blocked on Coder01's rulings for Q1–Q6. **Gate:** tsb-core phase 05 deployed on the lab.
+**Status:** completed 2026-12-12 (built and released in v0.21.0). **Gate:** tsb-core phase 05 deployed on the lab.
 **Grades:** `C1/target-private-session-disclosure` (U7).
 
 ## Context

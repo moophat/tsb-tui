@@ -2,7 +2,7 @@
 
 **AI-Model:** claude-opus-5-5  
 **Date:** 2026-12-10  
-**Status:** DRAFT for Coder01's review. Nothing here is ruled. Every question the contract leaves open is listed as
+**Status:** completed 2026-12-12: ruled by Coder01 (`plans/reports/rulings-261210-e3b-phase-11.md`) and built (phase 01 #162, phase 02 #163, phase 03 #167), released in tsb-tui v0.21.0. As drafted: Every question the contract leaves open is listed as
 OPEN below and in its phase file, with options and no choice. No phase starts before Coder01 rules on its OPEN items.  
 **Inputs:** tsb-core `plans/261201-e3b-inventory/phase-11-u7-tui.md` and that plan's `plan.md` (rows P5, F12, O13,
 O14, R11, B1, B2, S1 and the fixture table), at tsb-core main `52a61dac25`; the contract at tsb-program **v0.32.2**

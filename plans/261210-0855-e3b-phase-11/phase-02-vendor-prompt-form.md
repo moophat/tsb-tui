@@ -1,6 +1,6 @@
 # Phase 02 — Vendor and prompt in the target form
 
-**Status:** draft; blocked on Coder01's rulings for Q1 and Q6–Q11. **Gate:** tsb-core phase 06 deployed on the lab.
+**Status:** completed 2026-12-12 (built and released in v0.21.0). **Gate:** tsb-core phase 06 deployed on the lab.
 **After:** phase 01 (same form, same snapshots). **Grades:** `C1/vendor-prompt-template-reads` (U7).
 
 ## Context
