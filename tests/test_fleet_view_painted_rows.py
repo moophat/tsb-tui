@@ -157,6 +157,19 @@ async def open_view(rig: Rig, target: str):
     raise AssertionError(f"the view never listed the fleet: {screen.fleet_view.text!r}")
 
 
+async def settled_text(rig: Rig, view, width: int) -> str:
+    """The view's text once it is laid out at `width`, the width the golden was captured at. Something that narrows
+    the view for a moment (an alert popup that lands after `open_view`, #178) relays it out narrow and then back, by
+    any number of columns: the text is read in the same step that finds the view `width` wide and every line built
+    at that width."""
+    for _ in range(600):
+        text = view.text
+        if view.size.width == width and all(len(line) == width for line in text.split("\n")):
+            return text
+        await rig.pilot.pause(0.01)
+    raise AssertionError(f"the view never settled at {width} columns (it is {view.size.width}): {view.text!r}")
+
+
 def live_count(records: list[dict]) -> int:
     return sum(r["state"] not in ("killed", "terminated") for r in records)
 
@@ -325,7 +338,8 @@ def test_the_selection_moves_over_the_listed_rows_as_before(serve, tmp_path) -> 
             for _ in range(5):
                 await rig.app_call(view._move, -1)
             assert view.selected == start
-            assert re.sub(r"Alerts \d+", "Alerts N", view.text) == golden["14000"]
+            width = len(golden["14000"].split("\n")[0])
+            assert re.sub(r"Alerts \d+", "Alerts N", await settled_text(rig, view, width)) == golden["14000"]
             await rig.app_call(view._jump, True)
             assert view.selected == rows[-1]
             assert f"{rows[-1][1]}" in view.text or any(
