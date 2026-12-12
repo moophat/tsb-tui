@@ -172,21 +172,26 @@ async def _tick_and_judge(rig: Rig, screen, flags: list[bool], counter: Counter,
     """The tick on a clean model, then the rebuild it asked for. The rows the sidebar paints after the tick are the
     rows a full rebuild at the same clock paints. The clock moves only after any queued rebuild has run, so the row
     the tick re-lays is the one painted at the old clock."""
-    for _ in range(200):
-        await rig.pilot.pause(0.01)
-        if not screen._fleet_dirty:
-            break
-    assert not screen._fleet_dirty, "a live trigger left a rebuild queued before the tick"
-    def tick() -> list[bool]:
+    def tick() -> list[bool] | None:
         # The periodic tick can run while the setup waits for a clean model. Measure only
         # this explicit tick, with no event-loop turn between the clock change and its call.
+        # A live trigger can land in the turn before this step (under load, one queued since the
+        # last check): the model is clean here, in the step that ticks, or nothing is touched.
+        if screen._fleet_dirty:
+            return None
         counter.reset()
         flags.clear()
         clock[0] = new_clock
         screen._tick()
         return list(flags)
 
-    judged = await rig.app_call(tick)
+    judged = None
+    for _ in range(200):
+        judged = await rig.app_call(tick)
+        if judged is not None:
+            break
+        await rig.pilot.pause(0.01)     # let the queued rebuild run, then try the tick again
+    assert judged is not None, "a live trigger kept a rebuild queued before the tick"
     assert judged == [needs_rebuild], (
         f"a painted row's right-hand fields {'changed' if needs_rebuild else 'kept'} width: the tick said {judged}")
     # The tick marks the model dirty; the coalesced rebuild runs at the next refresh of the screen, which may
