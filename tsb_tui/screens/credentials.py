@@ -381,8 +381,13 @@ class SaveLoginScreen(Screen):
         if self._finished and self.app.screen is self:      # finished while a lock covered this screen
             self.dismiss(True)
 
+    def _live(self) -> bool:
+        """The form is still there. A screen being dismissed, or shut down with the app, ends its message loop before
+        it removes its widgets, and stays attached until after: a save reply landing in between finds no widgets."""
+        return self.is_attached and self.is_running
+
     def _say(self, text: str) -> None:
-        if self.is_attached:
+        if self._live():
             self.query_one("#save-result", Static).update(text)
 
     async def _save(self) -> None:
@@ -424,7 +429,7 @@ class SaveLoginScreen(Screen):
         outcome = await save_login(self.app, targets, username, password=password, key=key, reference=reference,
                                    label=label)
         key = password = secret = None
-        if not self.is_attached:
+        if not self._live():
             return
         self.query_one("#save-send", Button).disabled = False
         if outcome.status == "saved":

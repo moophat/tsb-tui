@@ -10,6 +10,8 @@ mapping after a stored credential is told as exactly that, and the credential st
 private key is pasted into a masked multi-line field or read once from a regular file of at most 16 KiB the user names;
 an encrypted key is refused with the core's own message (DEFAULT 11); neither the path nor the text is logged, kept
 after the send, or written anywhere (OPEN-12.2 (b)). (6) Cancelling the passphrase ends the save as `cancelled`.
+(7) A save's reply that lands while its form is going (Esc, or the app shutting down) is dropped, and the TUI keeps
+running (#182).
 Server: `tsbc serve` (`VaultServe`). Every secret is synthetic.
 """
 
@@ -20,11 +22,13 @@ import asyncio
 from test_vault_unlock import _answer, _prompt
 from textual import events
 from textual.widgets import Button, Input, RadioButton
+from textual.worker import WorkerState
 from tsbc import _serve
 from vault_support import CHAIN, RECORDING_LINE, VaultServe
 from workspace_support import fixture_login
 
 from tsb_tui.app import TsbTuiApp
+from tsb_tui.screens import credentials
 from tsb_tui.screens.credentials import KeyField, SaveLoginScreen
 from tsb_tui.screens.vault_prompts import InitScreen
 from tsb_tui.vault_flow import SaveOutcome, save_login
@@ -317,8 +321,82 @@ def test_a_key_path_that_is_not_a_regular_file_of_at_most_16_kib_is_refused_befo
             _fill(form, **{"key-path": str(small)})
             form.query_one("#save-send", Button).press()
             await wait_until(pilot, lambda: bool(serve_app.calls("POST", "/vault/credentials")), "16 KiB is accepted")
+            # The save goes on to its mapping and then closes the form. The test ends only once it has, so the app is
+            # never shut down with this save in flight (#182).
+            await wait_until(pilot, lambda: not isinstance(app.screen, SaveLoginScreen), "the save ends: the form closes")
 
     asyncio.run(check())
+
+
+def _hold_the_reply_until_the_form_is_pruned(monkeypatch) -> list[str]:
+    """The save's reply, held until its form is being pruned: the screen still has its parent, and its widgets are
+    gone. A reply that reaches the form late lands there when the form is dismissed, or the app shut down, in between
+    (#182). The list says when the core answered ("answered") and whether the reply landed there ("landed")."""
+    seen: list[str] = []
+    real = credentials.save_login
+
+    async def held(app, *args, **kw):
+        form = app.screen
+        outcome = await real(app, *args, **kw)
+        seen.append("answered")
+        deadline = asyncio.get_running_loop().time() + 10
+        while asyncio.get_running_loop().time() < deadline:
+            if form.parent is not None and not form.query("#save-send"):
+                seen.append("landed")
+                break
+            await asyncio.sleep(0)
+        return outcome
+
+    monkeypatch.setattr(credentials, "save_login", held)
+    return seen
+
+
+async def _send_a_save(app, pilot, serve_app, wait_until) -> None:
+    await fixture_login(app, pilot)
+    serve_app.unlocked.update(serve_app.logins)
+    form = await _open_form(app, pilot, wait_until)
+    _fill(form, targets="normal", username="oper", password=PASSWORD, reference="mine")
+    form.query_one("#save-send", Button).press()
+    await wait_until(pilot, lambda: bool(serve_app.calls("POST", "/vault/credentials")), "the save is sent")
+
+
+def test_a_reply_landing_while_esc_takes_the_form_away_leaves_the_tui_running(serve, wait_until, monkeypatch) -> None:
+    """Esc while a save is in flight: the form goes. A reply landing while it was pruned (still attached, its widgets
+    gone) passed the form's attached check, raised NoMatches in the save's worker and ended the TUI (#182)."""
+    seen = _hold_the_reply_until_the_form_is_pruned(monkeypatch)
+
+    async def check() -> None:
+        serve_app, url = serve(_locked_vault_serve())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await _send_a_save(app, pilot, serve_app, wait_until)
+            worker = next(w for w in app.workers if w.name == "_save")
+            await wait_until(pilot, lambda: "answered" in seen, "the core answers the save")
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: worker.is_finished, "the save's worker ends")
+            assert seen == ["answered", "landed"], "the reply landed while the form was being pruned"
+            assert worker.state is WorkerState.SUCCESS, worker.error
+            assert app.is_running and app.return_code is None, "the TUI keeps running"
+            assert not isinstance(app.screen, SaveLoginScreen)
+
+    asyncio.run(check())
+
+
+def test_a_reply_landing_while_the_app_shuts_down_is_dropped(serve, wait_until, monkeypatch) -> None:
+    """The app shut down while a save is in flight, as `run_test` does when a test ends: the reply lands while the form
+    is pruned and must be dropped, not raise NoMatches in the save's worker (#182, CI's failure). The quit action takes
+    another path, which cancels every worker before any screen is pruned."""
+    seen = _hold_the_reply_until_the_form_is_pruned(monkeypatch)
+
+    async def check() -> None:
+        serve_app, url = serve(_locked_vault_serve())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await _send_a_save(app, pilot, serve_app, wait_until)
+            await wait_until(pilot, lambda: "answered" in seen, "the core answers the save")
+
+    asyncio.run(check())
+    assert seen == ["answered", "landed"], "the reply landed while the form was being pruned"
 
 
 def _holds(obj, needle: str, seen: set | None = None) -> bool:
