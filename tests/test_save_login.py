@@ -23,7 +23,7 @@ import threading
 import pytest
 from test_vault_unlock import _answer, _prompt
 from textual import events
-from textual.widgets import Button, Input, RadioButton
+from textual.widgets import Button, Input, RadioButton, Static
 from textual.worker import WorkerState
 from tsb_contract_client import Client
 from tsbc import _serve
@@ -636,6 +636,156 @@ def test_a_left_save_whose_login_ends_under_it_says_nothing_at_login(serve, wait
             await _leave_mid_save(app, pilot, serve_app, wait_until, hold)
             await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), "Login after the 401")
             assert "mine" in serve_app.creds.get(_serve.USER, {}), "the store landed before the login ended"
+            assert _save_toasts(app) == []
+
+    asyncio.run(check())
+
+
+class _FormRemovalHeld:
+    """Textual takes a dismissed screen off the stack at once and removes it later. The save form's removal, held until
+    let go: the form is off the stack and still attached and running, as it is for a moment after Esc."""
+
+    def __init__(self, monkeypatch) -> None:
+        self.form: SaveLoginScreen | None = None
+        self.release = asyncio.Event()
+        self._later: list[asyncio.Task] = []
+        real = TsbTuiApp._replace_screen
+
+        async def held(app, screen):
+            if not isinstance(screen, SaveLoginScreen):
+                return await real(app, screen)
+            self.form = screen
+
+            async def on_cue() -> None:
+                await self.release.wait()
+                await real(app, screen)
+
+            self._later.append(asyncio.create_task(on_cue()))
+            return screen
+
+        monkeypatch.setattr(TsbTuiApp, "_replace_screen", held)
+
+    async def let_go(self, pilot, wait_until) -> None:
+        self.release.set()
+        await wait_until(pilot, lambda: self.form is None or not self.form.is_attached, "the form is removed")
+
+
+@pytest.mark.parametrize("reply", ["refused", "saved"])
+def test_a_left_save_answered_before_its_form_is_removed_says_how_it_ended_in_a_toast(serve, wait_until, monkeypatch,
+                                                                                    reply) -> None:
+    """Esc once the store has gone out, and the core's answer lands before Textual has removed the form: the person has
+    left, so the outcome goes the way of every left save (#183). A refused store is one toast with the core's words,
+    never written to the departed form; a stored login is one toast and the list behind the form shows it."""
+    hold = _HeldRequest(monkeypatch, "store_credential")
+    removal = _FormRemovalHeld(monkeypatch)
+
+    async def check() -> None:
+        serve_app, url = serve(_locked_vault_serve())
+        if reply == "refused":
+            serve_app.hold_credential(_serve.USER, "mine", secret="THE-FIRST")
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(140, 40)) as pilot:
+            listing = await _leave_mid_save(app, pilot, serve_app, wait_until, hold)
+            form = removal.form
+            assert form is not None and form.is_attached and form.is_running, (
+                "the answer landed while the form was off the stack and still there")
+            toasts = [(str(n.title), str(n.message)) for n in app._notifications]
+            if reply == "refused":
+                assert toasts.count(("error", "that reference is in use")) == 1, toasts
+                assert str(form.query_one("#save-result", Static).render()) == "Saving…", (
+                    "the outcome was written to the form the person left")
+            else:
+                assert _save_toasts(app) == [("saved", "Saved mine for normal.")]
+                assert "mine" in listing._references, "the stored login is not in the list behind the form"
+            await removal.let_go(pilot, wait_until)
+
+    asyncio.run(check())
+
+
+class _HeldAnswer:
+    """One client request that reaches the core and is answered there, its answer held in its thread until let go: the
+    core has answered, and the answer has not landed in the TUI."""
+
+    def __init__(self, monkeypatch, name: str) -> None:
+        self.answered, self.release = threading.Event(), threading.Event()
+        real = getattr(Client, name)
+
+        def held(client, *args, **kwargs):
+            try:
+                return real(client, *args, **kwargs)
+            finally:
+                self.answered.set()
+                self.release.wait(10)
+
+        monkeypatch.setattr(Client, name, held)
+
+
+def _vault_prompts(app) -> list:
+    return [screen for screen in app.screen_stack if isinstance(screen, (PassphraseScreen, InitScreen))]
+
+
+async def _sign_out_while_its_answer_is_held(app, pilot, wait_until, monkeypatch, name: str, user: str):
+    """Send a save from the form, and once the core has answered its `name` request, before that answer lands, sign out
+    (Menu Sign out's call). Then let the answer land. Returns the save's worker once it has ended or opened a prompt."""
+    from tsb_tui.screens.login import LoginScreen
+
+    await fixture_login(app, pilot, user)
+    form = await _open_form(app, pilot, wait_until)
+    _fill(form, targets="normal", username="oper", password=PASSWORD, reference="mine")
+    hold = _HeldAnswer(monkeypatch, name)
+    form.query_one("#save-send", Button).press()
+    await wait_until(pilot, hold.answered.is_set, f"the core answers the save's {name}")
+    worker = next(w for w in app.workers if w.name == "save-login")
+    await app.sign_out()
+    await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), "Login after the sign-out")
+    hold.release.set()
+    await wait_until(pilot, lambda: worker.is_finished or bool(_vault_prompts(app)), "the old login's answer lands")
+    await pilot.pause()
+    return worker
+
+
+def test_a_store_answered_vault_locked_after_its_login_signed_out_opens_no_passphrase_over_login(
+        serve, wait_until, monkeypatch) -> None:
+    """Sign out while a save's store is answered `vault_locked` and not yet landed: the answer is the old login's, and a
+    stale login's answer changes nothing. No passphrase prompt opens over Login, no unlock is sent, nothing is said
+    there. The same answer for the unchanged login asks the passphrase (the test of a login holding no unlock)."""
+    from tsb_tui.screens.login import LoginScreen
+
+    async def check() -> None:
+        serve_app, url = serve(_locked_vault_serve())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(140, 40)) as pilot:
+            worker = await _sign_out_while_its_answer_is_held(app, pilot, wait_until, monkeypatch, "store_credential",
+                                                              _serve.USER)
+            assert not _vault_prompts(app), f"the old login's save opened a prompt over Login: {app.screen_stack}"
+            assert isinstance(app.screen, LoginScreen), app.screen
+            assert worker.state is WorkerState.SUCCESS, worker.error
+            assert _vault_calls(serve_app).count(("POST", "/vault/credentials")) == 1 and not serve_app.unlock_bodies
+            assert "mine" not in serve_app.creds.get(_serve.USER, {})
+            assert _save_toasts(app) == []
+
+    asyncio.run(check())
+
+
+def test_a_salt_read_answered_after_its_login_signed_out_opens_no_vault_setup_over_login(
+        serve, wait_until, monkeypatch) -> None:
+    """Sign out while a save's salt read is answered (a salt minted, the vault not sealed) and not yet landed: the
+    answer is the old login's. No vault setup opens over Login, nothing is minted, sealed or stored, nothing is said
+    there. The same answer for the unchanged login offers setup (the test of an uninitialised vault)."""
+    from tsb_tui.screens.login import LoginScreen
+
+    async def check() -> None:
+        serve_app, url = serve(_locked_vault_serve())
+        assert _serve.PEER not in serve_app.vault_users
+        serve_app.minted[_serve.PEER] = serve_app.salt_wire
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(140, 40)) as pilot:
+            worker = await _sign_out_while_its_answer_is_held(app, pilot, wait_until, monkeypatch, "vault_salt",
+                                                              _serve.PEER)
+            assert not _vault_prompts(app), f"the old login's save opened a prompt over Login: {app.screen_stack}"
+            assert isinstance(app.screen, LoginScreen), app.screen
+            assert worker.state is WorkerState.SUCCESS, worker.error
+            assert _vault_calls(serve_app) == [("GET", "/vault/salt")] and not serve_app.init_bodies
             assert _save_toasts(app) == []
 
     asyncio.run(check())
