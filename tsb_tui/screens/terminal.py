@@ -367,9 +367,10 @@ class SessionFrame(Container):
 
 class TerminalScreen(Screen):
     DEFAULT_CSS = """
-    TerminalScreen { layers: base overlay; }
+    /* The screen's list is the one Textual uses (the outermost declaration wins): alerts, last, draws on top. */
+    TerminalScreen { layers: base overlay alerts; }
     #body { layer: base; height: 1fr; width: 1fr; }
-    #canvases { width: 1fr; height: 1fr; layers: base overlay; padding: 0 1; }
+    #canvases { width: 1fr; height: 1fr; layers: base overlay alerts; padding: 0 1; }
     Canvas { layer: base; }
     StatusRow { layer: base; }
     """
