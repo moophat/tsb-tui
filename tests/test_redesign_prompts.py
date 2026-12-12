@@ -23,6 +23,7 @@ from snapshot_support import settle_snapshot
 from stub_server import emit_live_output
 from test_redesign_keys import login as key_login
 from textual.app import App
+from tsbc import _serve
 from workspace_support import named_sessions, open_here
 
 from tsb_tui import config
@@ -272,6 +273,27 @@ def test_a_target_pattern_marks_its_prompt_rows_in_the_pane(serve, wait_until, s
 
 
 @pytest.mark.parametrize("size", SIZES)
+def test_a_target_that_follows_its_vendors_template_is_marked_by_it(serve, wait_until, size, monkeypatch):
+    """The marks read the record's effective pattern (Storage §3.6: an unedited target takes its vendor's
+    template), so a target with a vendor and no own pattern is marked by that template."""
+    monkeypatch.setattr(_serve, "VENDOR_PROMPT_TEMPLATES", {"fixture-vendor": "prompt$ .*"})
+
+    async def check():
+        serve_app, url = serve(InputRecordingApp())
+        serve_app.targets["normal"]["vendor"] = "fixture-vendor"
+        assert "prompt_pattern" not in serve_app.targets["normal"]
+        app = TsbTuiApp(url)
+        async with app.run_test(size=size) as pilot:
+            screen = await key_login(pilot, app, wait_until)
+            sid, = named_sessions(url, serve_app, "normal")
+            await open_here(app, pilot, wait_until, sid)
+            slot = screen.slot_for(sid)
+            emit_live_output(serve_app, serve_app.sessions[sid], b"prompt$ ls")
+            await wait_until(pilot, lambda: 0 in _mark_rows(slot.canvas), "the prompt row to be marked")
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("size", SIZES)
 def test_an_invalid_pattern_is_ignored_and_named_once_in_the_status_line(serve, wait_until, size):
     async def check():
         serve_app, url = serve(InputRecordingApp())
@@ -288,6 +310,28 @@ def test_an_invalid_pattern_is_ignored_and_named_once_in_the_status_line(serve, 
             await wait_until(pilot, lambda: "prompt pattern ignored" in slot.login_status,
                              "the status line to name the invalid pattern once")
             assert _mark_rows(slot.canvas) == set(), "an invalid pattern marked a row"
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_an_empty_pattern_is_no_detection_and_names_nothing(serve, wait_until, size):
+    """An empty effective pattern detects no prompt, as no pattern does (Storage §3.6: "an empty value means no
+    detection, even with a vendor"): no row is marked and the status line names nothing."""
+    async def check():
+        serve_app, url = serve(InputRecordingApp())
+        serve_app.targets["normal"]["prompt_pattern"] = ""
+        app = TsbTuiApp(url)
+        async with app.run_test(size=size) as pilot:
+            screen = await key_login(pilot, app, wait_until)
+            sid, = named_sessions(url, serve_app, "normal")
+            await open_here(app, pilot, wait_until, sid)
+            slot = screen.slot_for(sid)
+            await wait_until(pilot, lambda: ("GET", "/targets/normal") in {(m, p) for m, p, _b in serve_app.requests},
+                             "the attach to read the target's pattern")
+            emit_live_output(serve_app, serve_app.sessions[sid], b"prompt$ ls\r\nout\r\n")
+            await pilot.pause(0.3)
+            assert "prompt pattern ignored" not in slot.login_status, slot.login_status
+            assert _mark_rows(slot.canvas) == set(), "an empty pattern marked a row"
     asyncio.run(check())
 
 
@@ -463,7 +507,7 @@ def test_a_stale_target_response_marks_nothing(serve, wait_until):
         app = TsbTuiApp(url)
         real = app.client.get_target
         app.client.get_target = lambda tid: {"id": "some-other-target", "type": "ssh",
-                                             "prompt_pattern": "prompt$ .*"}
+                                             "prompt_pattern": "prompt$ .*", "effective_prompt_pattern": "prompt$ .*"}
         async with app.run_test(size=(160, 45)) as pilot:
             screen = await key_login(pilot, app, wait_until)
             sid, = named_sessions(url, serve_app, "normal")
