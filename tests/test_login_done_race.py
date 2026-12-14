@@ -28,8 +28,7 @@ def test_a_login_completing_after_the_screen_was_replaced_does_not_crash(serve, 
             # The login itself succeeded (so the follow-up /auth/me does too); only the screen is gone.
             principal = await asyncio.to_thread(app.client.login, USER, PASSWORD)
             login._on_login_done(principal)  # NoMatches on #password before the fix
-            await pilot.pause(0.2)
-            assert app.username == USER
+            await pilot.pause(0.2)  # no crash; the detached completion changes no app state (see the duplicate-login test)
 
     asyncio.run(check())
 
@@ -63,5 +62,34 @@ def test_a_login_error_arriving_after_the_screen_was_replaced_does_not_crash(ser
             login._on_login_error(ApiError(500, "internal", "me failed"))  # NoMatches before the fix
             login._on_file_login_error(ApiError(401, "unauthenticated", "refused"))
             await pilot.pause()
+
+    asyncio.run(check())
+
+
+def test_a_duplicate_login_completing_after_the_workspace_opened_leaves_the_active_login_alone(
+        serve, wait_until) -> None:
+    async def check() -> None:
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), "the login screen")
+            login = app.screen
+            # Two submits before either completes: the first completion opens the workspace.
+            first = await asyncio.to_thread(app.client.login, USER, PASSWORD)
+            second = await asyncio.to_thread(app.client.login, USER, PASSWORD)
+            login._on_login_done(first)
+            await wait_until(pilot, lambda: not login.is_attached, "the login screen replaced by the workspace")
+            await wait_until(pilot, lambda: bool(app.permissions), "the workspace's permissions")
+            app.permissions = frozenset({"fixture.permission"})
+            username, generation, permissions = app.username, app._login_gen, app.permissions
+            calls: list[object] = []
+            real_call_api = app.call_api
+            app.call_api = lambda fn, *args, **kwargs: (calls.append(fn), real_call_api(fn, *args, **kwargs))[1]
+            login._on_login_done(second)  # the duplicate's completion, on the replaced screen
+            await pilot.pause(0.3)
+            assert app.permissions == permissions
+            assert app.username == username
+            assert app._login_gen == generation
+            assert calls == []
 
     asyncio.run(check())
