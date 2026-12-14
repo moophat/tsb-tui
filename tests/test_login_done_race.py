@@ -160,6 +160,7 @@ def test_a_submit_after_the_login_reply_but_before_the_me_reply_sends_no_second_
             password = login.query_one("#password", Input)
             login.on_input_submitted(Input.Submitted(password, PASSWORD))
             await wait_until(pilot, me_asked.is_set, "the /auth/me request after the login reply")
+            password.value = PASSWORD  # refilled: only the in-flight guard can stop this second submit
             login.on_input_submitted(Input.Submitted(password, PASSWORD))
             await pilot.pause(0.2)
             release_me.set()

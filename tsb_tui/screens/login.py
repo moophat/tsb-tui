@@ -90,7 +90,6 @@ class LoginScreen(Screen):
                           on_done=self._on_login_done, on_error=self._on_login_error)
 
     def _on_login_done(self, principal: dict) -> None:
-        self._login_in_flight = False
         if not self.is_attached:
             return  # a completion on a replaced screen is a duplicate login's; it must not change the active login's state
         # The password never needs to survive a successful login, and a `push_screen` here would
