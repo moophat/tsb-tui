@@ -93,3 +93,38 @@ def test_a_duplicate_login_completing_after_the_workspace_opened_leaves_the_acti
             assert calls == []
 
     asyncio.run(check())
+
+
+def test_a_second_submit_while_a_login_is_in_flight_sends_no_second_login(serve, wait_until) -> None:
+    async def check() -> None:
+        import threading
+
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), "the login screen")
+            login = app.screen
+            login.query_one("#username", Input).value = USER
+            login.query_one("#password", Input).value = PASSWORD
+            sent: list[str] = []
+            release = threading.Event()
+            real_login = app.client.login
+
+            def held_login(username, password):
+                sent.append(username)
+                release.wait(10)  # the reply is held until both submits have happened
+                return real_login(username, password)
+
+            app.client.login = held_login
+            login.on_input_submitted(Input.Submitted(login.query_one("#password", Input), PASSWORD))
+            await wait_until(pilot, lambda: len(sent) == 1, "the first login request")
+            login.on_input_submitted(Input.Submitted(login.query_one("#password", Input), PASSWORD))
+            await pilot.pause(0.2)
+            release.set()
+            await wait_until(pilot, lambda: not login.is_attached, "the login screen replaced by the workspace")
+            await wait_until(pilot, lambda: bool(app.permissions), "the workspace's permissions")
+            await pilot.pause(0.3)
+            assert len(sent) == 1
+            assert app._login_gen == 1
+
+    asyncio.run(check())
