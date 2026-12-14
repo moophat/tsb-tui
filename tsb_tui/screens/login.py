@@ -121,6 +121,8 @@ class LoginScreen(Screen):
         self.app.switch_screen(TerminalScreen())
 
     def _on_login_error(self, exc: ApiError | HttpError | OSError, *, from_file: bool = False) -> None:
+        if not self.is_attached:
+            return  # the screen was replaced before the error arrived: nothing of it is left to update
         self.query_one("#login-button", Button).disabled = False
         message = exc.message if isinstance(exc, ApiError) else str(exc)
         if from_file:

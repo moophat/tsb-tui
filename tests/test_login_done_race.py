@@ -47,3 +47,21 @@ def test_a_login_completing_on_the_screen_clears_the_password(serve, wait_until)
             assert box.value == ""
 
     asyncio.run(check())
+
+
+def test_a_login_error_arriving_after_the_screen_was_replaced_does_not_crash(serve, wait_until) -> None:
+    async def check() -> None:
+        from tsb_contract_client import ApiError
+
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), "the login screen")
+            login = app.screen
+            await app.switch_screen(Screen())
+            await wait_until(pilot, lambda: not login.is_attached, "the login screen gone")
+            login._on_login_error(ApiError(500, "internal", "me failed"))  # NoMatches before the fix
+            login._on_file_login_error(ApiError(401, "unauthenticated", "refused"))
+            await pilot.pause()
+
+    asyncio.run(check())
