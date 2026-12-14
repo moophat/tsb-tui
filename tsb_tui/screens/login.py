@@ -88,7 +88,10 @@ class LoginScreen(Screen):
         # The password never needs to survive a successful login, and a `push_screen` here would
         # leave this screen (and the password still sitting in its Input) on the stack underneath
         # New Session — `switch_screen` replaces it instead.
-        self.query_one("#password", Input).value = ""
+        # The completion can arrive after this screen was replaced; `query` (not `query_one`) then finds nothing,
+        # and the Input went with the screen.
+        for box in self.query("#password"):
+            box.value = ""
         # Read back by screens/new_session.py to tell this principal's own connections apart
         # from ones GET /sessions lists for others (Contract §12: the choice is never guessed).
         self.app.username = principal["username"]
