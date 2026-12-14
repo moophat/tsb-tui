@@ -333,10 +333,17 @@ class NewSessionScreen(Screen):
             self._show_type()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
-        """`⏎` in the filter is the open press on the highlighted row. Enter on any other focused control belongs to
-        that control, so this handler runs only for the filter."""
+        """`⏎` in the filter is the open press on the highlighted row. In the username it moves to the password; in
+        the password it is the Create session press (same path and refusals as the button) once a login is typed."""
         if event.input.id == "new-session-filter":
             self.action_act_row()
+        elif event.input.id == "login-user":
+            event.stop()
+            self.query_one("#login-password", Input).focus()
+        elif event.input.id == "login-password":
+            event.stop()
+            if self._typed_login():
+                self.query_one("#create-button", Button).press()
 
     def _follow_selection(self) -> None:
         """The highlight follows the entity: a filter that leaves rows puts the mark on the first match. The
