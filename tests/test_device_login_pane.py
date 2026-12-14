@@ -543,7 +543,7 @@ def test_login_ended_during_attachment_ends_at_login(wait_until, monkeypatch, cl
     asyncio.run(check())
 
 
-def test_account_device_login_ended_close_4017(serve, wait_until):
+def test_device_login_pane_close_4017_sends_no_later_request(serve, wait_until):
     """A device login whose socket closes 4017 with no result frame returns to Login and stays there: no further
     request of any kind (no device-login create, no attach ticket, no new socket) follows (conventions V3)."""
     from tsbc import _serve

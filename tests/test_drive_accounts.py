@@ -164,6 +164,13 @@ def test_account_device_login_ended_close_4017(serve, wait_until):
             assert not pane.connected
             assert not any(event["ev"] == "device_login_result" for event in events)
             assert not server.sessions
+            # Nothing is asked of the core after the close: no device-login request, no ticket mint, no new socket.
+            requests_at_close = list(server.requests)
+            attaches_at_close = getattr(server, "attaches", None)
+            for _ in range(60):
+                await pilot.pause(0.01)
+            assert list(server.requests) == requests_at_close, "a request followed the 4017 close"
+            assert getattr(server, "attaches", None) == attaches_at_close
     asyncio.run(check())
 
 
