@@ -126,7 +126,8 @@ def test_account_login_ended_close_4017(serve, tmp_path):
     asyncio.run(check())
 
 
-def test_account_device_login_ended_close_4017(serve, wait_until):
+def test_account_device_login_ended_close_4017(serve, wait_until, monkeypatch):
+    from device_login_support import watch_sockets
     from textual.widgets import Input
     from workspace_support import fixture_login, open_new_session
 
@@ -158,6 +159,8 @@ def test_account_device_login_ended_close_4017(serve, wait_until):
             await wait_until(pilot, lambda: pane.prompt is not None, "device prompt")
             events = []
             pane._emit = events.append
+            opens = watch_sockets(monkeypatch, app)
+            baseline = len(server.requests)  # before the act that causes the close, so nothing sent after it is missed
             app.client.set_account_password(_serve.USER, SECRET)
             await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), "account-ended login")
             assert pane.login.close_code == 4017
@@ -165,12 +168,13 @@ def test_account_device_login_ended_close_4017(serve, wait_until):
             assert not any(event["ev"] == "device_login_result" for event in events)
             assert not server.sessions
             # Nothing is asked of the core after the close: no device-login request, no ticket mint, no new socket.
-            requests_at_close = list(server.requests)
-            attaches_at_close = getattr(server, "attaches", None)
+            # The window covers any delayed reattach: watch_sockets shrinks the pump's delays to 1 ms, so 0.6 s is
+            # hundreds of times what a scheduled retry needs.
             for _ in range(60):
                 await pilot.pause(0.01)
-            assert list(server.requests) == requests_at_close, "a request followed the 4017 close"
-            assert getattr(server, "attaches", None) == attaches_at_close
+            after = [(m, path) for m, path, _ in server.requests[baseline:]]
+            assert after == [("POST", f"/accounts/{_serve.USER}/password")], after
+            assert opens == [], "a socket was opened after the 4017 close"
     asyncio.run(check())
 
 

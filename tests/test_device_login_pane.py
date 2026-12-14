@@ -543,7 +543,8 @@ def test_login_ended_during_attachment_ends_at_login(wait_until, monkeypatch, cl
     asyncio.run(check())
 
 
-def test_device_login_pane_close_4017_sends_no_later_request(serve, wait_until):
+def test_device_login_pane_close_4017_sends_no_later_request(serve, wait_until, monkeypatch):
+    from device_login_support import watch_sockets
     """A device login whose socket closes 4017 with no result frame returns to Login and stays there: no further
     request of any kind (no device-login create, no attach ticket, no new socket) follows (conventions V3)."""
     from tsbc import _serve
@@ -577,17 +578,19 @@ def test_device_login_pane_close_4017_sends_no_later_request(serve, wait_until):
             await wait_until(pilot, lambda: pane.prompt is not None, "device prompt")
             events = []
             pane._emit = events.append
+            opens = watch_sockets(monkeypatch, app)
+            baseline = len(server.requests)  # before the act that causes the close, so nothing sent after it is missed
             app.client.set_account_password(_serve.USER, "canary-account-password-7462")
             await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), "account-ended login")
             assert pane.login.close_code == 4017
             assert not any(event["ev"] == "device_login_result" for event in events)
-            # Everything the client asked of the core by now; nothing may be added to it, and no session or socket opens.
-            requests_at_close = list(server.requests)
-            sockets_at_close = getattr(server, "attaches", None)
+            # The window covers any delayed reattach: watch_sockets shrinks the pump's delays to 1 ms, so 0.6 s is
+            # hundreds of times what a scheduled retry needs.
             for _ in range(60):
                 await pilot.pause(0.01)
-            assert list(server.requests) == requests_at_close, "a request followed the 4017 close"
-            assert getattr(server, "attaches", None) == sockets_at_close
+            after = [(m, path) for m, path, _ in server.requests[baseline:]]
+            assert after == [("POST", f"/accounts/{_serve.USER}/password")], after
+            assert opens == [], "a socket was opened after the 4017 close"
             assert not server.sessions
             assert isinstance(app.screen, LoginScreen)
     asyncio.run(check())
