@@ -128,3 +128,43 @@ def test_a_second_submit_while_a_login_is_in_flight_sends_no_second_login(serve,
             assert app._login_gen == 1
 
     asyncio.run(check())
+
+
+def test_a_submit_after_the_login_reply_but_before_the_me_reply_sends_no_second_login(serve, wait_until) -> None:
+    async def check() -> None:
+        import threading
+
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), "the login screen")
+            login = app.screen
+            login.query_one("#username", Input).value = USER
+            login.query_one("#password", Input).value = PASSWORD
+            sent: list[str] = []
+            me_asked = threading.Event()
+            release_me = threading.Event()
+            real_login, real_me = app.client.login, app.client.me
+
+            def counted_login(username, password):
+                sent.append(username)
+                return real_login(username, password)
+
+            def held_me(*args, **kwargs):
+                me_asked.set()
+                release_me.wait(10)  # the /auth/me reply is held: the login itself has already answered
+                return real_me(*args, **kwargs)
+
+            app.client.login = counted_login
+            app.client.me = held_me
+            password = login.query_one("#password", Input)
+            login.on_input_submitted(Input.Submitted(password, PASSWORD))
+            await wait_until(pilot, me_asked.is_set, "the /auth/me request after the login reply")
+            login.on_input_submitted(Input.Submitted(password, PASSWORD))
+            await pilot.pause(0.2)
+            release_me.set()
+            await wait_until(pilot, lambda: not login.is_attached, "the login screen replaced by the workspace")
+            await pilot.pause(0.3)
+            assert len(sent) == 1
+
+    asyncio.run(check())
