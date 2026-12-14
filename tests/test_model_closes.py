@@ -392,6 +392,32 @@ def test_account_close_never_reattaches_reads_no_record_and_goes_login():
     assert close_outcome(4998) == close_outcome(4010)
 
 
+def test_close_4017_unknown_to_an_older_client_reads_as_4010(monkeypatch):
+    """An older client has no 4017 row: the close reads as an unknown 4xxx, which is 4010, so the pump takes the
+    session-closed path exactly as for 4010 and does not reattach (conventions V3)."""
+    from tsb_tui.model import attachment
+
+    monkeypatch.delitem(attachment._CLOSE_TABLE, 4017)
+    assert close_outcome(4017) == close_outcome(CLOSE_KILLED)
+
+    async def run(code):
+        client = FakeClient([FakeAttachment(close_code=code)])
+        logins: list[bool] = []
+        pump = AttachmentPump(client, "sess-1", sink=lambda *_: None,
+                              hooks=PumpHooks(on_login_needed=lambda: logins.append(True)), sleep=_no_sleep)
+        await pump.start()
+        await pump.wait_closed()
+        return client, pump, logins
+
+    old_client, old_pump, old_logins = asyncio.run(run(4017))
+    ref_client, ref_pump, ref_logins = asyncio.run(run(CLOSE_KILLED))
+    assert old_pump.state.close == ref_pump.state.close
+    assert old_pump.state.close.show == "ended_killed"
+    assert old_client.attempts == ref_client.attempts == 1
+    assert old_pump.reattach_attempts == ref_pump.reattach_attempts == 0
+    assert old_logins == ref_logins == []
+
+
 def _login_pump(client: FakeClient) -> tuple[AttachmentPump, list[bool]]:
     """A pump that records every `on_login_needed` call, with no wall clock."""
     logins: list[bool] = []

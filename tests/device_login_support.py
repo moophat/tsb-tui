@@ -74,3 +74,37 @@ async def answer(pane, pilot, wait_until, value="", *, remember=False):
     await pane.send_answers()
     assert all(box.value == "" for box in boxes), "a sent answer remains in a widget"
     await pilot.pause()
+
+
+def watch_sockets(monkeypatch, app):
+    """Count every WebSocket the client opens from here on, by wrapping the two openers the TUI uses (the device-login
+    socket and the session attach) and delegating. The fixture server records neither in its `requests`.
+
+    Any reattach the code could schedule is made immediate: the pump's backoff and steady delays are forced to 1 ms, so a
+    reattach scheduled after a close lands within a few loop turns and a short observation window covers it."""
+    from tsb_contract_client import AsyncDeviceLogin
+
+    from tsb_tui.model import attachment
+
+    opens = []
+    real_open = AsyncDeviceLogin.open
+    real_attach = type(app.client).async_attach
+
+    async def counting_open(*args, **kwargs):
+        opens.append("device_login")
+        return await real_open(*args, **kwargs)
+
+    async def counting_attach(self, *args, **kwargs):
+        opens.append("attach")
+        return await real_attach(self, *args, **kwargs)
+
+    real_init = attachment.AttachmentPump.__init__
+
+    def fast_init(self, *args, **kwargs):
+        kwargs.update(backoff_ms=(1,), steady_ms=1)
+        real_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(AsyncDeviceLogin, "open", counting_open)
+    monkeypatch.setattr(type(app.client), "async_attach", counting_attach)
+    monkeypatch.setattr(attachment.AttachmentPump, "__init__", fast_init)
+    return opens

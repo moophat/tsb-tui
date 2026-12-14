@@ -543,6 +543,59 @@ def test_login_ended_during_attachment_ends_at_login(wait_until, monkeypatch, cl
     asyncio.run(check())
 
 
+def test_device_login_pane_close_4017_sends_no_later_request(serve, wait_until, monkeypatch):
+    from device_login_support import watch_sockets
+    """A device login whose socket closes 4017 with no result frame returns to Login and stays there: no further
+    request of any kind (no device-login create, no attach ticket, no new socket) follows (conventions V3)."""
+    from tsbc import _serve
+    from workspace_support import fixture_login, open_new_session
+
+    from tsb_tui.app import TsbTuiApp
+    from tsb_tui.screens.login import LoginScreen
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(140, 40)) as pilot:
+            workspace = await fixture_login(app, pilot)
+            await wait_until(pilot, lambda: any(row.id == "normal" for row in app.workspace().targets.rows),
+                             "the inventory")
+            dialog = await open_new_session(app, pilot)
+            dialog.query_one("#new-session-filter", Input).value = "normal"
+            await pilot.pause()
+            dialog.query_one("#device-login-start").press()
+            await wait_until(pilot, lambda: workspace.front is not None and workspace.front.device_login is not None,
+                             "device login pane")
+            pane = workspace.front.device_login
+            await wait_until(pilot, lambda: pane.is_mounted, "pane mounted")
+            if pane.query_one("#login-consent").display:
+                pane.query_one("#login-consent").press()
+                await pilot.pause()
+            pane.query_one("#device-user", Input).value = "operator"
+            await pane.submit_user()
+            await wait_until(pilot, lambda: pane.hostkey_pending, "device host key")
+            await pane.answer_hostkey(True)
+            await wait_until(pilot, lambda: pane.prompt is not None, "device prompt")
+            events = []
+            pane._emit = events.append
+            opens = watch_sockets(monkeypatch, app)
+            baseline = len(server.requests)  # before the act that causes the close, so nothing sent after it is missed
+            app.client.set_account_password(_serve.USER, "canary-account-password-7462")
+            await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), "account-ended login")
+            assert pane.login.close_code == 4017
+            assert not any(event["ev"] == "device_login_result" for event in events)
+            # The window covers any delayed reattach: watch_sockets shrinks the pump's delays to 1 ms, so 0.6 s is
+            # hundreds of times what a scheduled retry needs.
+            for _ in range(60):
+                await pilot.pause(0.01)
+            after = [(m, path) for m, path, _ in server.requests[baseline:]]
+            assert after == [("POST", f"/accounts/{_serve.USER}/password")], after
+            assert opens == [], "a socket was opened after the 4017 close"
+            assert not server.sessions
+            assert isinstance(app.screen, LoginScreen)
+    asyncio.run(check())
+
+
 def test_transport_failure_during_attachment_keeps_unattached_path(wait_until, monkeypatch):
     from tsb_tui._transport import ConnectionClosed
     from tsb_tui.screens import device_login
