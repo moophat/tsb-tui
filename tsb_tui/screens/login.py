@@ -17,6 +17,8 @@ from ..file_login import login_from_file
 class LoginScreen(Screen):
     """The one screen that does not yet have a logged-in client behind it."""
 
+    _login_in_flight = False
+
     def compose(self) -> ComposeResult:
         with Vertical(id="login-panel"):
             yield Static("tsb-tui — log in", id="login-title")
@@ -68,6 +70,8 @@ class LoginScreen(Screen):
             self._attempt_login()
 
     def _attempt_login(self) -> None:
+        if self._login_in_flight:
+            return  # a second submit (Enter after a paste, a double click) sends nothing and changes nothing on the form
         error = self.query_one("#login-error", Static)
         if self.app.signing_out:
             # While a sign-out runs, no login can begin inside it: a submit is refused, and the
@@ -80,15 +84,21 @@ class LoginScreen(Screen):
             error.update("username and password are both required")
             return
         error.update("")
+        self._login_in_flight = True
         self.query_one("#login-button", Button).disabled = True
         self.app.call_api(self.app.client.login, username, password,
                           on_done=self._on_login_done, on_error=self._on_login_error)
 
     def _on_login_done(self, principal: dict) -> None:
+        if not self.is_attached:
+            return  # a completion on a replaced screen is a duplicate login's; it must not change the active login's state
         # The password never needs to survive a successful login, and a `push_screen` here would
         # leave this screen (and the password still sitting in its Input) on the stack underneath
         # New Session — `switch_screen` replaces it instead.
-        self.query_one("#password", Input).value = ""
+        # The completion can arrive after this screen was replaced; `query` (not `query_one`) then finds nothing,
+        # and the Input went with the screen.
+        for box in self.query("#password"):
+            box.value = ""
         # Read back by screens/new_session.py to tell this principal's own connections apart
         # from ones GET /sessions lists for others (Contract §12: the choice is never guessed).
         self.app.username = principal["username"]
@@ -118,6 +128,9 @@ class LoginScreen(Screen):
         self.app.switch_screen(TerminalScreen())
 
     def _on_login_error(self, exc: ApiError | HttpError | OSError, *, from_file: bool = False) -> None:
+        self._login_in_flight = False
+        if not self.is_attached:
+            return  # the screen was replaced before the error arrived: nothing of it is left to update
         self.query_one("#login-button", Button).disabled = False
         message = exc.message if isinstance(exc, ApiError) else str(exc)
         if from_file:
