@@ -1705,3 +1705,101 @@ def test_the_form_buttons_draw_their_labels(serve, wait_until, screen_text, size
                 row = screen_text(app).splitlines()[region.y]
                 assert label in row[region.x:region.right], (name, region, row)
     asyncio.run(check())
+
+
+def test_one_click_on_save_sends_the_pattern_typed_in_the_focused_input(serve, wait_until, monkeypatch):
+    """A person who types the own pattern and then clicks Save with the pointer gets the save on that one click.
+    Today the pattern input is two rows tall while focused and one when blurred, so the mouse-down on Save blurs it,
+    the buttons move up a row, and the mouse-up lands beside the button: no click, no write (issue 197, item 1)."""
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        server, url = serve()
+        seed_shared(url, "following", vendor="fixture-vendor")
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            _screen, view = await open_targets(app, pilot, wait_until)
+            form = await open_editor(app, pilot, wait_until, view, "following")
+            await vendor_ready(form, pilot, wait_until)
+            form.query_one("#target-prompt").focus()
+            await pilot.pause()
+            await pilot.press("down", "space", "tab", *"^lab#$")  # Own pattern, then the typed text, input focused
+            await wait_until(pilot, lambda: form.query_one("#target-prompt-pattern", Input).value == "^lab#$",
+                             "the typed pattern", timeout_s=TARGET_FORM_WAIT_S)
+            await pilot.pause()
+            assert form.focused is form.query_one("#target-prompt-pattern", Input)
+            await pilot.click("#target-save")
+            await wait_for_target_workers(app, pilot, "one click on Save")
+            assert posted(server, "PUT", "/targets/following"), "one click on Save sent nothing"
+            assert last_body(server, "PUT", "/targets/following")["prompt_pattern"] == "^lab#$"
+    asyncio.run(check())
+
+
+def test_a_focused_input_keeps_its_height_and_shows_focus_without_a_border(serve, wait_until):
+    """Focus never moves the form's layout: every Input is one row, focused or not, with no border, and the focused
+    one is told apart by its background."""
+    async def check():
+        _, url = serve()
+        seed_shared(url, "t")
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            _screen, view = await open_targets(app, pilot, wait_until)
+            form = await open_editor(app, pilot, wait_until, view, "t")
+            await vendor_ready(form, pilot, wait_until)
+            for field in [w for w in form.focus_chain if isinstance(w, Input)]:
+                other = form.query_one("#target-save", Button)
+                other.focus()
+                await pilot.pause()
+                blurred = (field.region.height, field.styles.border.top[0], field.rich_style.bgcolor)
+                field.focus()
+                await pilot.pause()
+                assert field.region.height == 1 and field.styles.border.top[0] == "", field.id
+                assert field.rich_style.bgcolor != blurred[2], f"{field.id}: focus shows no cue"
+                assert blurred[0] == 1, field.id
+    asyncio.run(check())
+
+
+def test_enter_in_the_pattern_field_moves_to_the_next_field_without_saving(serve, wait_until):
+    async def check():
+        server, url = serve()
+        mine = seed_target(url, _serve.USER, {"type": "ssh", "host": "mine.example",
+                                              "share": [_serve.USER], "prompt_pattern": "old#"})["id"]
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            _screen, view = await open_targets(app, pilot, wait_until)
+            await select_target(view, pilot, wait_until, mine)
+            await pilot.press("e")
+            await wait_for_target_workers(app, pilot, "own editor")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "own editor",
+                             timeout_s=TARGET_FORM_WAIT_S)
+            form = app.screen
+            await vendor_ready(form, pilot, wait_until)
+            form.query_one("#target-prompt-pattern", Input).focus()
+            await pilot.pause()
+            await pilot.press("enter")
+            await wait_for_target_workers(app, pilot, "enter")
+            assert form.focused is form.query_one("#target-share", Input)
+            assert not posted(server, "PUT", f"/targets/{mine}")
+            assert isinstance(app.screen, TargetFormScreen)
+    asyncio.run(check())
+
+
+def test_enter_in_the_last_field_presses_save(serve, wait_until, monkeypatch):
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        server, url = serve()
+        seed_shared(url, "t", vendor="fixture-vendor", prompt_pattern="old#")
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, view = await open_targets(app, pilot, wait_until)
+            form = await open_editor(app, pilot, wait_until, view, "t")
+            await vendor_ready(form, pilot, wait_until)
+            field = form.query_one("#target-prompt-pattern", Input)
+            field.focus()
+            await pilot.pause()
+            field.value = "^lab#$"
+            await pilot.press("enter")  # a shared target's pattern is the last field before the buttons
+            await back_on(app, pilot, wait_until, screen, form, "enter in the last field")
+            assert last_body(server, "PUT", "/targets/t")["prompt_pattern"] == "^lab#$"
+    asyncio.run(check())

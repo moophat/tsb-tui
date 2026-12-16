@@ -94,6 +94,9 @@ class TargetFormScreen(ModalScreen[dict | None]):
                                         border: round $frame; padding: 0 1; }
     # The inputs are compacted to their content height; past 24 rows the panel scrolls, no control clipped.
     TargetFormScreen Input { height: 1; margin: 0; border: none; }
+    # Focus takes no space: a border or a height change would move the buttons between a click's press and release.
+    TargetFormScreen Input:focus, TargetFormScreen Input.-invalid:focus { height: 1; border: none !important;
+                                                                          background-tint: $accent 30%; }
     TargetFormScreen Horizontal { height: auto; }
     TargetFormScreen Horizontal > Vertical { width: 1fr; height: auto; }
     TargetFormScreen #target-form-panel > Vertical { height: auto; }
@@ -545,6 +548,16 @@ class TargetFormScreen(ModalScreen[dict | None]):
             self._enter_prompt((event.pressed.id or "").removeprefix("target-prompt-"))
         else:
             self.query_one("#target-account").display = event.pressed.id == "target-ssh"
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        """Enter in a field moves to the next field; in the last one before the buttons it is the Save press."""
+        event.stop()
+        fields = [field for field in self.focus_chain if isinstance(field, Input)]
+        following = fields[fields.index(event.input) + 1:] if event.input in fields else []
+        if following:
+            following[0].focus()
+        else:
+            self.query_one("#target-save", Button).press()
 
     def share_list(self) -> list[str]:
         """The caller, then each comma-separated name typed beside them; an empty entry is refused, as a tag is."""
