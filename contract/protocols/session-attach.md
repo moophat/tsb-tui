@@ -54,7 +54,7 @@
 - **R5 — the viewport is information.** An attach MUST NOT change the target's size or the record's `cols`/`rows`,
   whoever attaches and whatever `cols`/`rows` it reports (ws-frames `attach`). Owed: `C2/token-move-no-resize` grades a hand-off and a take-over only.
 - **R6 — `attached`.** The core MUST send `attached` with this client's `client_id` and the closed record, naming
-  this client in `control_holder` when this attach gave it the token, and the record MUST read `live`
+  this client in `control_holder` when this attach gave it the token (the owner or a principal holding `session.join.rw` on the target is eligible), and the record MUST read `live`
   (`C2/attach-ok-bytes-roundtrip`, e0 live, whose run validates frames against `C2/ws-frames-shape-v0.3`, e2;
   `C2/token-escrow-after-restart`, e1 reference).
 - **R7 — prefix, dump, live (E2).** For a PTY `shell` session the core MUST send `prefix`, then exactly one binary

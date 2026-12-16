@@ -1,0 +1,169 @@
+{
+  "seam": "C1",
+  "name": "profile-unauthenticated-401",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "live",
+  "description": "**refused:** all six operations without a cookie → 401 `unauthenticated` Schemas: `Error`. Provider behavior is owed; these instances grade shapes only.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/profile",
+          "as": "none"
+        },
+        "expect": {
+          "status": 401,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "example": {
+            "error": {
+              "code": "unauthenticated",
+              "message": "the request is refused"
+            }
+          },
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "unauthenticated"
+            }
+          ]
+        }
+      },
+      {
+        "http": {
+          "method": "PUT",
+          "path": "/profile",
+          "as": "none",
+          "invalid_body": true
+        },
+        "expect": {
+          "status": 401,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "example": {
+            "error": {
+              "code": "unauthenticated",
+              "message": "the request is refused"
+            }
+          },
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "unauthenticated"
+            }
+          ]
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/pictures",
+          "as": "none"
+        },
+        "expect": {
+          "status": 401,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "example": {
+            "error": {
+              "code": "unauthenticated",
+              "message": "the request is refused"
+            }
+          },
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "unauthenticated"
+            }
+          ]
+        }
+      },
+      {
+        "http": {
+          "method": "POST",
+          "path": "/pictures",
+          "as": "none",
+          "invalid_body": true
+        },
+        "expect": {
+          "status": 401,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "example": {
+            "error": {
+              "code": "unauthenticated",
+              "message": "the request is refused"
+            }
+          },
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "unauthenticated"
+            }
+          ]
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/pictures/pic-aaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "as": "none"
+        },
+        "expect": {
+          "status": 401,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "example": {
+            "error": {
+              "code": "unauthenticated",
+              "message": "the request is refused"
+            }
+          },
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "unauthenticated"
+            }
+          ]
+        }
+      },
+      {
+        "http": {
+          "method": "DELETE",
+          "path": "/pictures/pic-aaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "as": "none"
+        },
+        "expect": {
+          "status": 401,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "example": {
+            "error": {
+              "code": "unauthenticated",
+              "message": "the request is refused"
+            }
+          },
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "unauthenticated"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

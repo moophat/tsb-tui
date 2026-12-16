@@ -1,0 +1,43 @@
+{
+  "seam": "C1",
+  "name": "profile-no-echo",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "a canary value in a blob and a canary byte run in a picture never appear in the log, the audit file or any error; no error names a path Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "invalid_request",
+            "message": "the request is refused"
+          }
+        },
+        "note": "422 invalid_request; a canary value in a blob and a canary byte run in a picture never appear in the log, the audit file or any error; no error names a path Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests."
+      },
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "internal_error",
+            "message": "the request is refused"
+          }
+        },
+        "note": "500 internal_error; a canary value in a blob and a canary byte run in a picture never appear in the log, the audit file or any error; no error names a path Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests."
+      }
+    ]
+  }
+}

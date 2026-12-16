@@ -45,6 +45,7 @@ from typing import Any
 
 from . import _wsframe as wf
 from ._serve_import import ImportMixin
+from ._serve_profile import ProfileMixin, canonical, profile_route
 from ._serve_vault import VaultMixin
 from ._timefmt import rfc3339_ns
 
@@ -374,9 +375,18 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        profile = profile_route(self.path) and hasattr(app, "profile_limits")
+        ignored_body = profile and method == "DELETE"
         limit = MAX_IMPORT_BODY if urllib.parse.urlsplit(self.path).path == "/target-imports" else MAX_BODY
+        if profile:
+            limits = app.profile_limits
+            limit = (6 * limits["frontend_max_bytes"] + 1024 if urllib.parse.urlsplit(self.path).path == "/profile"
+                     else limits["picture_max_bytes"])
         try:
             length = int(headers.get("content-length", "0") or 0)
+            if ignored_body:
+                self.close_connection = True  # the ignored bytes are not another request
+                length = 0
             if not 0 <= length <= limit:
                 raise ValueError("out of range")
         except ValueError:
@@ -388,7 +398,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         else:
             raw = self.rfile.read(length) if length else b""
             try:
-                body = json.loads(raw) if raw else None
+                body = raw if profile else json.loads(raw) if raw else None
             except ValueError:  # includes UnicodeDecodeError
                 if not _account_write(method, self.path):
                     self._reject("the request body is not JSON", self.path)
@@ -397,14 +407,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if static is not None and method == "GET" and not self.path.startswith(("/auth", "/sessions",
                                                                                "/targets", "/accounts", "/healthz",
                                                                                "/alerts", "/ws/")) \
-                and self._serve_static(static):
+                and not profile and self._serve_static(static):
             return
         status, extra, reply = app.http(method, self.path, headers, body)
         if hasattr(reply, "__next__"):  # a body sent as it is produced, with no length: a stream
             self._stream(status, extra, reply)
             return
         raw_body = isinstance(reply, bytes)  # an app's own body, its Content-Type among its headers
-        data = reply if raw_body else b"" if reply is None else json.dumps(reply).encode("utf-8")
+        data = (reply if raw_body else b"" if reply is None else canonical(reply) if profile
+                else json.dumps(reply).encode("utf-8"))
         self.send_response(status)
         for key, value in extra:
             self.send_header(key, value)
@@ -419,7 +430,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         data = json.dumps({"error": {"code": "invalid_request", "message": message}}).encode("utf-8")
         self.send_response(422)
         self.send_header("Content-Type", "application/json")
-        if urllib.parse.urlsplit(path).path == "/target-imports":
+        if urllib.parse.urlsplit(path).path == "/target-imports" or profile_route(path):
             self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -495,7 +506,7 @@ class StubServer:
         self.httpd.server_close()
 
 
-class ServeApp(ImportMixin, VaultMixin, App):
+class ServeApp(ProfileMixin, ImportMixin, VaultMixin, App):
     """The served app: the stub core's C1/C2 behaviour, minus the test-only `BUGS` toggles, plus
     scenario preamble dumps chosen by `target_id`."""
 
@@ -529,6 +540,7 @@ class ServeApp(ImportMixin, VaultMixin, App):
         self.audit_events: list[dict] = []
         self.id_key = secrets.token_bytes(32)
         self.import_init()
+        self.profile_init()
         # The stub's stand-in for the core's visibility gate (the core's own gate is graded against the
         # core): ids here are invisible to every principal, so GET /targets never lists them nor names
         # one in a cursor. Empty by default, as every logged-in principal sees every target.
@@ -692,6 +704,9 @@ class ServeApp(ImportMixin, VaultMixin, App):
     # -- HTTP --
 
     def preflight(self, method: str, path: str, headers: dict[str, str]):
+        profile = self.profile_preflight(method, path, headers)
+        if profile is not None:
+            return profile
         url = urllib.parse.urlsplit(path)
         path_only = url.path
         importing = method == "POST" and path_only == "/target-imports"
@@ -723,6 +738,8 @@ class ServeApp(ImportMixin, VaultMixin, App):
 
     def http(self, method, path, headers, body):
         with self.lock:
+            if profile_route(path):
+                return self.profile_http(method, path, headers, body)
             clean_path = urllib.parse.urlsplit(path).path
             if ((method == "POST" and clean_path == "/target-imports")
                     or (method in ("POST", "PUT", "DELETE")
@@ -1414,10 +1431,14 @@ class ServeApp(ImportMixin, VaultMixin, App):
         """GET /sessions/{id}/output?before_seq=N&max_bytes=M (C1 decision 3, D13).
 
         The caller has already checked `_may_attach`, the one rule pages share with ticket minting.
+        Every answer here carries the three flag headers, true or false (scroll-control rule 5). The
+        stub's frames all start at ground and none is lost, so Gap and No-Ground are always false; the
+        no-ground answer, which leaves TSB-Page-More out, never arises here.
         """
+        flags = [("TSB-Page-Gap", "false"), ("TSB-Page-No-Ground", "false")]
         if sess["state"] in ENDED:
             return 200, [("Content-Type", "application/octet-stream"),
-                         ("TSB-Page-More", "false")], b""
+                         ("TSB-Page-More", "false"), *flags], b""
         # An omitted cursor means the latest output: the exclusive bound sits above the newest seq
         # (next_seq + 1), so the newest frame is included (C1 decision 3).
         before = int(query.get("before_seq", [str(sess["next_seq"] + 1)])[0])
@@ -1425,7 +1446,7 @@ class ServeApp(ImportMixin, VaultMixin, App):
         frames = [(seq, data) for seq, data in sess["output"] if seq < before]
         if not frames:
             return 200, [("Content-Type", "application/octet-stream"),
-                         ("TSB-Page-More", "false")], b""
+                         ("TSB-Page-More", "false"), *flags], b""
         # Whole output frames only (C1 decision 3). Select the frames immediately below the cursor,
         # walking backward from the latest, so a byte-limited page returns the newest output (not the
         # oldest); reverse for the response body so bytes stay in seq order.
@@ -1441,7 +1462,7 @@ class ServeApp(ImportMixin, VaultMixin, App):
         headers = [("Content-Type", "application/octet-stream"),
                    ("TSB-Page-First-Seq", str(chosen[0][0])),
                    ("TSB-Page-Last-Seq", str(chosen[-1][0])),
-                   ("TSB-Page-More", more)]
+                   ("TSB-Page-More", more), *flags]
         return 200, headers, body
 
     def _remove_client(self, user: str, sess: dict, client_id: str):

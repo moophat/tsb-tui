@@ -37,8 +37,8 @@
 
 1\. **Rights that end while attached**. A client attached when a reload removes its right to join, or the
    keyboard holder when it loses `session.join.rw`, keeps watching and perhaps typing until it leaves. The `clients`
-   frame, which carries `may_control` ("the client's principal holds session.join.rw", ws-frames `clients`), goes out
-   on attach, detach and removal only, not on a reload. The verifier's options: **(a)** on reload, close a client that
+   frame, which carries `may_control` (the principal is the owner or holds `session.join.rw` on the target, ws-frames `clients`), goes out
+   on attach, detach and removal only, not on a reload. Removing a join right never removes the owner's `may_control`. The verifier's options: **(a)** on reload, close a client that
    may no longer join with 4003, and move the keyboard off a holder that lost `session.join.rw`, with a `token` reason
    the contract names and `clients` updating `may_control`; **(b)** rights are checked at attach only, and the contract
    says so. The verifier recommends (a), matching the alert stream. Not ruled.

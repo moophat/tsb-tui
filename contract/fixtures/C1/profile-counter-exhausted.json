@@ -1,0 +1,33 @@
+{
+  "seam": "C1",
+  "name": "profile-counter-exhausted",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U5",
+      "test": "core"
+    }
+  ],
+  "description": "**refused:** a counter at 2^53 − 1 → write 500 `profile_unreadable`, nothing written Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "profile_unreadable",
+            "message": "the request is refused"
+          }
+        },
+        "note": "**refused:** a counter at 2^53 − 1 → write 500 `profile_unreadable`, nothing written"
+      }
+    ]
+  }
+}

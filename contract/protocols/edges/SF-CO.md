@@ -9,10 +9,10 @@ catalogue is an index: behaviour stays in the protocol documents (`../<ID>.md`) 
 | **Edge** | SF-CO |
 | **Ends** | SF (surface: TUI, web, desktop, any API client; external) ↔ CO (core; process) |
 | **Seams** | C1 (REST), C2 (WebSocket frames); C7 (vault) from E4 |
-| **Transports** | HTTPS REST (JSON); the WebSocket (`GET /ws/attach`); server-sent events over HTTPS (`GET /alerts`) |
+| **Transports** | HTTPS REST (JSON, and raw picture bytes on POST /pictures and GET /pictures/{id}); the WebSocket (`GET /ws/attach`); server-sent events over HTTPS (`GET /alerts`) |
 | **nginx** | terminates TLS and passes traffic through; it is not an edge end (README, component codes) |
 | **Contract** | `contract/openapi/tsb.openapi.json`, `contract/schemas/ws-frames.schema.json`, in this release |
-| **Protocols using it** | 29: account-administration, target-import, target-write, operator-alerts, session-open, session-end-from-outside, session-end-by-tsb, session-countdown, session-attach, typing-ownership, client-remove, session-detach, session-list, scroll-control, quiet-prompt, core-restart, data-socket-redial, grid-restore, byte-relay, config-reload, reattach-handshake, login, stale-screen, size-control, inventory-list, vault-unlock, device-trust, vault-lock, screen-lock |
+| **Protocols using it** | 31: profile-settings, profile-pictures, account-administration, target-import, target-write, operator-alerts, session-open, session-end-from-outside, session-end-by-tsb, session-countdown, session-attach, typing-ownership, client-remove, session-detach, session-list, scroll-control, quiet-prompt, core-restart, data-socket-redial, grid-restore, byte-relay, config-reload, reattach-handshake, login, stale-screen, size-control, inventory-list, vault-unlock, device-trust, vault-lock, screen-lock |
 
 "P.n" below means step n of protocol P. "→" in a step cell means that protocol only runs the message on behalf of
 another; the owner is the first protocol listed.
@@ -20,7 +20,7 @@ another; the owner is the first protocol listed.
 ## Transport rules
 
 - **Auth, REST and SSE:** the `tsb_session` cookie (HttpOnly, Secure, SameSite=Strict), held in memory only; no
-  ticket (V10; OpenAPI `securitySchemes.session`; login). Foreign-origin browser writes to login and logout are
+  ticket (V10; OpenAPI `securitySchemes.session`; login). Foreign-origin browser writes to login, logout, PUT /profile, POST /pictures and DELETE /pictures/{id} are
   refused (V10; conventions open item 8).
 - **Auth, WebSocket:** a one-time ticket in the first frame (`attach`), bound to principal and session or, on a device-login socket from Release B (`device_login_attach`), to principal and device login, never in a URL
   and no cookie needed (V10; session-attach.2–5; `ws-frames.schema.json#/x-attach-order`).
@@ -39,16 +39,22 @@ another; the owner is the first protocol listed.
   `session_terminated`, 4014 `removed`, from the vault release 4015 `device_revoked`, and from Release B 4016
   `device_login_ended`, and E4b 4017 `account_login_ended`. 4013 is retired. Client: unknown 4xxx is 4010; no auto-reattach after 4014, 4015, 4016 or 4017 (V3).
 - **Vault bytes:** every byte value a C7 operation carries is padded base64, `device_id` base64url; free text in them
-  (references, labels, device names) is bounded in the schema and rendered as text (conventions, encodings).
+  (references, labels, device names) is bounded in the schema and rendered as text (conventions, encodings). Picture bodies are raw image bytes, never base64.
 
 ## Messages — HTTPS REST
 
-52 operations (`contract/openapi/tsb.openapi.json`): 15 before the vault release, 24 from it, four target-write operations, six E4b account operations, two vendor-template reads, and target import. Direction is SF → CO for the request, CO → SF for the answer.
+58 operations (`contract/openapi/tsb.openapi.json`): 15 before the vault release, 24 from it, four target-write operations, six E4b account operations, two vendor-template reads, target import, and six profile and picture operations. Direction is SF → CO for the request, CO → SF for the answer.
 Statuses come from the protocols' headers. There is no REST resize: a size request is the C2 `resize` frame from the
 keyboard holder (`session-record` `cols`; size-control).
 
 | Method + path (operationId) | Request → answer (schema) | Protocols and steps | Status |
 |---|---|---|---|
+| `GET /profile` (`getProfile`) | → 200 `Profile`; 401, 500 `profile_unreadable` | profile-settings (read) | E5 (published E3) |
+| `PUT /profile` (`putProfile`) | `ProfileWriteRequest` → 200 `ProfileWritten`; 401, 403, 409 (`profile_user_mismatch`, `profile_version_stale`), 413 `profile_too_large`, 415, 422, 500 (`profile_unreadable`; `internal_error`: before the commit the blob is unchanged but the version may have moved, after it the change may have taken effect; re-read before retry) | profile-settings (write) | E5 (published E3) |
+| `GET /pictures` (`listPictures`) | → 200 `PictureList`; 401, 500 `internal_error` | profile-pictures (list) | E5 (published E3) |
+| `POST /pictures` (`uploadPicture`) | query `user`, raw `image/png`, `image/jpeg` or `image/webp` → 201 `Picture`; 401, 403, 409 (`profile_user_mismatch`, `picture_limit_reached`), 413 `picture_too_large`, 415, 422, 500 `internal_error` (may have been stored; list before retry) | profile-pictures (upload) | E5 (published E3) |
+| `GET /pictures/{id}` (`getPicture`) | `If-None-Match` → 200 raw bytes of the stored type, or 304; 401, 404 `picture_not_found` | profile-pictures (read) | E5 (published E3) |
+| `DELETE /pictures/{id}` (`deletePicture`) | → 204; 401, 403, 404 `picture_not_found`, 500 `internal_error` (may be gone; read the id before retry) | profile-pictures (delete) | E5 (published E3) |
 | `GET /accounts` (`listAccounts`) | → `AccountList`; 401, 403 | account-administration.1–2 (read only) | E4b |
 | `POST /accounts` (`createAccount`) | `AccountCreateRequest` → 201 `AccountCreated`; 401, 403, 409 `user_exists`, 422, 500 | account-administration.1–6 | E4b |
 | `POST /accounts/{username}/disable` (`disableAccount`) | → 204 (also already disabled, no audit); 401, 403, 404, 409 `account_self_disable`, 422, 500 | account-administration.1–6 | E4b |

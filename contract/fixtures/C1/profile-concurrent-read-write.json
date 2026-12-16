@@ -1,0 +1,57 @@
+{
+  "seam": "C1",
+  "name": "profile-concurrent-read-write",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**race:** a read racing a write → 200 with the old blob and tag or the new ones, never a mix Schemas: `Profile`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "openapi/tsb.openapi.json#/components/schemas/Profile",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "frontend": {
+            "old": true
+          },
+          "version": "7.dd5bd9926ee66fb5",
+          "user": "fixture-user",
+          "limits": {
+            "frontend_max_bytes": 32768,
+            "pictures_max": 8,
+            "picture_max_bytes": 524288,
+            "picture_max_side_px": 2560
+          }
+        },
+        "note": "Old blob and its tag together."
+      },
+      {
+        "valid": true,
+        "doc": {
+          "frontend": {
+            "new": true
+          },
+          "version": "8.dae0388955e212f5",
+          "user": "fixture-user",
+          "limits": {
+            "frontend_max_bytes": 32768,
+            "pictures_max": 8,
+            "picture_max_bytes": 524288,
+            "picture_max_side_px": 2560
+          }
+        },
+        "note": "New blob and its tag together; never old/new mixed."
+      }
+    ]
+  }
+}

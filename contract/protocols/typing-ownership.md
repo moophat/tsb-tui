@@ -20,8 +20,8 @@
 - **Escrow**: the core holds the control token, `control_holder` null: no attached client may hold it (none is
   attached, or only view-only ones are: session-record `control_holder`), or the owner revoked it (ws-frames
   `handoff`). `control_holder` names only the first cause (Open item 16).
-- **`may_control`**: the client's principal holds `session.join.rw` (session-record `clients`). A
-  **view-only client** does not hold the token; one whose principal holds only `session.join.ro` never gets it
+- **`may_control`**: the client's principal is the session's owner or holds `session.join.rw` on the target (session-record `clients`). A
+  **view-only client** does not hold the token; one whose principal is not the owner and holds only `session.join.ro` never gets it
   (ws-frames `attached`). Roles are conventions V9.
 - **Take-over**: an owner's client taking the token for itself, by typing while not the holder or by `handoff` to its
   own `client_id`. **Auto-release**: N seconds after the owner's last keystroke the token returns to the client
@@ -35,7 +35,7 @@ Steps 15–18 follow every move, whatever caused it. The contract fixes no order
 |---|---|---|---|---|---|---|---|---|
 | 1 | — | CO → CO | — | — | the core | A new session starts with the control token in escrow: the 201's record reads `control_holder` null, and the creating principal is its `owner`. | — | the creator, in the 201 (→ session-open) |
 | 2 | — | CO → CO | — | — | the core | After a broker restart every session's control token is in escrow and no holder is restored; the next attaching client whose `may_control` is true takes it, and `owner` is unchanged. | — | nobody until an attach |
-| 3 | SF-CO | SF → CO | WebSocket | → session-attach: `attach` | a client that may_control | with the token in escrow and not revoked (step 6) this client takes it, reason `attach`. An attach never takes a token another client holds, the owner's attach included; a `session.join.ro` client never takes it | — | the joiner by `attached`'s `control_holder` (→ session-attach); the others by step 16 |
+| 3 | SF-CO | SF → CO | WebSocket | → session-attach: `attach` | a client that may_control | with the token in escrow and not revoked (step 6) this client takes it, reason `attach`. An attach never takes a token another client holds, the owner's attach included; a non-owner holding only `session.join.ro` never takes it | — | the joiner by `attached`'s `control_holder` (→ session-attach); the others by step 16 |
 | 4 | — | CO → CO | — | — | the core | When the holder's client detaches or is removed, the token passes to another attached client whose `may_control` is true, or to escrow when none is, with reason `detach`. | — | steps 15–18 |
 | 5 | SF-CO | SF → CO | WebSocket | `handoff`, `to` an attached client's `client_id` · **E2** | keyboard holder | the token moves to `to`, reason `handoff` | steps 12–13 | steps 15–18 |
 | 6 | SF-CO | SF → CO | WebSocket | `handoff`, `to` null · **E2** | an owner's client | revoke: the token goes to escrow, reason `owner`, and stays there through detaches and attaches until an owner's client reassigns it (step 7) or takes it (steps 8–9) (ws-frames `handoff`) | steps 12–13 | steps 15–18 |
@@ -63,11 +63,11 @@ The core. "Owed": no fixture grades it yet.
    [C2/token-escrow-after-restart]. With no attached client that may_control, `control_holder` MUST be null [C2/attach-ok-bytes-roundtrip; C2/token-escrow-after-restart].
 
 3\. **Grant at attach** (step 3). From escrow not revoked, the next client to attach that may_control MUST take the
-   token, and its `attached` MUST name it [C2/attach-ok-bytes-roundtrip; C2/token-escrow-after-restart]. An attach
+   token, and its `attached` MUST name it [C2/attach-ok-bytes-roundtrip; C2/token-escrow-after-restart; C2/owner-no-join-attach; owed]. An attach
    MUST NOT take a token another client holds, the owner's attach included, nor one the owner revoked
    [C2/token-owner-revoke-reassign].
 
-4\. **View-only.** A move MUST NOT give the token to a client whose principal holds only `session.join.ro`: at attach
+4\. **View-only.** A move MUST NOT give the token to a client whose principal is not the owner and holds only `session.join.ro`: at attach
    [C2/token-escrow-after-restart]; by hand-off or reassign [C2/handoff-refused]; by
    pass-on or release [owed]. Its `clients` entry MUST read `may_control` false [C2/handoff-refused]. Its input is
    refused `not_typist` [C2/size-request-not-typist].
@@ -86,8 +86,8 @@ The core. "Owed": no fixture grades it yet.
 8\. **Refusals** (steps 12–13). A `handoff` the core does not apply MUST be answered `request_refused`, request
    `handoff`, with the reason the table below gives, and MUST move nothing; never silently [C2/handoff-refused].
 
-9\. **Take-over** (steps 8–9). An owner's client's input while it is not the holder MUST move the token to that client,
-   reason `takeover`, and the bytes MUST then be handled as the holder's [C2/owner-takeover-by-typing];
+9\. **Take-over** (steps 8–9). Whatever join right its principal holds, an owner's client's input while it is not the holder MUST move the token to that client,
+   reason `takeover`, and the bytes MUST then be handled as the holder's [C2/owner-takeover-by-typing; C2/owner-no-join-takeover; owed];
    `handoff` to its own `client_id` likewise [C2/owner-takeover-then-ctrl-c; C2/token-move-no-resize].
 
 10\. **Order** (step 10). The core MUST apply one client's frames in the order sent, and a take-over before that
@@ -127,7 +127,7 @@ A consumer (surface, any API client). No fixture grades a consumer, so each MUST
 |---|---|---|
 | `not_allowed` | request `handoff`: the sender neither holds the token nor is an owner's client | C2/handoff-refused |
 | `no_such_client` | request `handoff`: `to` names no attached client | C2/handoff-refused |
-| `view_only` | request `handoff`: `to`'s principal holds only `session.join.ro` | C2/handoff-refused |
+| `view_only` | request `handoff`: `to`'s principal is not the owner and holds only `session.join.ro` | C2/handoff-refused |
 | `not_pending` | request `stale_answer` only; `stale_answer` also uses `not_allowed` | → stale-screen |
 
 - A holder that is not an owner's client sending `to` null is outside `handoff`'s grant; no text or fixture names the
@@ -140,12 +140,12 @@ A consumer (surface, any API client). No fixture grades a consumer, so each MUST
 
 - **One typist, enforced by the core.** Only the holder's bytes reach the target; every other client's input is
   refused explicitly (steps 10, 14). A surface's suppression is a guardrail, never the control (CR3). No move
-  gives the token to a client whose principal holds only `session.join.ro` (rule 4).
+  gives the token to a client whose principal is not the owner and holds only `session.join.ro` (rule 4).
 - **The owner's brake.** When a contractor or an agent holds the keyboard, the owner takes it back by typing or by
   `handoff` to self, and a Ctrl-C right behind reaches the target in the same trip. The
   accepted cost: an owner's stray keystroke takes the keyboard. Every client sees the move (`token` `takeover`).
 - **Where the right outlives its reason.** A holder that vanished without a close keeps the token until `ws_heartbeat`
-  fires (→ session-detach). A holder whose `session.join.rw` a reload removes keeps typing until it leaves (Open item 6). A core
+  fires (→ session-detach). A non-owner holder whose `session.join.rw` a reload removes keeps typing until it leaves (Open item 6). A core
   restart lifts an owner's revoke: the next client that may type takes the token at attach (Open item 8).
 
 ## Open items
@@ -170,7 +170,7 @@ A consumer (surface, any API client). No fixture grades a consumer, so each MUST
    escrow: the next eligible attach gets it", while `handoff` says no attach takes a revoked token. After a revoke
    nobody is asked until the owner reassigns or takes the token (stale-screen open item 1).
 
-6\. **OPEN: rights that end while connected**. A policy reload that removes the holder's
+6\. **OPEN: rights that end while connected**. A policy reload that removes a non-owner holder's
    `session.join.rw` leaves it typing until it leaves, and no `token` reason names a move off it. Options:
    (a) immediate, with a `token` reason the contract names and `clients` refreshing `may_control`; (b) rights checked
    at attach only, and said so. Not ruled. Shared with session-attach, config-reload, login.
@@ -193,10 +193,7 @@ A consumer (surface, any API client). No fixture grades a consumer, so each MUST
     step 12 sends it to every other client, the joiner learning from `attached`; C2/token-escrow-after-restart grades
     only a client already attached. Where it falls is open.
 
-14\. **OPEN, the contract against itself — an owner without `session.join.rw`.** The owner may attach without a join right
-    (OpenAPI `outputPage`: "the owner too, one rule with ticket minting"; → session-attach step 2), but `attached` says a client
-    of a principal holding only `session.join.ro` "is never given the control token", while `handoff` lets any owner's
-    client take over. Whether such an owner may take over is not said.
+14\. **Ruled — an owner without `session.join.rw`** (operator, 2026-12-13): “He's session owner, why does he need extra permission?” The owner always may control, whatever join right the principal holds. A policy reload removing a join right never removes the owner's `may_control` (rules 3, 4 and 9).
 
 15\. **Unspecified — a take-over while input is refused for another reason.** Under `stale` the token
     moves and the keystroke is refused (stale-screen rule 5); under `replaying`

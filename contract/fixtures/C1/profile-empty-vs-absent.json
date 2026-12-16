@@ -1,0 +1,53 @@
+{
+  "seam": "C1",
+  "name": "profile-empty-vs-absent",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**accepted:** no blob → 200 `{}` and `null`; a stored `{}` → 200 `{}` and a tag Schemas: `Profile`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "openapi/tsb.openapi.json#/components/schemas/Profile",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "frontend": {},
+          "version": null,
+          "user": "fixture-user",
+          "limits": {
+            "frontend_max_bytes": 32768,
+            "pictures_max": 8,
+            "picture_max_bytes": 524288,
+            "picture_max_side_px": 2560
+          }
+        },
+        "note": "No defaults file, no frontend key, or null: no blob."
+      },
+      {
+        "valid": true,
+        "doc": {
+          "frontend": {},
+          "version": "7.44136fa355b3678a",
+          "user": "fixture-user",
+          "limits": {
+            "frontend_max_bytes": 32768,
+            "pictures_max": 8,
+            "picture_max_bytes": 524288,
+            "picture_max_side_px": 2560
+          }
+        },
+        "note": "A stored empty object has a version."
+      }
+    ]
+  }
+}

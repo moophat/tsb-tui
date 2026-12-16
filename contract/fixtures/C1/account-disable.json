@@ -11,6 +11,10 @@
     {
       "unit": "U2",
       "test": "core"
+    },
+    {
+      "unit": "U11",
+      "test": "core"
     }
   ],
   "description": "From an enabled account logged in twice and attached: disable voids hash and every login by the answer; before the successful response is sent cookies get 401, unlocks purged, tickets refused 4001, alert streams and device logins ended, attached clients close 4017. Sessions live and remain listed; owner authority, trusted devices, vault, credentials and grants unchanged. account.disable precedes commit; previous core cannot authenticate the empty hash.",

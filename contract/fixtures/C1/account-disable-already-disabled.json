@@ -11,6 +11,10 @@
     {
       "unit": "U2",
       "test": "core"
+    },
+    {
+      "unit": "U11",
+      "test": "core"
     }
   ],
   "description": "Already disabled before request: idempotent 204. Snapshot record, audit and login state before and after: byte-identical record, no audit line and no end-login call. A retry after a lost answer is harmless; no audit sink write is attempted.",

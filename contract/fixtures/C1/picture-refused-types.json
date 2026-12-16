@@ -1,0 +1,37 @@
+{
+  "seam": "C1",
+  "name": "picture-refused-types",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U5",
+      "test": "core"
+    },
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**refused:** `image/svg+xml`; `text/html`; an HTML file sent as `image/png`; a PNG sent as `image/jpeg`; an empty body; `image/png; x=y` with a real PNG → each 415 `unsupported_media_type` Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "unsupported_media_type",
+            "message": "the request is refused"
+          }
+        },
+        "note": "**refused:** `image/svg+xml`; `text/html`; an HTML file sent as `image/png`; a PNG sent as `image/jpeg`; an empty body; `image/png; x=y` with a real PNG → each 415 `unsupported_media_type`"
+      }
+    ]
+  }
+}

@@ -109,6 +109,8 @@ protocol is one flow; its path crosses the edges named in its steps. Status: `bu
 
 | ID | What it does | Status |
 |---|---|---|
+| [profile-settings](profile-settings.md) | read and write the caller's own `frontend:` blob | E5 (published E3) |
+| [profile-pictures](profile-pictures.md) | store, list, read and delete the caller's own background pictures | E5 (published E3) |
 | [login](login.md) | log in with TSB's own password, hold the login as a cookie, log out | built; grows E4 |
 | [account-administration](account-administration.md) | manage login accounts and change an own password | E4b |
 | [target-import](target-import.md) | preview, commit, abort or resume raw target imports | E3b |

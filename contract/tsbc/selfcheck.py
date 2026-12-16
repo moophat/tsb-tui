@@ -577,21 +577,25 @@ OCTET_STREAM_RESPONSES = frozenset({("GET", "/sessions/{id}/output", "200")})
 
 
 def admit_octet_stream() -> None:
-    """Widen the OpenAPI shape so a response may carry application/octet-stream, then register the
-    policy that admits it on exactly the pages 200. Safe to call on every run (the policy is registered once), after `_exchange` is imported: the
-    shape lives there, and the pages endpoint is the one place a binary body crosses C1."""
+    """Register scoped binary media: output-page responses, picture uploads and picture reads.
+
+    The structural shape admits the media; operation/direction policies keep each at its boundary.
+    Safe on every run: each policy is registered once after `_exchange` is imported.
+    """
     from . import _exchange
 
     media = _exchange.OPENAPI_SHAPE["$defs"]["media"]
-    media["properties"][OCTET_STREAM] = {"$ref": "#/$defs/media_type"}
+    kinds = (_exchange.JSON_MEDIA, _exchange.EVENT_STREAM, OCTET_STREAM)
+    for kind in (OCTET_STREAM, *_exchange.IMAGE_MEDIA):
+        media["properties"][kind] = {"$ref": "#/$defs/media_type"}
     media["oneOf"] = [
-        {"required": [_exchange.JSON_MEDIA],
-         "properties": {_exchange.EVENT_STREAM: False, OCTET_STREAM: False}},
-        {"required": [_exchange.EVENT_STREAM],
-         "properties": {_exchange.JSON_MEDIA: False, OCTET_STREAM: False}},
-        {"required": [OCTET_STREAM],
-         "properties": {_exchange.JSON_MEDIA: False, _exchange.EVENT_STREAM: False}},
-    ]
+        {"required": [kind],
+         "properties": {other: False for other in (*kinds, *_exchange.IMAGE_MEDIA) if other != kind}}
+        for kind in kinds
+    ] + [{"anyOf": [{"required": [kind]} for kind in _exchange.IMAGE_MEDIA],
+          "properties": {kind: False for kind in kinds}}]
+    if _image_media_policy not in _exchange.selfcheck.OPENAPI_CHECKS:
+        _exchange.selfcheck.OPENAPI_CHECKS.append(_image_media_policy)
     if _octet_stream_policy not in _exchange.selfcheck.OPENAPI_CHECKS:  # run() calls this every time
         _exchange.selfcheck.OPENAPI_CHECKS.append(_octet_stream_policy)
 
@@ -616,6 +620,27 @@ def _octet_stream_policy(ctx: Context) -> None:
                         (method.upper(), template, status) not in OCTET_STREAM_RESPONSES:
                     report.fail(OPENAPI, f"{method.upper()} {template} {status}: application/octet-stream is "
                                          "admitted only for GET /sessions/{id}/output's 200 response")
+
+
+def _image_media_policy(ctx: Context) -> None:
+    """Raw images cross only the picture upload request and picture-read 200 response."""
+    from ._exchange import IMAGE_MEDIA, OPENAPI, _deref
+
+    for template, item in ctx.registry.docs[OPENAPI]["paths"].items():
+        for method in ("get", "post", "delete", "put"):
+            op = item.get(method)
+            if not op:
+                continue
+            bodies = [("request", op.get("requestBody", {}))]
+            bodies += [(status, _deref(ctx.registry, resp)) for status, resp in op["responses"].items()]
+            for direction, body in bodies:
+                found = set(IMAGE_MEDIA) & body.get("content", {}).keys()
+                allowed = ((method, template, direction) == ("post", "/pictures", "request")
+                           or (method, template, direction) == ("get", "/pictures/{id}", "200"))
+                if found and not allowed:
+                    ctx.report.fail(OPENAPI, f"{method.upper()} {template} {direction}: "
+                                    f"{', '.join(sorted(found))} admitted only for POST /pictures request "
+                                    "or GET /pictures/{id} 200 response")
 
 
 def schema_problems(registry: Registry) -> tuple[list[str], int]:

@@ -1,0 +1,37 @@
+{
+  "seam": "C1",
+  "name": "profile-body-padded-413",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    },
+    {
+      "unit": "U10",
+      "test": "core"
+    }
+  ],
+  "description": "**refused:** the same blob padded with whitespace past the bound → 413 `profile_too_large` Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "profile_too_large",
+            "message": "the request is refused"
+          }
+        },
+        "note": "**refused:** the same blob padded with whitespace past the bound → 413 `profile_too_large`"
+      }
+    ]
+  }
+}

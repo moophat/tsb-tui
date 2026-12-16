@@ -1,0 +1,33 @@
+{
+  "seam": "C1",
+  "name": "profile-user-shape-422",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**refused:** mismatched `user` with a duplicate envelope member or a `frontend` array, and a missing or malformed `user` → each 422 `invalid_request` Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "invalid_request",
+            "message": "the request is refused"
+          }
+        },
+        "note": "422 invalid_request; **refused:** mismatched `user` with a duplicate envelope member or a `frontend` array, and a missing or malformed `user` → each 422 `invalid_request` Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario."
+      }
+    ]
+  }
+}

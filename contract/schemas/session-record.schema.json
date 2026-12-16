@@ -87,7 +87,7 @@
           "$ref": "common.schema.json#/$defs/username"
         }
       },
-      "description": "The attached client holding the control token (input and resize authority), or null when the token is in broker escrow because no attached client may hold it — none is attached, or only view-only ones are (PTY §7.1). A client of a principal that holds only session.join.ro never holds the control token: it is view-only (PTY §7.1)."
+      "description": "The attached client holding the control token (input and resize authority), or null when the token is in broker escrow because no attached client may hold it — none is attached, or only view-only ones are (PTY §7.1). A client of a principal that is not the owner and holds only session.join.ro never holds the control token: it is view-only (PTY §7.1)."
     },
     "clients": {
       "type": "array",
@@ -111,7 +111,7 @@
           }
         }
       },
-      "description": "The clients attached now (C2 decision 5; PTY §7.1 hand-off \"to any other attached client\", Frontend §3.4, §9). may_control: the client's principal holds session.join.rw, so it may be given the control token. Optional in the schema only so a v0.2 record stays valid; a v0.3 core puts it on every record not ended. Never restored from disk. The C2 `clients` frame carries this same shape."
+      "description": "The clients attached now (C2 decision 5; PTY §7.1 hand-off \"to any other attached client\", Frontend §3.4, §9). may_control: the client's principal is the session's owner or holds session.join.rw on the target, so it may be given the control token. Optional in the schema only so a v0.2 record stays valid; a v0.3 core puts it on every record not ended. Never restored from disk. The C2 `clients` frame carries this same shape."
     },
     "resizable": {
       "type": "boolean",

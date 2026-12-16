@@ -1,0 +1,38 @@
+{
+  "seam": "C1",
+  "name": "profile-counter-exhausted-read",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U5",
+      "test": "core"
+    }
+  ],
+  "description": "**accepted:** a counter at 2^53 − 1 → read 200 Schemas: `Profile`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "openapi/tsb.openapi.json#/components/schemas/Profile",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "frontend": {},
+          "version": "9007199254740991.44136fa355b3678a",
+          "user": "fixture-user",
+          "limits": {
+            "frontend_max_bytes": 32768,
+            "pictures_max": 8,
+            "picture_max_bytes": 524288,
+            "picture_max_side_px": 2560
+          }
+        },
+        "note": "The exhausted counter does not refuse a read."
+      }
+    ]
+  }
+}

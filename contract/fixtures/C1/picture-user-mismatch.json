@@ -1,0 +1,33 @@
+{
+  "seam": "C1",
+  "name": "picture-user-mismatch",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**refused:** `?user=` another principal → 409 `profile_user_mismatch`; also with an SVG body sent as `image/png` → 409 `profile_user_mismatch` Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "profile_user_mismatch",
+            "message": "the request is refused"
+          }
+        },
+        "note": "**refused:** `?user=` another principal → 409 `profile_user_mismatch`; also with an SVG body sent as `image/png` → 409 `profile_user_mismatch`"
+      }
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "seam": "C1",
+  "name": "picture-ids",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U5",
+      "test": "core"
+    }
+  ],
+  "description": "**accepted:** an id is drawn from 128 random bits and redrawn when it names a picture that user has stored. Schemas: `Picture`, `PictureId`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "openapi/tsb.openapi.json#/components/schemas/Picture",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "id": "pic-aaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "type": "image/png",
+          "bytes": 8
+        },
+        "note": "**accepted:** an id is drawn from 128 random bits (injected: the id is exactly those bits) and redrawn when it names a picture that user has stored"
+      }
+    ]
+  }
+}

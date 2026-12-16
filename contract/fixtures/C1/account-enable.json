@@ -11,6 +11,10 @@
     {
       "unit": "U2",
       "test": "core"
+    },
+    {
+      "unit": "U11",
+      "test": "core"
     }
   ],
   "description": "From disabled with a void hash, enable installs a fresh argon2id hash; only the new password authenticates, never the pre-disable password; account.enable precedes commit. Trusted device still unlocks unchanged vault with unchanged passphrase.",

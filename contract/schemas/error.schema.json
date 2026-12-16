@@ -246,11 +246,51 @@
         "account_disabled",
         "account_self_disable",
         "account_already_enabled",
-        "password_change_failed"
+        "password_change_failed",
+        "profile_version_stale",
+        "profile_user_mismatch",
+        "picture_limit_reached",
+        "profile_too_large",
+        "picture_too_large",
+        "unsupported_media_type",
+        "picture_not_found",
+        "profile_unreadable"
       ]
     }
   },
   "x-codes": {
+    "profile_version_stale": {
+      "status": 409,
+      "meaning": "PUT /profile: the request's version is not the stored one. It is null while a blob is stored, or a tag that is no longer current: another write came first, or the file was edited while the core was stopped. Nothing changed. Re-read, apply the change to what was read, and write with the version read."
+    },
+    "profile_user_mismatch": {
+      "status": 409,
+      "meaning": "PUT /profile or POST /pictures: the user the request names is not the signed-in principal. Another login has taken this browser's cookie. Nothing changed. The surface stops writing for the user it named, keeps that user's pending changes, and never applies them to this principal's profile."
+    },
+    "picture_limit_reached": {
+      "status": 409,
+      "meaning": "POST /pictures: the user already has profile.pictures_max pictures (none are allowed when it is 0). Nothing changed. Deleting one makes room."
+    },
+    "profile_too_large": {
+      "status": 413,
+      "meaning": "PUT /profile: the body is longer than the request bound (6 × profile.frontend_max_bytes + 1024 bytes), or the canonical blob is longer than profile.frontend_max_bytes. Nothing changed."
+    },
+    "picture_too_large": {
+      "status": 413,
+      "meaning": "POST /pictures: the picture is longer than profile.picture_max_bytes. Nothing changed."
+    },
+    "unsupported_media_type": {
+      "status": 415,
+      "meaning": "PUT /profile not sent as application/json (a parameter such as charset is accepted); or POST /pictures not sent as exactly image/png, image/jpeg or image/webp with no parameter, or whose leading bytes are not that type. Nothing changed."
+    },
+    "picture_not_found": {
+      "status": 404,
+      "meaning": "No picture with this id among the caller's own. Also the answer for a deleted id, another user's id, and an id off the pattern, which the answer never tells apart."
+    },
+    "profile_unreadable": {
+      "status": 500,
+      "meaning": "GET or PUT /profile: the user's profile files on the host cannot be read as a profile. Either defaults.yaml does not parse; or its frontend is neither a mapping nor null; or the frontend holds what JSON cannot carry, or a blob the canonical form refuses (nesting past 16, a number past 2^53 − 1); or the version counter file does not parse. On a write it also means the version counter is exhausted. Nothing was written. An administrator repairs the file with the core stopped. The message names no path."
+    },
     "import_format_unsupported": {
       "status": 422,
       "meaning": "The declared import format does not recognize the container, signature, version or encoding."
@@ -281,7 +321,7 @@
     },
     "forbidden": {
       "status": 403,
-      "meaning": "The principal can see the object but may not do this to it (Storage §9); or, on POST /auth/login and POST /auth/logout, a browser write from a foreign origin. From the vault release also: the principal lacks the policy.yaml permission vault.admin for a vault administrator's operation. Target writes and the definition read require target.edit; a new definition must match the principal’s targets: filters, and only the tsb source is editable. A browser write from a foreign origin is refused on POST, PUT and DELETE too. From E4b, every account administrator operation requires account.admin, with no write or audit on refusal. Every account write authenticates first, then refuses a foreign Origin before account or request-input reads."
+      "meaning": "The principal can see the object but may not do this to it (Storage §9); or, on POST /auth/login and POST /auth/logout, a browser write from a foreign origin. From the vault release also: the principal lacks the policy.yaml permission vault.admin for a vault administrator's operation. Target writes and the definition read require target.edit; a new definition must match the principal’s targets: filters, and only the tsb source is editable. A browser write from a foreign origin is refused on POST, PUT and DELETE too. From E4b, every account administrator operation requires account.admin, with no write or audit on refusal. Every account write authenticates first, then refuses a foreign Origin before account or request-input reads. The three browser writes PUT /profile, POST /pictures and DELETE /pictures/{id} refuse a foreign Origin after authentication and before request input or stored state."
     },
     "session_not_found": {
       "status": 404,
@@ -297,7 +337,7 @@
     },
     "invalid_request": {
       "status": 422,
-      "meaning": "The body is not the operation's request schema: a required field is missing, a value is out of range. From this release it also answers a query parameter the operation does not declare, and a value outside the range its parameter states, on GET /targets. From the vault release it also answers a credential_ref and credential_layer pair that is not a candidate for this create, a create carrying both a choice and a login, a store with no unlock class or no login name, an encrypted private key, a free text past its bound, and a key that is not an uncompressed P-256 SubjectPublicKeyInfo. Also a target definition outside its closed shape, carrying a secret key, or whose id differs from the path. From E4b also an account request with a name outside the username shape or reserved shared (case-insensitive), or a password empty, not UTF-8, above 1024 characters, or a newly set password below auth.account_password_min_length. Fixed text names the rule, never a supplied value."
+      "meaning": "The body is not the operation's request schema: a required field is missing, a value is out of range. From this release it also answers a query parameter the operation does not declare, and a value outside the range its parameter states, on GET /targets. From the vault release it also answers a credential_ref and credential_layer pair that is not a candidate for this create, a create carrying both a choice and a login, a store with no unlock class or no login name, an encrypted private key, a free text past its bound, and a key that is not an uncompressed P-256 SubjectPublicKeyInfo. Also a target definition outside its closed shape, carrying a secret key, or whose id differs from the path. From E4b also an account request with a name outside the username shape or reserved shared (case-insensitive), or a password empty, not UTF-8, above 1024 characters, or a newly set password below auth.account_password_min_length. Fixed text names the rule, never a supplied value. From the profile release it also answers a PUT /profile body that is not UTF-8 JSON, has a member twice in any object, lacks frontend, version or user, has a frontend that is not an object, a version that is neither null nor a version tag, or a user that is not a username, or a blob the canonical form refuses. It also answers a POST /pictures without a valid user query parameter. Fixed text names the rule, never a supplied value."
     },
     "no_resolving_credential": {
       "status": 409,

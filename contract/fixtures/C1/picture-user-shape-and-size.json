@@ -1,0 +1,43 @@
+{
+  "seam": "C1",
+  "name": "picture-user-shape-and-size",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**refused:** `?user=` missing or malformed → 422; a mismatch with a body past `picture_max_bytes` → 413 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "invalid_request",
+            "message": "the request is refused"
+          }
+        },
+        "note": "422 invalid_request; **refused:** `?user=` missing or malformed → 422; a mismatch with a body past `picture_max_bytes` → 413 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario."
+      },
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "picture_too_large",
+            "message": "the request is refused"
+          }
+        },
+        "note": "413 picture_too_large; **refused:** `?user=` missing or malformed → 422; a mismatch with a body past `picture_max_bytes` → 413 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario."
+      }
+    ]
+  }
+}

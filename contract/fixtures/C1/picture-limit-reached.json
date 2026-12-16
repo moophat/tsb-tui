@@ -1,0 +1,33 @@
+{
+  "seam": "C1",
+  "name": "picture-limit-reached",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**refused:** at `pictures_max` → 409 `picture_limit_reached`; with `pictures_max: 0` → 409 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "picture_limit_reached",
+            "message": "the request is refused"
+          }
+        },
+        "note": "**refused:** at `pictures_max` → 409 `picture_limit_reached`; with `pictures_max: 0` → 409"
+      }
+    ]
+  }
+}

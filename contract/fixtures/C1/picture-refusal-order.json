@@ -1,0 +1,73 @@
+{
+  "seam": "C1",
+  "name": "picture-refusal-order",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**refused, the order:** 401 before 403; 403 before 415; 415 type before 413; 413 before 422 `user`; a delete of another user's id from a foreign origin → 403 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "unauthenticated",
+            "message": "the request is refused"
+          }
+        },
+        "note": "401 unauthenticated; **refused, the order:** 401 before 403; 403 before 415; 415 type before 413; 413 before 422 `user`; a delete of another user's id from a foreign origin → 403 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests."
+      },
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "forbidden",
+            "message": "the request is refused"
+          }
+        },
+        "note": "403 forbidden; **refused, the order:** 401 before 403; 403 before 415; 415 type before 413; 413 before 422 `user`; a delete of another user's id from a foreign origin → 403 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests."
+      },
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "unsupported_media_type",
+            "message": "the request is refused"
+          }
+        },
+        "note": "415 unsupported_media_type; **refused, the order:** 401 before 403; 403 before 415; 415 type before 413; 413 before 422 `user`; a delete of another user's id from a foreign origin → 403 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests."
+      },
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "picture_too_large",
+            "message": "the request is refused"
+          }
+        },
+        "note": "413 picture_too_large; **refused, the order:** 401 before 403; 403 before 415; 415 type before 413; 413 before 422 `user`; a delete of another user's id from a foreign origin → 403 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests."
+      },
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "invalid_request",
+            "message": "the request is refused"
+          }
+        },
+        "note": "422 invalid_request; **refused, the order:** 401 before 403; 403 before 415; 415 type before 413; 413 before 422 `user`; a delete of another user's id from a foreign origin → 403 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests."
+      }
+    ]
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "seam": "C1",
+  "name": "profile-content-type-415",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**refused:** `PUT /profile` as `text/plain`, and with no `Content-Type` → 415 `unsupported_media_type` Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "unsupported_media_type",
+            "message": "the request is refused"
+          }
+        },
+        "note": "**refused:** `PUT /profile` as `text/plain`, and with no `Content-Type` → 415 `unsupported_media_type`"
+      }
+    ]
+  }
+}

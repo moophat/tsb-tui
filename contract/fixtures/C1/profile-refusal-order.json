@@ -1,0 +1,83 @@
+{
+  "seam": "C1",
+  "name": "profile-refusal-order",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**refused, the order:** no cookie with a foreign `Origin` and a bad body → 401; a foreign `Origin` with a wrong type → 403; a wrong type with an oversize body → 415; an oversize invalid body → 413; a malformed `version` with a mismatched `user` → 422; a mismatched `user` with a canonical refusal → 409; a canonical refusal with a stale version → 422 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "unauthenticated",
+            "message": "the request is refused"
+          }
+        },
+        "note": "401 unauthenticated; **refused, the order:** no cookie with a foreign `Origin` and a bad body → 401; a foreign `Origin` with a wrong type → 403; a wrong type with an oversize body → 415; an oversize invalid body → 413; a malformed `version` with a mismatched `user` → 422; a mismatched `user` with a canonical refusal → 409; a canonical refusal with a stale version → 422 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests."
+      },
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "forbidden",
+            "message": "the request is refused"
+          }
+        },
+        "note": "403 forbidden; **refused, the order:** no cookie with a foreign `Origin` and a bad body → 401; a foreign `Origin` with a wrong type → 403; a wrong type with an oversize body → 415; an oversize invalid body → 413; a malformed `version` with a mismatched `user` → 422; a mismatched `user` with a canonical refusal → 409; a canonical refusal with a stale version → 422 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests."
+      },
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "unsupported_media_type",
+            "message": "the request is refused"
+          }
+        },
+        "note": "415 unsupported_media_type; **refused, the order:** no cookie with a foreign `Origin` and a bad body → 401; a foreign `Origin` with a wrong type → 403; a wrong type with an oversize body → 415; an oversize invalid body → 413; a malformed `version` with a mismatched `user` → 422; a mismatched `user` with a canonical refusal → 409; a canonical refusal with a stale version → 422 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests."
+      },
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "profile_too_large",
+            "message": "the request is refused"
+          }
+        },
+        "note": "413 profile_too_large; **refused, the order:** no cookie with a foreign `Origin` and a bad body → 401; a foreign `Origin` with a wrong type → 403; a wrong type with an oversize body → 415; an oversize invalid body → 413; a malformed `version` with a mismatched `user` → 422; a mismatched `user` with a canonical refusal → 409; a canonical refusal with a stale version → 422 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests."
+      },
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "invalid_request",
+            "message": "the request is refused"
+          }
+        },
+        "note": "422 invalid_request; **refused, the order:** no cookie with a foreign `Origin` and a bad body → 401; a foreign `Origin` with a wrong type → 403; a wrong type with an oversize body → 415; an oversize invalid body → 413; a malformed `version` with a mismatched `user` → 422; a mismatched `user` with a canonical refusal → 409; a canonical refusal with a stale version → 422 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests."
+      },
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "profile_user_mismatch",
+            "message": "the request is refused"
+          }
+        },
+        "note": "409 profile_user_mismatch; **refused, the order:** no cookie with a foreign `Origin` and a bad body → 401; a foreign `Origin` with a wrong type → 403; a wrong type with an oversize body → 415; an oversize invalid body → 413; a malformed `version` with a mismatched `user` → 422; a mismatched `user` with a canonical refusal → 409; a canonical refusal with a stale version → 422 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests."
+      }
+    ]
+  }
+}

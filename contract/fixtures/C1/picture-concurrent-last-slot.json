@@ -1,0 +1,65 @@
+{
+  "seam": "C1",
+  "name": "picture-concurrent-last-slot",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    },
+    {
+      "unit": "U5",
+      "test": "core"
+    }
+  ],
+  "description": "**race:** two uploads at the last slot → exactly one 201 and one 409 `picture_limit_reached` Schemas: `Picture`, `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests. The provider sends raw PNG bodies simultaneously at the last slot; these are the two allowed outcomes, in either completion order. The fixture language cannot send the raw bodies or cause the race.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "POST",
+          "path": "/pictures?user=fixture-user"
+        },
+        "expect": {
+          "status": 201,
+          "example": {
+            "id": "pic-aaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "type": "image/png",
+            "bytes": 8
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "POST",
+          "path": "/pictures?user=fixture-user"
+        },
+        "expect": {
+          "status": 409,
+          "example": {
+            "error": {
+              "code": "picture_limit_reached",
+              "message": "the request is refused"
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      }
+    ]
+  }
+}

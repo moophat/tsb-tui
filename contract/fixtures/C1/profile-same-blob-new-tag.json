@@ -1,0 +1,209 @@
+{
+  "seam": "C1",
+  "name": "profile-same-blob-new-tag",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "live",
+  "description": "**accepted:** the same blob written twice → two 200s with two different tags Schemas: `ProfileWritten`. The exchange saves and restores the original frontend object; typed offline samples preserve strict version and object validation. Provider durability/file tests remain owed as the protocol table states.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/profile"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "match": [
+            {
+              "pointer": "/user",
+              "eq": "${user}"
+            }
+          ]
+        },
+        "save": {
+          "profile_frontend": "/frontend",
+          "profile_original_version": "/version",
+          "profile_version": "/version",
+          "profile_previous_version": "/version"
+        }
+      },
+      {
+        "http": {
+          "method": "PUT",
+          "path": "/profile",
+          "body": {
+            "frontend": {
+              "theme": {
+                "name": "on"
+              },
+              "tui": {
+                "font": "字"
+              },
+              "unknown": {
+                "object": {},
+                "array": []
+              }
+            },
+            "version": "${profile_version}",
+            "user": "${user}"
+          }
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "match": [
+            {
+              "pointer": "/version",
+              "ne": "${profile_previous_version}"
+            }
+          ]
+        },
+        "save": {
+          "profile_version": "/version"
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/profile"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "match": [
+            {
+              "pointer": "/frontend",
+              "eq": {
+                "theme": {
+                  "name": "on"
+                },
+                "tui": {
+                  "font": "字"
+                },
+                "unknown": {
+                  "object": {},
+                  "array": []
+                }
+              }
+            },
+            {
+              "pointer": "/version",
+              "eq": "${profile_version}"
+            },
+            {
+              "pointer": "/user",
+              "eq": "${user}"
+            }
+          ]
+        },
+        "save": {
+          "profile_previous_version": "/version"
+        }
+      },
+      {
+        "http": {
+          "method": "PUT",
+          "path": "/profile",
+          "body": {
+            "frontend": {
+              "theme": {
+                "name": "on"
+              },
+              "tui": {
+                "font": "字"
+              },
+              "unknown": {
+                "object": {},
+                "array": []
+              }
+            },
+            "version": "${profile_version}",
+            "user": "${user}"
+          }
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "match": [
+            {
+              "pointer": "/version",
+              "ne": "${profile_previous_version}"
+            }
+          ]
+        },
+        "save": {
+          "profile_version": "/version"
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/profile"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "match": [
+            {
+              "pointer": "/frontend",
+              "eq": {
+                "theme": {
+                  "name": "on"
+                },
+                "tui": {
+                  "font": "字"
+                },
+                "unknown": {
+                  "object": {},
+                  "array": []
+                }
+              }
+            },
+            {
+              "pointer": "/version",
+              "eq": "${profile_version}"
+            },
+            {
+              "pointer": "/user",
+              "eq": "${user}"
+            }
+          ]
+        },
+        "save": {
+          "profile_previous_version": "/version"
+        }
+      }
+    ],
+    "cleanup": [
+      {
+        "method": "PUT",
+        "path": "/profile",
+        "body": {
+          "frontend": "${profile_frontend}",
+          "version": "${profile_version}",
+          "user": "${user}"
+        }
+      }
+    ]
+  }
+}

@@ -14,8 +14,11 @@ Words used below:
   is addressed by seq and sized in bytes, never in rows. Any "read row N" or cell-content endpoint is forbidden, and rows shift with width.
 - **The ring** is the core's in-memory buffer of a session's recent raw output. Its size is a knob. It is not the worker's ring. No core has one before E5.
 - **Ground** is the VT parser's state outside any escape sequence. A **ground start** is a frame boundary where the
-  parser was at ground, so a page that starts there never begins mid-escape.
+  parser was at ground, so a page that starts there never begins mid-escape. A session's output
+  starts at ground, so the boundary before its first frame is a ground start. A boundary no ground mark covers, other
+  than the one before the session's first frame, is not a ground start (rule 7).
 - **The page cap** is the knob bounding how far back a page may reach for a ground start (`MaxBytes`; conventions V7).
+  It is also the most a page holds when it is asked for without `max_bytes` (rule 5).
 - A **gap** is output declared lost (→ reattach-handshake).
 
 Why it exists: a browser stores parsed cells and cannot hold long history, while the core holds raw bytes cheaply. So a web client keeps a few thousand lines and asks for more as its user scrolls up. Pagination is
@@ -37,7 +40,7 @@ Tu: "scrolling UP doesnt affect new frame or act as new input on the shell, it's
 
 Providers:
 
-1\. **No ring, no pages.** A core without a ring MUST answer every page request 501 `not_implemented` (`outputPage`;
+1\. **No ring, no pages.** A core that keeps no ring for any session MUST answer every page request 501 `not_implemented` (`outputPage`;
    `NotImplemented`; `error.schema.json` `x-codes`). Fixture: owed. `C1/output-page-501` grades only the 200 branch
    of an E5 provider, and says no fixture forces the 501.
 
@@ -53,22 +56,34 @@ Providers:
    the session MUST get 403 `forbidden` (`outputPage`). Fixture: owed.
 
 5\. **Whole frames.** The body MUST be the raw output of whole frames first..last, none split, with last the newest
-   frame the ring holds below `before_seq`. The headers MUST name first and last, and `TSB-Page-More` MUST say whether
-   older output remains. A client that sends the first seq of one page as the next `before_seq` walks the ring
-   backwards. Fixture: `C1/output-page` (live, e5).
+   frame the ring holds below `before_seq`. Asked for without `max_bytes`, a page holds at most the page cap.
+   `TSB-Page-First-Seq` and `TSB-Page-Last-Seq` MUST name first and last, and MUST be sent only with a body. Every 200
+   answer MUST carry `TSB-Page-More`, `TSB-Page-Gap` and `TSB-Page-No-Ground`, each true or false, except the
+   no-ground answer, which leaves `TSB-Page-More` out (rule 8). `TSB-Page-More` MUST say whether older output remains:
+   false means this core serves nothing older for this session. A client that sends the first seq of one page as the
+   next `before_seq` walks the ring backwards. Fixtures: `C1/output-page`, `C1/output-page-headers` (live, e5).
 
 6\. **Never across a gap.** A page MUST NOT span a gap. When output was lost right before its first byte,
    `TSB-Page-Gap` MUST be true (`outputPage`). Fixture: `C1/output-page-gap` (reference; test owed).
 
 7\. **Ground start.** A page MUST start at a ground start by the VT's marks. It holds at most `max_bytes`
    unless no ground start lies within. Then it reaches back to the nearest one, bounded by the page cap (`outputPage`;
-   `MaxBytes`). Fixture: `C1/output-page-ground-start` (reference; test owed).
+   `MaxBytes`). A boundary no ground mark covers, other than the one before the session's first frame, MUST NOT be
+   taken as a ground start, so a page never starts there: one after the newest mark, and, after a core restart, one
+   between frames the VT had applied before the restart. The boundary before a session's first frame is a ground
+   start. Fixture: `C1/output-page-ground-start` (reference; test
+   owed).
 
 8\. **No ground within the cap.** The core MUST then send an empty body with no first or last seq header,
-   `TSB-Page-No-Ground` true and `TSB-Page-Next-Before-Seq`. It MUST NOT send an explicit false end of history
-   (`outputPage`). Fixture: `C1/output-page-ground-start` (reference; test owed). See Open item 2.
+   `TSB-Page-No-Ground` true, `TSB-Page-Gap` false and `TSB-Page-Next-Before-Seq`, and MUST leave `TSB-Page-More` out:
+   it MUST NOT send an explicit false end of history (`outputPage`). Fixture: `C1/output-page-ground-start`
+   (reference; test owed).
 
-9\. **An ended session.** Its ring is released; the core MUST answer an empty body (`outputPage`). Fixture: owed.
+9\. **An ended session, and a session with no ring.** An ended session's ring is released. The core MUST answer
+   its page 200 with an empty body, no first or last seq header, and `TSB-Page-More`, `TSB-Page-Gap` and
+   `TSB-Page-No-Ground` false (`outputPage`). It MUST give the same answer for a session whose `prefix` carries no
+   `scrollback`, which has no ring (rule 13). Fixture: `C1/output-page-headers` (live, e5) grades the ended session.
+   The session with no `prefix` is owed until such a session can be opened.
 
 10\. **Nothing else.** A page MUST NOT touch the session, the PTY, input or another client. It sends no byte to the
     target, no resize, and no frame to any attached client (`outputPage`). It
@@ -101,21 +116,17 @@ Consumers:
 
 ## Open items
 
-1\. **S-1, the restart sentence**. No core has a ring before E5, so the known
-   gap "Pages after a core restart start at the replay — the ring is not yet rebuilt across a restart at E2" means
-   E5: the ring is not rebuilt across a core restart, and afterwards pages reach back only to the worker's replay of
-   seqs above the commit point (→ reattach-handshake, core-restart). Text to fix: that line under "Known gaps" in
-   the contract-v0.3 entry of `CHANGELOG.md`; the verifier's wording is "From E5: … older history comes from
-   recordings".
+1\. **Resolved — the restart sentence.** From E5 the ring is not rebuilt across a core restart: afterwards pages reach
+   back only to the worker's replay, and not into the frames the VT had applied before the restart (rule 7). Older
+   history comes from recordings.
 
-2\. **Older history from recordings**. The ruled default: from
-   the ring "for now, older history from recordings later", placed at E5 after recording storage; no tag named yet. Unspecified meanwhile: whether `TSB-Page-More: false` at the ring's oldest frame
-   means nothing older in the ring, or nothing older at all.
+2\. **Resolved — older history from recordings, meanwhile.** `TSB-Page-More: false` means this core serves nothing
+   older for this session (rule 5). This definition stays in force when older pages come from recordings.
 
-3\. **`max_bytes` absent: unspecified**. `BeforeSeq` says what absent means; `MaxBytes` does not.
+3\. **Resolved — `max_bytes` absent.** A page asked for without it holds at most the page cap (rule 5; `MaxBytes`).
 
-4\. **Header presence: unspecified**. Only the first and last seq headers have an absence rule;
-   whether `TSB-Page-More`, `-Gap`, `-No-Ground` are sent as false or left out (an ended session's page too) is not said.
+4\. **Resolved — header presence.** Every 200 answer carries `TSB-Page-More`, `TSB-Page-Gap` and `TSB-Page-No-Ground`,
+   each true or false, except the no-ground answer, which leaves `TSB-Page-More` out (rules 5, 8, 9). This item once
+   said only the first and last seq headers had an absence rule; rule 8 already gave `TSB-Page-More` one.
 
-5\. **A page of a session with no `prefix`: unspecified**. Rule 13 keeps consumers from asking;
-   what the core answers is not said.
+5\. **Resolved — a page of a session with no `prefix`.** It is answered as an ended session's page (rule 9).

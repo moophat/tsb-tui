@@ -1,0 +1,43 @@
+{
+  "seam": "C1",
+  "name": "picture-read-headers",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**accepted:** headers on 200: type, `nosniff`, `inline`, sandbox policy, `private, no-cache`, `ETag: \"<id>\"`; a matching `If-None-Match` → 304 Schemas: raw bytes (R18); OpenAPI `GET /pictures/{id}` 200 and 304 headers. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario. The provider supplies raw PNG/JPEG/WebP bytes and injects a matching If-None-Match on the second request. Header expectations validate against the operation; the fixture request language cannot send that header or grade raw image bytes.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/pictures/pic-aaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "image/png",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": "inline",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cache-Control": "private, no-cache",
+            "ETag": "\"pic-aaaaaaaaaaaaaaaaaaaaaaaaaa\""
+          }
+        }
+      }
+    ]
+  }
+}

@@ -1,9 +1,9 @@
 {
   "seam": "C1",
-  "name": "session-create-device-login-no-join-403",
+  "name": "session-create-device-login-no-create-403",
   "mark": {
-    "published": "e3",
-    "required-green": "e5"
+    "published": "e3b",
+    "required-green": "e3b"
   },
   "kind": "rest",
   "grade": "reference",
@@ -13,7 +13,7 @@
       "test": "core"
     }
   ],
-  "description": "A device login becomes an attach, so a prompt-mode create needs the join permission as well as `session.create` (session.join.ro or session.join.rw, the check attach runs): a principal who may create but not join a session on the target is 403 `forbidden` before any worker is asked, not after they have typed a password (OQ5 (a)). The same permissions are checked again at `device_login_attach` (close 4003) and at `connected` (outcome `forbidden`), since a policy reload can remove them across a long login. No refused create is audited.",
+  "description": "A principal who sees the target but lacks session.create receives 403 forbidden for a prompt-mode create before any worker is asked and no refused create is audited. View and session.create are checked again at device_login_attach and at connected after a policy reload.",
   "corpus": "withheld",
   "case": {
     "inputs": [
@@ -52,7 +52,7 @@
           "example": {
             "error": {
               "code": "forbidden",
-              "message": "the principal may not join a session on this target"
+              "message": "the principal may not create a session on this target"
             }
           }
         }

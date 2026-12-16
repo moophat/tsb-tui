@@ -1,0 +1,174 @@
+{
+  "seam": "C1",
+  "name": "picture-owner-only",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "description": "**refused:** another user's id, a deleted id, an unknown id, an id off the pattern (`../x`, `pic-` + 25 characters) → 404 `picture_not_found` alike on GET and DELETE Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Live steps grade unknown and malformed ids; the owed provider tests also grade other-user and deleted ids. Reference until raw upload setup is expressible: the complete provider case must seed owned/other-user/deleted pictures, or ordered/tied and stray file states.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/pictures/pic-aaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "expect": {
+          "status": 404,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "example": {
+            "error": {
+              "code": "picture_not_found",
+              "message": "the request is refused"
+            }
+          },
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "picture_not_found"
+            }
+          ]
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/pictures/pic-aaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "expect": {
+          "status": 404,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "example": {
+            "error": {
+              "code": "picture_not_found",
+              "message": "the request is refused"
+            }
+          },
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "picture_not_found"
+            }
+          ]
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/pictures/..%2Fx"
+        },
+        "expect": {
+          "status": 404,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "example": {
+            "error": {
+              "code": "picture_not_found",
+              "message": "the request is refused"
+            }
+          },
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "picture_not_found"
+            }
+          ]
+        }
+      },
+      {
+        "http": {
+          "method": "DELETE",
+          "path": "/pictures/pic-aaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "expect": {
+          "status": 404,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "example": {
+            "error": {
+              "code": "picture_not_found",
+              "message": "the request is refused"
+            }
+          },
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "picture_not_found"
+            }
+          ]
+        }
+      },
+      {
+        "http": {
+          "method": "DELETE",
+          "path": "/pictures/pic-aaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "expect": {
+          "status": 404,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "example": {
+            "error": {
+              "code": "picture_not_found",
+              "message": "the request is refused"
+            }
+          },
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "picture_not_found"
+            }
+          ]
+        }
+      },
+      {
+        "http": {
+          "method": "DELETE",
+          "path": "/pictures/..%2Fx"
+        },
+        "expect": {
+          "status": 404,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "example": {
+            "error": {
+              "code": "picture_not_found",
+              "message": "the request is refused"
+            }
+          },
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "picture_not_found"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    },
+    {
+      "unit": "U5",
+      "test": "core"
+    }
+  ]
+}
