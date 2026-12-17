@@ -92,6 +92,7 @@ While screen-locked, session-content commands (`read`, `wait`, `snapshot`, `new`
 | `attach` | `session` | `session`, `chip` (its number on the rail), `front`, `you` (`type` or `view_only`), `holder`, `you_may_type`, `size`. A `gate` event comes first when the session is recorded |
 | `switch` | `session` | `front` |
 | `read` | `session`, `what`, optional `join_wrapped`, `lines` | see § 6 |
+| `load_older` | `session` | One page of output older than anything this drive client has loaded for the session, from TSB's recorded output: `first_seq`, `last_seq` (the page's first and last frame), `bytes` (its size), `more` (`true` while TSB holds older output still), `gap` (`true` when output was lost right before the page's first byte: the page never spans it) and `lines`, the page as text as a terminal at this session's size shows it, with `truncated` when `drive.reply_max_lines` cut it, as `reply` does. The first call asks for the page before what your client's screen was rebuilt from, and each call after it walks one page older; when TSB has none the answer has `more: false`, `first_seq` and `last_seq` `null`, `bytes` 0 and no `lines`, and asks nothing more. It follows TSB's "no clean start here" answers on to the next page inside the one command, so an empty answer with `more: true` never comes back. It is beside the scroll view: it needs none open, opens none, changes what no `read` returns, and sends nothing on the session. A session that keeps no scrollback at TSB (only a shell session does) answers `not_available`; a failed request answers `request_failed`; the pages loaded are per session and start again when the session is reattached |
 | `type` | `session`, `text`, `look`, optional `full_screen`, `timeout_ms` | `front`, `queued` (bytes), `sent: true`, `settled`, the `screen` block and look state. Waits for output since the send, then the quiet window. At timeout it still reports `sent: true`, with `settled: false`. `switched_from` when it brought the session forward. TSB sends no acknowledgement: a core refusal arrives as an event |
 | `keys` | `session`, `keys`, `look`, optional `full_screen`, `timeout_ms` | as `type`. Every name is checked first: an unknown one is refused and nothing is sent |
 | `wait` | `session`, `until`, `timeout_ms` | `elapsed_ms`, and `matched` for what a regex or an event matched; a held `prompt`, `screen` or `reply` wait also carries the screen block and look state of that moment; or the reason it failed (§ 7) |
@@ -399,7 +400,7 @@ close code afterwards.
 
 - **Asking for the keyboard** (`ask_to_type`).
 - **Seeing only the sessions lent to you:** today you may see every session on a device you were granted. How lending works is still to be designed.
-- **Files and scroll back beyond what your client holds** arrive later.
+- **Files** arrive later. Scroll back beyond what your client holds is `load_older`.
 
 ## What the screen lock does not guarantee
 

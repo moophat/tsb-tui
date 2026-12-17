@@ -50,6 +50,7 @@ from textual.containers import Container, Horizontal
 from textual.css.query import NoMatches
 from textual.geometry import Size
 from textual.screen import Screen
+from textual.strip import Strip
 from textual.timer import Timer
 from textual.widgets import Static
 from tsb_contract_client import ApiError, AttachRefused
@@ -74,6 +75,7 @@ from ..model.fleet import (
     session_rank,
     who_types,
 )
+from ..model.older import OlderPages, has_scrollback
 from ..model.targets import (
     PAGE_LIMIT,
     Query,
@@ -94,6 +96,7 @@ from ..term.search import SearchResult, reanchor, search
 from ..term.selection import Selection
 from ..theme import TermPalette, role_colours
 from ..widgets.canvas import Canvas, Highlight
+from ..widgets.older_rows import render_older
 from ..widgets.rail import (
     ACT_ALERTS,
     ACT_BACK,
@@ -222,6 +225,8 @@ PAN_HINT = "pan:"
 SCROLL_HINT = "scroll:"
 # What the scroll view says when it drops a key it does not use: nothing reaches the session while it is open.
 SCROLL_DROPPED_NOTE = "Esc to return to live, then type"
+NO_SCROLLBACK_NOTE = "this session keeps no scrollback at the broker, so there is nothing older to load"
+NO_OLDER_NOTE = "nothing older: the broker serves no output before this"
 RECONNECT_DROPPED_NOTE = "Not sent: reconnecting to TSB. Type it again once the session is back."
 SEARCH_NONE_YET = "no search yet: / to search"
 SEARCH_NOT_OLDER = "no older match"
@@ -322,6 +327,8 @@ class SessionSlot:
     # `tsb-tui drive`'s `read reply` is the text since this client's last input here: while set, each typed input marks
     # the grid's cursor just before it is written. A person's TUI leaves it off, so typing pays nothing for it.
     mark_input: bool = False
+    # The pages the scroll view loaded above this session's screen (`Load older`), for the attachment they sit above.
+    older: OlderPages | None = None
     # Why this session was left, when it was (an attach that failed, a detach): the sentence the operator was told.
     left: str | None = None
     device_login: Any = None
@@ -420,6 +427,7 @@ class TerminalScreen(Screen):
         # `^\ [`: PageUp, PageDown and the wheel move the front session's viewport through its scrollback. Only the
         # session in front is ever scrolled; every way off it puts the viewport back at the bottom.
         self._scroll_mode = False
+        self._older_tasks: set[asyncio.Task[None]] = set()  # each holds its pager's `busy` until it ends
         # What the status row says in place of the position, since the view last moved: why a key did nothing.
         self._scroll_notice: str | None = None
         # The last query's result while the view is open, and the key (row, start) of the match the view stands on.
@@ -610,6 +618,8 @@ class TerminalScreen(Screen):
             self.poller.stop()
         for write in self._writes:
             write.cancel()
+        for task in list(self._older_tasks):
+            task.cancel()  # a load in the middle of its walk makes no further request; its done callback frees the pager
         for slot in self.slots:
             self._release_slot(slot)
         self.slots.clear()
@@ -3365,6 +3375,10 @@ class TerminalScreen(Screen):
         self._scroll_notice = None
         if self.canvas is not None:
             self.canvas.follow_paused = True
+        slot = self._front
+        older = None if slot is None else self.older_for(slot)  # validated against the attachment's current prefix
+        if older is not None and older.pages and not older.busy and slot.canvas.older_drawn != len(older.pages):
+            self._start_older_task(older, self._redraw_older(slot, older))  # a resize or a dropped render left pages undrawn
         self.refresh_status()
 
     def close_scroll_view(self) -> None:
@@ -3398,14 +3412,111 @@ class TerminalScreen(Screen):
                 self._scroll_by(direction, pages=pages, rows=1)
         elif event.character == "v":
             self._toggle_selection()
-        elif event.character == "y" or event.key == "enter":
+        elif event.character == "y" or (event.key == "enter" and self._selection is not None):
             self._copy()
+        elif event.key == "enter":
+            self.do_load_older()  # no selection: Enter asks the broker for older output; with one it copies
         elif event.character == "/":
             self.do_search()
         elif event.character in ("n", "N"):
             self._search_step(older=event.character == "n")
         else:
             self._drop_while_scrolled(SOURCE_KEY, 0, key=event.key)
+
+    # -- older output from the broker's pages --
+
+    def older_for(self, slot: SessionSlot) -> OlderPages | None:
+        """The pages loaded above this session's screen, started afresh when the attachment's screen is a new one, or None
+        for a session that never carries scrollback (scroll-control rule 13: such a session is never paged)."""
+        prefix = slot.pump.state.prefix if slot.pump is not None else None
+        if not has_scrollback(prefix):
+            return None
+        if slot.older is None or slot.older.prefix is not prefix:
+            slot.older = OlderPages(prefix, before_seq=int(prefix.get("through_seq") or 0) + 1)
+        return slot.older
+
+    def do_load_older(self) -> None:
+        """Enter in the scroll view with nothing selected: ask for the page of output before the oldest this client holds."""
+        slot = self._front
+        if not self._scroll_mode or slot is None:
+            return
+        older = self.older_for(slot)
+        if older is None:
+            self._say_in_view(NO_SCROLLBACK_NOTE)
+        elif older.exhausted:
+            self._say_in_view(NO_OLDER_NOTE)  # nothing to ask: an empty ring, or a page that said `More` false
+        elif not older.busy:
+            self._start_older_task(older, self._load_older(slot, older))
+
+    def _start_older_task(self, older: OlderPages, work: Coroutine[Any, Any, None]) -> None:
+        """Reserve the pager now, before the task's first step, and release it when the task is done however it ends: a
+        task cancelled before its body runs has no `finally` of its own, but its done callback still runs."""
+        older.busy = True
+        task = asyncio.get_running_loop().create_task(work)
+        self._older_tasks.add(task)
+        task.add_done_callback(lambda done: self._older_task_done(done, older))
+
+    def _older_task_done(self, task: asyncio.Task[None], older: OlderPages) -> None:
+        self._older_tasks.discard(task)
+        older.busy = False
+        if not task.cancelled() and (error := task.exception()) is not None:
+            asyncio.get_running_loop().call_exception_handler(
+                {"message": "loading older output failed", "exception": error, "task": task})
+
+    def _owns_older_view(self, slot: SessionSlot, older: OlderPages) -> bool:
+        """The scroll view open now is the one `older` was asked for: the same session, still in front, its pages not
+        replaced by a new screen."""
+        return (not slot.closed and slot.older is older and self._scroll_mode and slot is self._front
+                and slot.pump is not None and slot.pump.state.prefix is older.prefix)
+
+    async def _render_older_here(self, slot: SessionSlot, older: OlderPages) -> list[Strip] | None:
+        """The loaded pages drawn for the grid's width as it is when they are ready to publish: a render that a resize
+        overtook is drawn again, and None when the view is no longer the one `older` was asked for."""
+        backend = slot.canvas.backend
+        while True:
+            cols, rows = backend.cols, backend.rows
+            strips = await asyncio.to_thread(render_older, slot.canvas, older, cols=cols, rows=rows)
+            if not self._owns_older_view(slot, older):
+                return None
+            if backend.cols == cols:
+                return strips
+
+    async def _load_older(self, slot: SessionSlot, older: OlderPages) -> None:
+        client, session_id, generation = self.app.client, slot.session_id, self.app._login_gen
+
+        async def fetch(before_seq: int) -> tuple[bytes, Mapping[str, str]]:
+            return await asyncio.to_thread(client.output_page, session_id, before_seq)
+
+        try:
+            result = await older.load(fetch)
+        except (ApiError, HttpError, OSError) as exc:
+            if isinstance(exc, ApiError) and exc.status == 401:
+                # The login this client held ended, whichever view is in front: the app's one login-error path.
+                self.app.notify_api_error(exc, client=client, generation=generation)
+                return
+            if self._owns_older_view(slot, older):
+                self._say_in_view(f"could not load older output ({exc})")
+            return
+        if not self._owns_older_view(slot, older):
+            return
+        if result.page is None:
+            self._say_in_view(result.stalled or NO_OLDER_NOTE)
+            return
+        canvas = slot.canvas
+        strips = await self._render_older_here(slot, older)
+        if strips is None:
+            return
+        canvas.set_older(strips, min(len(strips), canvas.page_rows), pages=len(older.pages))
+        self._scroll_notice = None
+        self.refresh_status()
+
+    async def _redraw_older(self, slot: SessionSlot, older: OlderPages) -> None:
+        """The pages kept for this screen, drawn again for the grid's new geometry: nothing is asked of the broker and the
+        walk keeps its state (a page that said `More` false stays the end)."""
+        strips = await self._render_older_here(slot, older)
+        if strips is not None and slot.canvas.older_drawn != len(older.pages):
+            slot.canvas.set_older(strips, 0, pages=len(older.pages))
+            self.refresh_status()
 
     def _scroll_wheel(self, up: bool) -> None:
         self._scroll_by(-1 if up else 1, rows=self.app.cfg["scroll.wheel_lines"])
@@ -3659,6 +3770,15 @@ class TerminalScreen(Screen):
         position = self.backend.scrollback_position()
         held = position.total - position.length
         back = held - position.offset
+        canvas = self.canvas
+        if canvas is not None and canvas.older_rows:
+            older = self._front.older if self._front is not None else None
+            held, back = held + canvas.older_rows, back + canvas.older_shown
+            note = f"⇡ {_spaced(back)} rows back of {_spaced(held)}"
+            if canvas.older_shown == canvas.older_rows:
+                return note + (" · the oldest output the broker holds" if older is not None and older.more is False
+                               else " · Enter loads older")
+            return note
         note = f"⇡ {_spaced(back)} rows back of {_spaced(held)}"
         return f"{note} · the oldest output this client holds" if position.offset == 0 else note
 
@@ -3749,6 +3869,8 @@ class TerminalScreen(Screen):
                 self._toggle_selection()
             elif move == "copy":
                 self._copy()
+            elif move == "older":
+                self.do_load_older()
             else:
                 self._scroll_by(-1 if move == "up" else 1, pages=True)
             return
@@ -3811,9 +3933,13 @@ class TerminalScreen(Screen):
         click = SCROLL_HINT
         select = Hint("y", "Copy", click + "copy") if self._selection is not None else Hint("v", "Select",
                                                                                           click + "select")
-        return KeysTarget("scroll", (Hint("PgUp", "Older", click + "up"), Hint("PgDn", "Newer", click + "down"),
-                                     Hint("/", "Search", click + "search"), select, Hint("Esc", "Live", click + "done")),
-                          self._scroll_note())
+        hints = (Hint("PgUp", "Older", click + "up"), Hint("PgDn", "Newer", click + "down"),
+                 Hint("/", "Search", click + "search"), select, Hint("Esc", "Live", click + "done"))
+        front = self._front
+        if self._selection is None and front is not None and has_scrollback(
+                front.pump.state.prefix if front.pump is not None else None):
+            hints = (Hint("⏎", "Load older", click + "older"), *hints)  # Enter copies while rows are selected
+        return KeysTarget("scroll", hints, self._scroll_note())
 
     def _pan_keys_target(self) -> KeysTarget:
         """Pan's own keys as hints, each a click, so a touch screen can pan too (D13)."""

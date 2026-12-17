@@ -226,8 +226,8 @@ class VTBackend:
     nothing rather than writing to a freed terminal.
     """
 
-    def __init__(self, lib: GhosttyLib, cols: int, rows: int, *, scrollback_bytes: int) -> None:
-        """A fresh terminal at cols × rows with the given scrollback budget (DT18)."""
+    def __init__(self, lib: GhosttyLib, cols: int, rows: int, *, scrollback_bytes: int | None) -> None:
+        """A fresh terminal at cols × rows with the given scrollback budget (DT18); None removes the byte limit."""
         if cols < 1 or rows < 1:
             raise ValueError(f"cols and rows must be positive, got {cols}x{rows}")
         self._lib = lib
@@ -280,11 +280,10 @@ class VTBackend:
             self._terminal, G.OPT_KITTY_IMAGE_STORAGE_LIMIT, ctypes.byref(zero)
         )
 
-    def _set_size_option(self, *, scrollback_bytes: int) -> None:
-        limit = ctypes.c_size_t(scrollback_bytes)
-        self._libc.ghostty_terminal_set(
-            self._terminal, G.OPT_SCROLLBACK_MAX_BYTES, ctypes.byref(limit)
-        )
+    def _set_size_option(self, *, scrollback_bytes: int | None) -> None:
+        # A NULL value pointer removes the byte limit (terminal.h, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES).
+        limit = None if scrollback_bytes is None else ctypes.byref(ctypes.c_size_t(scrollback_bytes))
+        self._libc.ghostty_terminal_set(self._terminal, G.OPT_SCROLLBACK_MAX_BYTES, limit)
 
     def _install_effects(self) -> None:
         """Install WRITE_PTY, DEVICE_ATTRIBUTES and RENDER_HOLD, and leave every other reply

@@ -227,6 +227,12 @@ class Canvas(Widget):
         # generation, since the screen decides when a selection no longer holds.
         self._selection: tuple[int, int, Style] | None = None
         self._overlay: dict[int, list[tuple[int, int, Style]]] = {}
+        # Older output loaded from the broker's pages, drawn above the rows the engine holds (the engine cannot take rows
+        # above its oldest): finished strips, oldest first, and how many of the newest of them the window shows at its
+        # top, which is above whatever the engine's viewport shows. Only the scroll view ever shows any.
+        self._older: list[Strip] = []
+        self._older_shown = 0
+        self._older_drawn = 0
         # Counters the tests (and phase 10's benchmark) read: how many paints, which rows the last
         # paint rebuilt.
         self.paint_count = 0
@@ -426,12 +432,68 @@ class Canvas(Widget):
         return max(1, min(self.size.height, self._backend.rows))
 
     def scroll_by(self, rows: int) -> None:
-        """Move the engine's viewport `rows` rows (up is negative); the next paint shows the rows it lands on."""
-        self._scroll(G.SCROLL_VIEWPORT_DELTA, rows)
+        """Move the view `rows` rows (up is negative); the next paint shows the rows it lands on. The engine's viewport
+        goes first; what it cannot move further up goes on into the older output loaded above it, and a move down
+        comes back through that output before the engine's viewport moves."""
+        if self._released:
+            return
+        if rows < 0:
+            before = self._backend.scrollback_position().offset
+            self._scroll(G.SCROLL_VIEWPORT_DELTA, rows)
+            left = -rows - (before - self._backend.scrollback_position().offset)
+            if left > 0 and self._older:
+                self._set_older_shown(self._older_shown + left)
+        else:
+            back = min(self._older_shown, rows)
+            if back:
+                self._set_older_shown(self._older_shown - back)
+            if rows - back:
+                self._scroll(G.SCROLL_VIEWPORT_DELTA, rows - back)
 
     def scroll_to_bottom(self) -> None:
         """Put the viewport back on the live screen."""
+        self._set_older_shown(0)
         self._scroll(G.SCROLL_VIEWPORT_BOTTOM)
+
+    @property
+    def older_shown(self) -> int:
+        """How many rows of older output the window shows at its top now."""
+        return self._older_shown
+
+    @property
+    def older_rows(self) -> int:
+        """How many rows of older output are loaded."""
+        return len(self._older)
+
+    @property
+    def older_drawn(self) -> int:
+        """How many loaded pages the older rows were drawn from."""
+        return self._older_drawn
+
+    def set_older(self, strips: Sequence[Strip], show: int, *, pages: int = 0) -> None:
+        """The older output loaded above the engine's rows, oldest first, with the newest `show` of it in view, drawn from
+        `pages` loaded pages. The engine's viewport goes to its top: the loaded rows sit directly above its first."""
+        self._older = list(strips)
+        self._older_drawn = pages
+        self._backend.scroll_viewport(G.SCROLL_VIEWPORT_TOP)
+        self._pending = True
+        self._set_older_shown(show)
+
+    def _set_older_shown(self, rows: int) -> None:
+        rows = max(0, min(rows, len(self._older)))
+        if rows != self._older_shown:
+            self._older_shown = rows
+            self.refresh()
+
+    def plain_strip(self, row: Row, cols: int) -> Strip:
+        """One row of another engine as a strip at `cols` wide, in this canvas's palette: no prompt decoration, no mark."""
+        return self._build_strip(row, cols=cols, plain=True)
+
+    def note_strip(self, text: str, cols: int) -> Strip:
+        """A line the view itself writes between older rows (a header, a gap line): dim, `cols` wide, never mistaken for
+        output."""
+        line = f"─ {text} ".ljust(cols, "─")[:cols]
+        return Strip([Segment(line, self._palette.default + Style(dim=True))])
 
     def _scroll(self, kind: int, amount: int = 0) -> None:
         if self._released:
@@ -442,6 +504,7 @@ class Canvas(Widget):
     def scroll_to_row(self, row: int) -> None:
         """Put `row` (of the engine's row space) at the top of the viewport; the engine keeps the last window on the
         bottom of what it holds, so the rows below the clamp show with the row somewhere in the window."""
+        self._set_older_shown(0)
         self._scroll(G.SCROLL_VIEWPORT_ROW, row)
 
     # -- marks --
@@ -626,14 +689,14 @@ class Canvas(Widget):
             self._strips[y] = self._build_strip(self._rows[y])
         self.rebuilt_rows = [row.y for row in rows] + extra
         marked = self._rebuild_overlay(origin)
-        if self._follow_cursor() or marked:
-            self.refresh()
+        if self._follow_cursor() or marked or self._older_shown:
+            self.refresh()  # the older rows move every line down, so no line is the same one
             return
         self._refresh_rows(*self.rebuilt_rows, *before, *self._cursor_rows())
 
     # -- strips --
 
-    def _build_strip(self, row: Row) -> Strip:
+    def _build_strip(self, row: Row, *, cols: int | None = None, plain: bool = False) -> Strip:
         """One row as runs of equal style. A wide character's spacer tail adds no text: the head
         already spans both columns. Style ids are resolved against this row's own map. Ruled O4/O7: a cell the shell
         marked as prompt (OSC 133, its semantic content), and the cells below the matched extent of a row the target
@@ -644,12 +707,13 @@ class Canvas(Widget):
         # QODO-121-1 #2 (Ruled O4): OSC 133 wins on a row. If the shell marked any prompt cell here, the pattern's
         # span is dropped for this row — decoration comes from the shell's prompt cells only, so its input and output
         # stay plain even when the row was pattern-tracked before the marks arrived.
-        span = None if any(c.semantic == G.CELL_SEMANTIC_PROMPT for c in row.cells) \
+        span = None if plain or any(c.semantic == G.CELL_SEMANTIC_PROMPT for c in row.cells) \
             else self._pattern_spans.get(row.y)
         keyed: list[tuple[int, bool, object]] = []
         col = 0
         for c in row.cells:
-            decorated = c.semantic == G.CELL_SEMANTIC_PROMPT or (span is not None and span[0] <= col <= span[1])
+            decorated = not plain and (c.semantic == G.CELL_SEMANTIC_PROMPT
+                                       or (span is not None and span[0] <= col <= span[1]))
             keyed.append((c.style_id, decorated, c))
             if not c.wide_tail:
                 col += 2 if c.wide_head else 1
@@ -664,7 +728,7 @@ class Canvas(Widget):
                     style = style + self._palette.prompt_decoration
                 segments.append(Segment(text, style))
         strip = Strip(segments)
-        cols = self._backend.cols
+        cols = self._backend.cols if cols is None else cols
         if strip.cell_length != cols:
             # The engine and the renderer disagree on some character's width; keep the row the
             # grid's width so the rows below it do not slide.
@@ -680,6 +744,14 @@ class Canvas(Widget):
         return style
 
     def render_line(self, y: int) -> Strip:
+        shown = self._older_shown
+        if shown:
+            if y >= shown:
+                y -= shown  # the engine's rows start below the older output
+            else:
+                strip = self._older[len(self._older) - shown + y]
+                width = self.size.width
+                return strip.crop(self._view_x, self._view_x + width).adjust_cell_length(width, self._palette.default)
         width = self.size.width
         grid_y = y + self._view_y
         strip = self._strips[grid_y] if 0 <= grid_y < len(self._strips) else None
@@ -808,6 +880,9 @@ class Canvas(Widget):
             self._clear_pattern_state()
         self._strips = [None] * rows
         self._rows = [None] * rows
+        # Older rows were drawn for the grid as it was (its width, and its screen): a new dump or size draws them again
+        # on the next Load older, from the pages the screen keeps.
+        self._older, self._older_shown, self._older_drawn = [], 0, 0
         self._cursor = None
         # The caches above are gone, and a paint that already ran has marked the engine's rows clean: ask the engine
         # for every row again, or nothing repaints them until the session happens to write.
