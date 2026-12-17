@@ -21,7 +21,6 @@ from workspace_support import named_sessions, open_here
 
 from tsb_tui.widgets import older_rows
 
-
 LONG_PAGE = b"".join(b"PAGE%03d\r\n" % i for i in range(62))
 
 
@@ -59,8 +58,9 @@ def test_drive_load_older_returns_every_line_of_a_tall_page_with_no_scrollback_b
 
 
 async def _open_two(serve, wait_until):
-    from tsb_tui.app import TsbTuiApp
     from workspace_support import fixture_login
+
+    from tsb_tui.app import TsbTuiApp
 
     serve_app, url = serve(PagesApp())
     a, b = named_sessions(url, serve_app, "rtr-core-01", "rtr-core-02")
