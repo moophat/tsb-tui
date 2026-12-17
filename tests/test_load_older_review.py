@@ -13,9 +13,10 @@ import threading
 
 from drive_support import Rig
 from input_server import make_session
-from page_stub import PagesApp, answer
+from page_stub import PagesApp, answer, no_ground_answer
 from stub_server import record_output
 from test_load_older import FRAMES, Scene, _frames, _scene
+from tsb_contract_client.client import ApiError
 from tsbc import _serve
 from workspace_support import named_sessions, open_here
 
@@ -340,5 +341,93 @@ def test_a_load_cancelled_before_it_starts_releases_the_pager(serve, wait_until,
             assert scene.serve_app.page_queries == []
             await scene.load(1)
             assert scene.serve_app.page_queries == [FRAMES + 1]
+
+    asyncio.run(_check())
+
+
+def test_a_screen_unmounted_mid_load_makes_no_further_request_and_releases_the_pager(
+        serve, wait_until, screen_text) -> None:
+    """The older tasks are cancelled with the screen: a load that would follow a no-ground answer stops after the
+    request in flight."""
+
+    async def _check() -> None:
+        started, release = threading.Event(), threading.Event()
+        script = [no_ground_answer(7), answer(b"OLDER-A\r\n", first=3, last=6, more=True)]
+        async with _scene(serve, wait_until, screen_text, PagesApp(script=script), _frames(10)) as scene:
+            client, real, calls = scene.app.client, scene.app.client.output_page, []
+
+            def output_page(session_id, before_seq):
+                calls.append(before_seq)
+                started.set()
+                release.wait(10)
+                return real(session_id, before_seq)
+
+            client.output_page = output_page
+            await scene.open_view()
+            await scene.pilot.press("enter")
+            await asyncio.to_thread(started.wait, 10)
+            older = scene.screen.slot_for(scene.sid).older
+            scene.screen.on_unmount()
+            release.set()
+            await wait_until(scene.pilot, lambda: not older.busy, "the pager released")
+            await scene.pilot.pause(0.3)
+            assert calls == [11], calls
+
+    asyncio.run(_check())
+
+
+def _recording_notify(app):
+    seen = []
+    app.notify_api_error = lambda exc, **kwargs: seen.append((exc.status, kwargs))
+    return seen
+
+
+def test_a_401_from_a_load_ends_the_login_with_the_client_and_generation_it_started_under(
+        serve, wait_until) -> None:
+    """The login ended whatever view is in front when the answer comes: it goes through `notify_api_error`."""
+
+    async def _check() -> None:
+        app, _, a, b, login = await _open_two(serve, wait_until)
+        async with app.run_test(size=(120, 30)) as pilot:
+            screen = await login(app, pilot)
+            await open_here(app, pilot, wait_until, a, b)
+            screen.close_sidebar()
+            await wait_until(pilot, lambda: screen.front.session_id == b, "B in front")
+            client, generation = app.client, app._login_gen
+            seen = _recording_notify(app)
+
+            def refused(session_id, before_seq):
+                raise ApiError(401, "unauthenticated", "the login ended")
+
+            app.client.output_page = refused
+            await pilot.press("ctrl+backslash", "[")
+            await wait_until(pilot, lambda: "keys → scroll" in screen.status.text, "B's scroll view")
+            slot_a = screen.slot_for(a)
+            screen._start_older_task(screen.older_for(slot_a), screen._load_older(slot_a, screen.older_for(slot_a)))
+            await wait_until(pilot, lambda: seen, "notify_api_error")
+            assert seen == [(401, {"client": client, "generation": generation})]
+
+    asyncio.run(_check())
+
+
+def test_a_500_from_a_load_only_updates_the_notice_of_its_own_view(serve, wait_until) -> None:
+    async def _check() -> None:
+        app, _, a, b, login = await _open_two(serve, wait_until)
+        async with app.run_test(size=(120, 30)) as pilot:
+            screen = await login(app, pilot)
+            await open_here(app, pilot, wait_until, a, b)
+            screen.close_sidebar()
+            await wait_until(pilot, lambda: screen.front.session_id == b, "B in front")
+            seen = _recording_notify(app)
+
+            def broken(session_id, before_seq):
+                raise ApiError(500, "internal", "boom-500")
+
+            app.client.output_page = broken
+            await pilot.press("ctrl+backslash", "[")
+            await wait_until(pilot, lambda: "keys → scroll" in screen.status.text, "B's scroll view")
+            await pilot.press("enter")
+            await wait_until(pilot, lambda: "boom-500" in screen.status.text, "B's own notice")
+            assert seen == []
 
     asyncio.run(_check())

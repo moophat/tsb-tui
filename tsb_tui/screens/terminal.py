@@ -618,6 +618,8 @@ class TerminalScreen(Screen):
             self.poller.stop()
         for write in self._writes:
             write.cancel()
+        for task in list(self._older_tasks):
+            task.cancel()  # a load in the middle of its walk makes no further request; its done callback frees the pager
         for slot in self.slots:
             self._release_slot(slot)
         self.slots.clear()
@@ -3480,7 +3482,7 @@ class TerminalScreen(Screen):
                 return strips
 
     async def _load_older(self, slot: SessionSlot, older: OlderPages) -> None:
-        client, session_id = self.app.client, slot.session_id
+        client, session_id, generation = self.app.client, slot.session_id, self.app._login_gen
 
         async def fetch(before_seq: int) -> tuple[bytes, Mapping[str, str]]:
             return await asyncio.to_thread(client.output_page, session_id, before_seq)
@@ -3488,6 +3490,10 @@ class TerminalScreen(Screen):
         try:
             result = await older.load(fetch)
         except (ApiError, HttpError, OSError) as exc:
+            if isinstance(exc, ApiError) and exc.status == 401:
+                # The login this client held ended, whichever view is in front: the app's one login-error path.
+                self.app.notify_api_error(exc, client=client, generation=generation)
+                return
             if self._owns_older_view(slot, older):
                 self._say_in_view(f"could not load older output ({exc})")
             return
