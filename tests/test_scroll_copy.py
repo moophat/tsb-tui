@@ -36,6 +36,7 @@ def _sent(n: int) -> str:
 
 
 NOTHING = "nothing selected: v to select"
+NO_OLDER = "nothing older: the broker serves no output before this"
 MOVED = "the history moved under the selection; select again"
 OFF = "copying is off (copy.osc52); use your terminal's own selection with the mouse off or Shift held"
 SCROLLBACK = 1 << 20
@@ -209,8 +210,9 @@ def test_enter_copies_too_and_the_hints_follow_whether_a_selection_exists(serve,
 
 def test_y_or_enter_with_no_selection_sends_nothing_and_v_toggles_the_selection(serve, wait_until, screen_text,
                                                                                monkeypatch) -> None:
-    """With nothing selected `y` and Enter send nothing and say "nothing selected: v to select" (they are not the
-    dropped-key note); `v` selects, and `v` again takes the selection off."""
+    """With nothing selected `y` sends nothing and says "nothing selected: v to select" (not the dropped-key note), and
+    Enter sends nothing too: it is Load older then (ruling 17), which here, on a session whose ring was empty when it
+    attached, says nothing is older; `v` selects, and `v` again takes the selection off."""
 
     async def _check() -> None:
         async with _scene(serve, wait_until, screen_text) as scene:
@@ -218,11 +220,11 @@ def test_y_or_enter_with_no_selection_sends_nothing_and_v_toggles_the_selection(
             await _fill(scene, 300, {})
             await scene.open_view()
             await _top_at(scene, _row_of(scene, "L100"))
-            for key in ("y", "enter"):
+            for key, note in (("y", NOTHING), ("enter", NO_OLDER)):
                 await scene.pilot.press("x")  # a different note first, so each note below is this key's own
                 await _wait_note(scene, "Esc to return to live, then type")
                 await scene.pilot.press(key)
-                await _wait_note(scene, NOTHING)
+                await _wait_note(scene, note)
             assert sent == [] and await _marked(scene) == []
 
             await scene.pilot.press("v")

@@ -31,6 +31,7 @@ from ..model import actions as A
 from ..model.attachment import AttachmentState
 from ..model.countdown import format_duration, parse_timestamp
 from ..model.fleet import is_attachable
+from ..model.older import OlderPages, has_scrollback
 from ..model.targets import PAGE_LIMIT, QueryError, as_text, make_row, parse_query
 from ..screens.new_session import TERM, create_size
 from ..screens.terminal import (
@@ -53,7 +54,7 @@ if TYPE_CHECKING:
 # Every op, in the order the guide lists them.
 OPS = ("login", "login_status", "sessions", "targets",
        "account_list", "account_new", "account_disable", "account_enable", "account_password", "password_change",
-       "target_new", "target_edit", "target_delete", "target_import", "new", "attach", "switch", "read", "type", "keys", "wait", "hand_back", "hand", "take", "ask_to_type",
+       "target_new", "target_edit", "target_delete", "target_import", "new", "attach", "switch", "read", "load_older", "type", "keys", "wait", "hand_back", "hand", "take", "ask_to_type",
        "answer", "size", "detach", "end", "logout", "snapshot", "click", "press", "resize",
        "login_hostkey", "login_answer", "login_cancel", "quit")
 READS = ("screen", "reply", "history", "who")
@@ -378,6 +379,9 @@ class Commands:
         self._last_look: dict[str, str] = {}
         self._look_serial = 0
         self._prompts: dict[str, PromptCheck] = {}
+        # What `load_older` has loaded for each session, kept apart from the scroll view's: a repeated call walks on
+        # from the oldest seq this client has loaded here.
+        self._older: dict[str, OlderPages] = {}
         self._ended_login: Any | None = None
         self._ended_gen: int | None = None
 
@@ -485,6 +489,44 @@ class Commands:
             screen.show_front(slot)
             return Fronted(before.session_id if before is not None else None)
         return Fronted()
+
+    async def op_load_older(self, cmd: dict[str, Any]) -> dict[str, Any]:
+        """The page of output before the oldest this drive client holds for the session, from the broker's pages
+        (scroll-control): beside the scroll view, never through it, and nothing is sent on the session. A no-ground answer
+        is followed with `TSB-Page-Next-Before-Seq` inside this one command (rule 14), until a page with a body or the end."""
+        slot = self._slot(cmd)
+        prefix = slot.pump.state.prefix
+        if not has_scrollback(prefix):
+            raise DriveError("not_available", "this session keeps no scrollback at the broker, so there is nothing "
+                             "older to load", session=slot.session_id)
+        older = self._older.get(slot.session_id)
+        if older is None or older.prefix is not prefix:
+            older = self._older[slot.session_id] = OlderPages(prefix, before_seq=int(prefix.get("through_seq") or 0) + 1)
+        client, session_id = self.d.app.client, slot.session_id
+
+        async def fetch(before_seq: int):
+            return await asyncio.to_thread(client.output_page, session_id, before_seq)
+
+        try:
+            result = await older.load(fetch)
+        except (ApiError, HttpError, OSError) as exc:
+            raise DriveError("request_failed", str(exc)) from None
+        if result.stalled:
+            raise DriveError("request_failed", result.stalled)
+        page = result.page
+        if page is None:
+            return {"first_seq": None, "last_seq": None, "bytes": 0, "more": False, "gap": False, "lines": [],
+                    "truncated": False}
+        backend, cap = slot.canvas.backend, self.d.cfg["drive.reply_max_lines"]
+        plain = VTBackend(backend.lib, backend.cols, backend.rows, scrollback_bytes=self.d.cfg["term.scrollback_bytes"])
+        try:
+            with plain.muted():
+                plain.feed(page.data)
+            lines = trimmed(plain.grid_lines())
+        finally:
+            plain.close()
+        return {"first_seq": page.first_seq, "last_seq": page.last_seq, "bytes": len(page.data), "more": result.more,
+                "gap": page.gap, "lines": lines[:cap], "truncated": len(lines) > cap}
 
     @staticmethod
     def _holder_user(state: AttachmentState) -> str | None:
