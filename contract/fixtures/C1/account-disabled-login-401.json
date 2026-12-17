@@ -11,6 +11,10 @@
     {
       "unit": "U2",
       "test": "core"
+    },
+    {
+      "unit": "U11",
+      "test": "core"
     }
   ],
   "description": "Disabled account with its former correct password and a wrong password both yield exactly the ordinary wrong-password 401 response, no cookie, same hashing work. Audit auth.login_failed with detail.reason disabled. Provider instruments hashing to prove the work, not a flaky elapsed-time comparison.",

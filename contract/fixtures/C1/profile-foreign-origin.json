@@ -1,0 +1,33 @@
+{
+  "seam": "C1",
+  "name": "profile-foreign-origin",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**refused:** the three writes from a foreign `Origin` → 403 `forbidden` before input or state is read (an invalid body, and an unreadable file, still answer 403) Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "forbidden",
+            "message": "the request is refused"
+          }
+        },
+        "note": "**refused:** the three writes from a foreign `Origin` → 403 `forbidden` before input or state is read (an invalid body, and an unreadable file, still answer 403)"
+      }
+    ]
+  }
+}

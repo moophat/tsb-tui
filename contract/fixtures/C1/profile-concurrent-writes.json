@@ -1,0 +1,73 @@
+{
+  "seam": "C1",
+  "name": "profile-concurrent-writes",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    },
+    {
+      "unit": "U5",
+      "test": "core"
+    }
+  ],
+  "description": "**race:** two simultaneous same-version writes, and two simultaneous `null` creates → in each pair exactly one 200 and one 409 `profile_version_stale` Schemas: `ProfileWritten`, `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests. Launch the two requests simultaneously, not sequentially; repeat with both versions null and absent state. The steps record the two allowed outcomes, in either completion order.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "PUT",
+          "path": "/profile",
+          "body": {
+            "frontend": {},
+            "version": "7.44136fa355b3678a",
+            "user": "fixture-user"
+          }
+        },
+        "expect": {
+          "status": 200,
+          "example": {
+            "version": "8.44136fa355b3678a"
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "PUT",
+          "path": "/profile",
+          "body": {
+            "frontend": {},
+            "version": "7.44136fa355b3678a",
+            "user": "fixture-user"
+          }
+        },
+        "expect": {
+          "status": 409,
+          "example": {
+            "error": {
+              "code": "profile_version_stale",
+              "message": "the request is refused"
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      }
+    ]
+  }
+}

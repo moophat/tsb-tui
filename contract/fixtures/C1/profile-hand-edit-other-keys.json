@@ -1,0 +1,77 @@
+{
+  "seam": "C1",
+  "name": "profile-hand-edit-other-keys",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**accepted:** an edit of other keys made with the core stopped → the read's tag is unchanged; the next write → 200 and keeps the edit Schemas: `Profile`, `ProfileWritten`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests. With the core stopped, edit only other keys: hash/tag remains the same; the next write preserves the edit.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/profile"
+        },
+        "expect": {
+          "status": 200,
+          "example": {
+            "frontend": {
+              "theme": {
+                "name": "on"
+              }
+            },
+            "version": "7.ce0c0c734d500016",
+            "user": "fixture-user",
+            "limits": {
+              "frontend_max_bytes": 32768,
+              "pictures_max": 8,
+              "picture_max_bytes": 524288,
+              "picture_max_side_px": 2560
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "PUT",
+          "path": "/profile",
+          "body": {
+            "frontend": {
+              "theme": {
+                "name": "yes"
+              }
+            },
+            "version": "7.ce0c0c734d500016",
+            "user": "fixture-user"
+          }
+        },
+        "expect": {
+          "status": 200,
+          "example": {
+            "version": "8.24a0ee635e4c4e40"
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      }
+    ]
+  }
+}

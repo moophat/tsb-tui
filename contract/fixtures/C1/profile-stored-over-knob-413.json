@@ -1,0 +1,33 @@
+{
+  "seam": "C1",
+  "name": "profile-stored-over-knob-413",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**refused:** that blob written back unchanged → 413 `profile_too_large` Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "profile_too_large",
+            "message": "the request is refused"
+          }
+        },
+        "note": "**refused:** that blob written back unchanged → 413 `profile_too_large`"
+      }
+    ]
+  }
+}

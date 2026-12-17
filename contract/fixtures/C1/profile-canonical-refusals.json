@@ -1,0 +1,33 @@
+{
+  "seam": "C1",
+  "name": "profile-canonical-refusals",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U5",
+      "test": "core"
+    }
+  ],
+  "description": "**refused:** a duplicate key in the blob; `1e400`; `9007199254740992`; `1e16`; `-9007199254740992`; a lone surrogate; depth 17 → each 422 `invalid_request` Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "invalid_request",
+            "message": "the request is refused"
+          }
+        },
+        "note": "422 invalid_request; **refused:** a duplicate key in the blob; `1e400`; `9007199254740992`; `1e16`; `-9007199254740992`; a lone surrogate; depth 17 → each 422 `invalid_request` Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario."
+      }
+    ]
+  }
+}

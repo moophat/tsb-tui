@@ -1,0 +1,36 @@
+{
+  "seam": "C2",
+  "name": "owner-no-join-takeover",
+  "mark": {
+    "published": "e3b",
+    "required-green": "e3b"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "description": "A session owner with session.create and no join right takes the keyboard from another holder by typing; token reason is takeover and the input bytes reach the target.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/ws-frames.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "t": "token",
+          "v": 1,
+          "holder": {
+            "client_id": "fixture-client-1",
+            "user": "fixture-user"
+          },
+          "reason": "takeover",
+          "kind": "control"
+        }
+      }
+    ]
+  },
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ]
+}

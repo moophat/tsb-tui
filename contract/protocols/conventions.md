@@ -27,6 +27,9 @@ act on an unknown *value* sits with its registry: V1, V3, V4, V5.
   frame (ws-frames top).
 - **The target file and import preview definition are open shapes**: the preview carries the target-file shape in a response. It is drift-friendly, so a reader ignores what it does
   not use; it refuses the secret keys the corpus removed [owed].
+- the `frontend` blob, a recursively open JSON object that the core stores and serves and never reads.
+
+The envelopes that carry the blob are closed for their senders, and their receivers ignore unknown members.
 - **Graded by** `C2/unknown-frame-ignored`. The core ignoring an unknown event, and consumers: owed.
 
 ## V3 — Close codes
@@ -80,6 +83,8 @@ E4b registers 409 `user_exists`, `account_self_disable`, `account_already_enable
 answer 401; the existing login limiter answers 429. Account 422 text names a violated rule and never echoes a value.
 The core MUST use these answers [C1/account-create-name-exists-409; C1/account-create-disabled-name-exists-409; C1/account-disable-self-409; C1/account-enable-already-enabled-409; C1/account-password-set-disabled-409; C1/account-password-change-wrong-current-403; C1/account-password-change-limited-429; C1/account-name-shape-422; C1/account-name-reserved-422; C1/account-password-empty-422; C1/account-password-utf8-422; C1/account-password-too-long-422; C1/account-password-too-short-422].
 Already-disabled disable is a 204 no-op, not an error [C1/account-disable-already-disabled].
+
+The profile release registers 409 `profile_version_stale`, `profile_user_mismatch`, `picture_limit_reached`; 413 `profile_too_large`, `picture_too_large`; 415 `unsupported_media_type`; 404 `picture_not_found`; 500 `profile_unreadable`. `invalid_request` covers malformed envelopes and canonical refusals; fixed text names the rule, never a value. `forbidden` also covers the three profile/picture browser writes. Registry: `error.schema.json#/x-codes`. Fixtures: [profile-settings](profile-settings.md#requirement-to-fixture-table).
 
 ## V5 — States and reasons
 
@@ -161,7 +166,7 @@ attachment, a **surface** the software (component SF). The processes are named b
 | client | one attachment of a surface to one session, named by `client_id` | `ws-frames#/$defs/attached`; `session-record` `clients` |
 | owner | the principal holding the owner token, the creator: lifecycle authority, never auto-transferred | `session-record` `owner` |
 | keyboard holder | the one attached client holding the control token (input and target size); none in escrow | `session-record` `control_holder` |
-| view-only client | an attached client without the control token; one whose principal holds only `session.join.ro` never gets it | `session-record` `control_holder` |
+| view-only client | an attached client without the control token; one whose principal is not the owner and holds only `session.join.ro` never gets it | `session-record` `control_holder` |
 | admin | a principal holding `session.terminate`; an end it causes has reason `admin` | — |
 | `broker.health` holder | a principal granted `broker.health`: sees the operator alerts | `policy#/$defs/permission` |
 | target editor | a principal granted `target.edit`: creates, replaces, deletes and reads definitions in the `tsb` source, subject to its `targets:` filters; `*` is a filter, never a permission | `policy#/$defs/permission`; target-write [C1/target-write-forbidden-without-permission] |
@@ -208,6 +213,8 @@ cookie alone uses the unlock until the vault locks, and the cookie stays unbound
   ticket or token in a URL (`common#/$defs/ticket`).
 - **Graded by** `C1/ws-ticket-mint`, `C1/auth-cross-origin-403`, `C1/session-create-login-never-echoed`, `C2/device-login-ticket-once`, `C2/device-login-ticket-kinds`, `C2/ws-frames-shape-device-login`. Foreign-uid refusal, the only-dialler rule and consumers: owed.
 
+The core MUST refuse a foreign-origin browser write to PUT /profile, POST /pictures and DELETE /pictures/{id} with 403 forbidden, after cookie authentication and before it reads request input or stored state [C1/profile-foreign-origin]. The core never logs, audits or echoes the blob or picture bytes [C1/profile-no-echo].
+
 ## V11 — The host boundary
 
 A consumer is a tenant of the broker, never a principal on its host. TSB's own state may be shown behind a
@@ -219,6 +226,8 @@ permission; the host itself — a pid, a path, a hostname, a process list — ne
   device path is a broker-host path and is never northbound [C1/target-record-shape].
 - **Consumers**: a surface, plugin or API client MUST NOT bridge a consumer to the broker host.
 - **Graded by** `C1/healthz`, `C1/session-record-shape`, `C1/alerts-stream`. The rest: owed.
+
+No profile or picture answer or error carries a host path or a file name [C1/profile-no-echo].
 
 ## V12 — Encodings
 
@@ -234,6 +243,10 @@ A schema pattern means what ECMA-262 says: `$` only at the string's end, ASCII c
   schema (no control character) and is rendered as plain text, never as markup, by every surface.
 - **Providers** MUST emit these encodings; **consumers** MUST decode by them.
 - **Graded by** `C7/device-list-shape`.
+
+The padded-base64 rule covers byte values inside JSON. Picture bodies on SF-CO (POST /pictures' request and GET /pictures/{id}'s answer) are raw image bytes, never base64 and never inside JSON. A PUT /profile body is UTF-8 JSON, and one that is not UTF-8 is refused 422.
+
+The blob's text has no per-string bound: its total canonical bytes and its depth bound it for storage, and a surface that shows a blob value renders it as plain text.
 
 ## V13 — Vocabulary
 

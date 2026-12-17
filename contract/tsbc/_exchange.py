@@ -37,6 +37,7 @@ from .schema import (
 OPENAPI = "openapi/tsb.openapi.json"
 WS_FRAMES = "schemas/ws-frames.schema.json"
 JSON_MEDIA, EVENT_STREAM = "application/json", "text/event-stream"
+IMAGE_MEDIA = ("image/png", "image/jpeg", "image/webp")
 # The one response whose body is not JSON: the operator alert stream, server-sent events.
 EVENT_STREAMS = frozenset({("GET", "/alerts", "200")})
 # The event type whose data is the stream's per-event schema; a receiver ignores any other type.
@@ -313,7 +314,7 @@ def _schema_objects(doc: dict):
 
     def responses(where: str, resps: dict):
         for status, resp in resps.items():
-            for kind in (JSON_MEDIA, EVENT_STREAM):
+            for kind in (JSON_MEDIA, EVENT_STREAM, *IMAGE_MEDIA):
                 media = resp.get("content", {}).get(kind)
                 if media:
                     yield f"{where}/{status}", media["schema"]
@@ -333,9 +334,8 @@ def _schema_objects(doc: dict):
             if not op:
                 continue
             where = f"paths{template}/{method}"
-            media = op.get("requestBody", {}).get("content", {}).get("application/json")
-            if media:
-                yield f"{where}/requestBody", media["schema"]
+            for kind, media in op.get("requestBody", {}).get("content", {}).items():
+                yield f"{where}/requestBody/{kind}", media["schema"]
             yield from responses(f"{where}/responses", op.get("responses", {}))
             for side, schema in op.get("x-websocket", {}).items():
                 yield f"{where}/x-websocket/{side}", schema
@@ -480,6 +480,17 @@ def _element_matches(element: Any, want: dict) -> bool:
     return True
 
 
+def _request_sample(name: str):
+    """Typed offline stand-ins for saved wire values, without loosening their schemas."""
+    if name == "import_id":
+        return "imp-" + "a" * 26
+    if name in ("profile_version", "profile_original_version", "profile_previous_version"):
+        return "1." + "0" * 16
+    if name == "profile_frontend":
+        return {}
+    return SAMPLE
+
+
 def check_exchange(fx: Fixture, ctx: selfcheck.Context) -> None:
     reg, fail = ctx.registry, ctx.report.fail
     if OPENAPI not in reg.docs or WS_FRAMES not in reg.docs:
@@ -513,7 +524,7 @@ def check_exchange(fx: Fixture, ctx: selfcheck.Context) -> None:
             if schema is None:
                 fail(where, f"{op.method} {op.template} takes no request body")
             else:
-                body = substitute(req["body"], lambda name: "imp-" + "a" * 26 if name == "import_id" else SAMPLE)
+                body = substitute(req["body"], _request_sample)
                 errs = validate(body, schema, reg, OPENAPI)
                 if req.get("invalid_body") and not errs:
                     fail(where, "marked invalid_body, but the body is valid: the case would not test rejection")

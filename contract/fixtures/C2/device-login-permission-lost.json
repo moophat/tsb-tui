@@ -13,7 +13,7 @@
       "test": "core"
     }
   ],
-  "description": "Permission is checked again across a long login (OQ5 (a)): at `device_login_attach` the principal must still see the target and hold `session.create` and a join permission, else the socket is closed 4003 (the attach order's code for a principal who may no longer join) and nothing is sent first; at `connected` the core sends C3 `disconnect` and `device_login_result {outcome: forbidden}`, then closes 4016. Neither is audited, as no refused create is.",
+  "description": "Permission is checked again across a long login (OQ5 (a)): at `device_login_attach` the principal must still see the target and hold `session.create`, else the socket is closed 4003 (the attach order's code for lost permission) and nothing is sent first; at `connected` the core sends C3 `disconnect` and `device_login_result {outcome: forbidden}`, then closes 4016. Neither is audited, as no refused create is.",
   "corpus": "withheld",
   "case": {
     "schema": "schemas/ws-frames.schema.json",

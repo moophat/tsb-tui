@@ -72,8 +72,8 @@
   with a login is 409 `no_resolving_credential` or `credential_choice_required` (steps 1, 3, 5, 8). A login that
   would be recorded and does not set `recording_acknowledged` is 409 `login_recording_not_acknowledged`: nothing was
   sent to a worker or recorded, and the surface warns and repeats the request with the field set (steps 4, 10).
-- **A device login (Release B).** A prompt-mode create is refused 403 `forbidden` when the principal may not join a
-  session on the target, 429 `rate_limited` past `worker.device_logins_max`, and 503 `worker_unavailable` when no worker
+- **A device login (Release B).** A prompt-mode create is refused 403 `forbidden` when the principal lacks `session.create` on the visible
+  target; its creator needs no join right (device-login step 4). It is refused 429 `rate_limited` past `worker.device_logins_max`, and 503 `worker_unavailable` when no worker
   at `proto_version` 0.7 or later can be placed, each before anything is placed; an unacknowledged recording is 409 as
   for any login; none echoes a value of the request (device-login steps 3 to 6).
 - **An unknown code.** A consumer handles an error code it does not know by its HTTP status (V4) [owed].

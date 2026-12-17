@@ -1,0 +1,33 @@
+{
+  "seam": "C1",
+  "name": "profile-envelope-refusals",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**refused:** body not JSON; not UTF-8; not an object; duplicate `frontend`, `version` or `user`; `frontend` an array, string, number, boolean, `null` or absent; `version` absent, a number, `\"\"`, `\"1\"`, `\"1.ABCDEF0123456789\"`, 17 digits, 15 hex; `user` absent or `\"../x\"` → each 422 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "invalid_request",
+            "message": "the request is refused"
+          }
+        },
+        "note": "422 invalid_request; **refused:** body not JSON; not UTF-8; not an object; duplicate `frontend`, `version` or `user`; `frontend` an array, string, number, boolean, `null` or absent; `version` absent, a number, `\"\"`, `\"1\"`, `\"1.ABCDEF0123456789\"`, 17 digits, 15 hex; `user` absent or `\"../x\"` → each 422 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario."
+      }
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "seam": "C1",
+  "name": "picture-size-accepted",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**accepted:** exactly `picture_max_bytes` → 201 Schemas: `Picture`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "openapi/tsb.openapi.json#/components/schemas/Picture",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "id": "pic-aaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "type": "image/png",
+          "bytes": 8
+        },
+        "note": "**accepted:** exactly `picture_max_bytes` → 201"
+      }
+    ]
+  }
+}

@@ -1,0 +1,307 @@
+{
+  "seam": "C1",
+  "name": "profile-no-store",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**accepted:** every JSON answer of the six calls, success and refusal alike (200, 201, and every 401, 403, 404, 409, 413, 415, 422 and 500 body), carries `Cache-Control: no-store`; the picture read carries `private, no-cache` instead (R18) Schemas: `Profile`, `ProfileWritten`, `PictureList`, `Picture`, `Error`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests. Every JSON success/refusal in every isolated provider scenario has no-store; the successful raw read instead has private, no-cache. Provider checks every actual JSON answer received by its suite.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/profile"
+        },
+        "expect": {
+          "status": 200,
+          "example": {
+            "frontend": {
+              "theme": {
+                "name": "on"
+              }
+            },
+            "version": "7.ce0c0c734d500016",
+            "user": "fixture-user",
+            "limits": {
+              "frontend_max_bytes": 32768,
+              "pictures_max": 8,
+              "picture_max_bytes": 524288,
+              "picture_max_side_px": 2560
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "PUT",
+          "path": "/profile",
+          "body": {
+            "frontend": {
+              "theme": {
+                "name": "yes"
+              }
+            },
+            "version": "7.ce0c0c734d500016",
+            "user": "fixture-user"
+          }
+        },
+        "expect": {
+          "status": 200,
+          "example": {
+            "version": "8.24a0ee635e4c4e40"
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/pictures"
+        },
+        "expect": {
+          "status": 200,
+          "example": {
+            "pictures": [
+              {
+                "id": "pic-aaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "type": "image/png",
+                "bytes": 8
+              }
+            ],
+            "user": "fixture-user",
+            "limits": {
+              "frontend_max_bytes": 32768,
+              "pictures_max": 8,
+              "picture_max_bytes": 524288,
+              "picture_max_side_px": 2560
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "POST",
+          "path": "/pictures?user=fixture-user"
+        },
+        "expect": {
+          "status": 201,
+          "example": {
+            "id": "pic-aaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "type": "image/png",
+            "bytes": 8
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/pictures/pic-aaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "image/png",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": "inline",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cache-Control": "private, no-cache",
+            "ETag": "\"pic-aaaaaaaaaaaaaaaaaaaaaaaaaa\""
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "DELETE",
+          "path": "/pictures/pic-aaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "expect": {
+          "status": 204
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/profile"
+        },
+        "expect": {
+          "status": 401,
+          "example": {
+            "error": {
+              "code": "unauthenticated",
+              "message": "the request is refused"
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "PUT",
+          "path": "/profile",
+          "body": {
+            "frontend": {},
+            "version": null,
+            "user": "fixture-user"
+          }
+        },
+        "expect": {
+          "status": 403,
+          "example": {
+            "error": {
+              "code": "forbidden",
+              "message": "the request is refused"
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/pictures/pic-aaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "expect": {
+          "status": 404,
+          "example": {
+            "error": {
+              "code": "picture_not_found",
+              "message": "the request is refused"
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "PUT",
+          "path": "/profile",
+          "body": {
+            "frontend": {},
+            "version": null,
+            "user": "fixture-user"
+          }
+        },
+        "expect": {
+          "status": 409,
+          "example": {
+            "error": {
+              "code": "profile_version_stale",
+              "message": "the request is refused"
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "PUT",
+          "path": "/profile",
+          "body": {
+            "frontend": {},
+            "version": null,
+            "user": "fixture-user"
+          }
+        },
+        "expect": {
+          "status": 413,
+          "example": {
+            "error": {
+              "code": "profile_too_large",
+              "message": "the request is refused"
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "POST",
+          "path": "/pictures?user=fixture-user"
+        },
+        "expect": {
+          "status": 415,
+          "example": {
+            "error": {
+              "code": "unsupported_media_type",
+              "message": "the request is refused"
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "POST",
+          "path": "/pictures"
+        },
+        "expect": {
+          "status": 422,
+          "example": {
+            "error": {
+              "code": "invalid_request",
+              "message": "the request is refused"
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "POST",
+          "path": "/pictures?user=fixture-user"
+        },
+        "expect": {
+          "status": 500,
+          "example": {
+            "error": {
+              "code": "internal_error",
+              "message": "the request is refused"
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      }
+    ]
+  }
+}

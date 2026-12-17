@@ -1,0 +1,33 @@
+{
+  "seam": "C1",
+  "name": "picture-deleted-conditional-404",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**refused:** a deleted id with a matching `If-None-Match` → 404, never 304; another user's id with its `ETag` → 404 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "picture_not_found",
+            "message": "the request is refused"
+          }
+        },
+        "note": "404 picture_not_found; **refused:** a deleted id with a matching `If-None-Match` → 404, never 304; another user's id with its `ETag` → 404 Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario."
+      }
+    ]
+  }
+}

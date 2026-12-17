@@ -1,0 +1,32 @@
+{
+  "seam": "C1",
+  "name": "picture-upload",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**accepted:** upload → 201 `{ id, type, bytes }`; the id matches the pattern Schemas: `Picture`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "openapi/tsb.openapi.json#/components/schemas/Picture",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "id": "pic-aaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "type": "image/png",
+          "bytes": 8
+        },
+        "note": "**accepted:** upload → 201 `{ id, type, bytes }`; the id matches the pattern"
+      }
+    ]
+  }
+}

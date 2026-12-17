@@ -1,0 +1,77 @@
+{
+  "seam": "C1",
+  "name": "session-create-device-login-owner-no-join-202",
+  "mark": {
+    "published": "e3b",
+    "required-green": "e3b"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "A principal who sees the target and holds session.create but no join right creates a prompt-mode device login and receives 202 DeviceLoginPending. The creator owns the session and may attach and type without a join right.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password",
+      "target_id"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "POST",
+          "path": "/sessions",
+          "body": {
+            "target_id": "${target_id}",
+            "connection": "new",
+            "term": "xterm-256color",
+            "cols": 120,
+            "rows": 40,
+            "login": {
+              "user": "fixture-account",
+              "auth": {
+                "kind": "prompt"
+              },
+              "recording_acknowledged": true
+            }
+          }
+        },
+        "expect": {
+          "status": 202,
+          "match": [
+            {
+              "pointer": "/ticket",
+              "present": true
+            },
+            {
+              "pointer": "/device_login_id",
+              "present": true
+            },
+            {
+              "pointer": "/expires_in",
+              "present": true
+            },
+            {
+              "pointer": "/session",
+              "absent": true
+            },
+            {
+              "pointer": "/login",
+              "absent": true
+            }
+          ],
+          "example": {
+            "device_login_id": "fixture-device-login-1",
+            "ticket": "FIXTURE-TICKET-000000000000000000",
+            "expires_in": 30
+          }
+        }
+      }
+    ]
+  }
+}

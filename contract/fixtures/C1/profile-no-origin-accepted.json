@@ -1,0 +1,76 @@
+{
+  "seam": "C1",
+  "name": "profile-no-origin-accepted",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**accepted:** the three writes with no `Origin` header → not refused by this rule (200, 201, 204) Schemas: `ProfileWritten`, `Picture`. Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests. The provider sends each write with no Origin header and supplies raw bytes on upload.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "PUT",
+          "path": "/profile",
+          "body": {
+            "frontend": {
+              "theme": {
+                "name": "yes"
+              }
+            },
+            "version": "7.ce0c0c734d500016",
+            "user": "fixture-user"
+          }
+        },
+        "expect": {
+          "status": 200,
+          "example": {
+            "version": "8.24a0ee635e4c4e40"
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "POST",
+          "path": "/pictures?user=fixture-user"
+        },
+        "expect": {
+          "status": 201,
+          "example": {
+            "id": "pic-aaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "type": "image/png",
+            "bytes": 8
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "DELETE",
+          "path": "/pictures/pic-aaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "expect": {
+          "status": 204
+        }
+      }
+    ]
+  }
+}

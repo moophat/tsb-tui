@@ -1,0 +1,33 @@
+{
+  "seam": "C1",
+  "name": "profile-refusal-leaves-store",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**refused, then read:** every refusal leaves the blob, the tag, the counter and the pictures as they were Schemas: `Error`; `Profile`, `PictureList` (the reads after). Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "invalid_request",
+            "message": "the request is refused"
+          }
+        },
+        "note": "**refused, then read:** every refusal leaves the blob, the tag, the counter and the pictures as they were"
+      }
+    ]
+  }
+}

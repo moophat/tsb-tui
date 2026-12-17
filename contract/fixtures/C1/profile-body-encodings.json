@@ -1,0 +1,34 @@
+{
+  "seam": "C1",
+  "name": "profile-body-encodings",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    },
+    {
+      "unit": "U10",
+      "test": "core"
+    }
+  ],
+  "description": "**accepted:** at 32 KiB, the red-team's blob of 32,760 `A`s with each written `\\u0041` (196,611 bytes); a blob at the knob made of control characters (each `\\u00XX` in canonical text); a blob at the knob of raw non-ASCII → each 200 Schemas: `ProfileWriteRequest`, `ProfileWritten`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "openapi/tsb.openapi.json#/components/schemas/ProfileWritten",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "version": "7.44136fa355b3678a"
+        },
+        "note": "**accepted:** at 32 KiB, the red-team's blob of 32,760 `A`s with each written `\\u0041` (196,611 bytes); a blob at the knob made of control characters (each `\\u00XX` in canonical text); a blob at the knob of raw non-ASCII → each 200"
+      }
+    ]
+  }
+}

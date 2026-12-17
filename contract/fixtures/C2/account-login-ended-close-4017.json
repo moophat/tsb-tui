@@ -15,6 +15,10 @@
     {
       "unit": "U7",
       "test": "owed: consumer never auto-reattaches after 4017, including older client mapping to 4010."
+    },
+    {
+      "unit": "U11",
+      "test": "core"
     }
   ],
   "description": "Provider establishes this attached client and ends that login by disable, administrator password set or another login own change. Attached client closes 4017 account_login_ended by the response, sessions live; consumer never auto-reattaches, including an older consumer treating 4017 as 4010. Caller of own change stays attached. Login side effects are asserted by C1/account-disable and password fixtures.",

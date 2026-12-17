@@ -1,0 +1,58 @@
+{
+  "seam": "C1",
+  "name": "picture-list",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "description": "**accepted:** the list → 200, oldest first, ties by id, with `user` and the limits; temporary and off-pattern files are neither listed nor counted nor served Schemas: `PictureList`. Provider behavior is owed; these instances grade shapes only. Reference until raw upload setup is expressible: the complete provider case must seed owned/other-user/deleted pictures, or ordered/tied and stray file states.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/pictures"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "Cache-Control": "no-store"
+          },
+          "example": {
+            "pictures": [],
+            "user": "fixture-user",
+            "limits": {
+              "frontend_max_bytes": 32768,
+              "pictures_max": 8,
+              "picture_max_bytes": 524288,
+              "picture_max_side_px": 2560
+            }
+          },
+          "match": [
+            {
+              "pointer": "/user",
+              "eq": "${user}"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "graded_by": [
+    {
+      "unit": "U5",
+      "test": "core"
+    },
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ]
+}

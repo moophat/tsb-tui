@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "TSB northbound API (C1)",
-    "version": "v0.32.4",
-    "description": "The Terminal Session Broker's northbound REST surface: TSB's own login (a session cookie), a one-time WebSocket attach ticket, the session lifecycle with each session's countdown, attached-client removal, output paging, and the operator alert stream behind broker.health. Every surface — TSB's own and a stranger's — uses exactly this; there is no privileged path (Contract §2). Responses are closed shapes: a field not declared here does not reach a consumer, and no response reveals anything about the broker host (Contract §4). Consumers ignore fields a later tag adds. Request bodies are application/json, and so is every response but GET /alerts' event stream (text/event-stream) and GET /sessions/{id}/output's page body (application/octet-stream). The attach stream itself is GET /ws/attach, framed per schemas/ws-frames.schema.json. A surface lists the targets its principal may see with GET /targets and reads one with GET /targets/{id}, and renders their strings as text. From the vault release (E4) it also carries C7, the vault and device operations (/vault/…, /devices…), and C1's E4 auth and lock operations (/auth/bind, /auth/activity, /auth/lock, /auth/screen-unlock) and the Layer 2a mapping (/profiles/batch); every byte value they carry is padded base64 (device_id base64url), and free text in them (references, labels, device names) is rendered as text. Target writes add createTarget, getTargetDefinition, replaceTarget and deleteTarget for the tsb source."
+    "version": "v0.36.0",
+    "description": "The Terminal Session Broker's northbound REST surface: TSB's own login (a session cookie), a one-time WebSocket attach ticket, the session lifecycle with each session's countdown, attached-client removal, output paging, and the operator alert stream behind broker.health. Every surface — TSB's own and a stranger's — uses exactly this; there is no privileged path (Contract §2). Responses are closed shapes: a field not declared here does not reach a consumer, and no response reveals anything about the broker host (Contract §4). Consumers ignore fields a later tag adds. Request bodies are application/json, but POST /pictures' body, which is the raw picture (image/png, image/jpeg or image/webp). Every response is application/json too, but GET /alerts' event stream (text/event-stream), GET /sessions/{id}/output's page body (application/octet-stream) and GET /pictures/{id}'s picture (its stored image type). The attach stream itself is GET /ws/attach, framed per schemas/ws-frames.schema.json. A surface lists the targets its principal may see with GET /targets and reads one with GET /targets/{id}, and renders their strings as text. From the vault release (E4) it also carries C7, the vault and device operations (/vault/…, /devices…), and C1's E4 auth and lock operations (/auth/bind, /auth/activity, /auth/lock, /auth/screen-unlock) and the Layer 2a mapping (/profiles/batch); every byte value they carry is padded base64 (device_id base64url), and free text in them (references, labels, device names) is rendered as text. Target writes add createTarget, getTargetDefinition, replaceTarget and deleteTarget for the tsb source. The profile release adds the caller's own profile (GET and PUT /profile) and pictures (/pictures…); a surface renders the blob's keys and values as text."
   },
   "servers": [
     {
@@ -77,7 +77,7 @@
         "schema": {
           "$ref": "../schemas/common.schema.json#/$defs/u64"
         },
-        "description": "The page holds at most this many bytes, unless no parser-ground start lies within, in which case it goes back to the nearest one, bounded by the page-cap knob."
+        "description": "The page holds at most this many bytes, unless no parser-ground start lies within, in which case it goes back to the nearest one, bounded by the page-cap knob. Absent, the page holds at most the page cap."
       },
       "DeviceId": {
         "name": "device_id",
@@ -3141,6 +3141,178 @@
             "description": "The permission names policy.yaml already grants this username, whatever its target filters, as GET /auth/me would report. No block means an empty list; create never grants rights."
           }
         }
+      },
+      "ProfileVersion": {
+        "type": "string",
+        "pattern": "^[0-9]{1,16}\\.[0-9a-f]{16}$",
+        "description": "Opaque to consumers. Counter and first 16 lowercase SHA-256 hex digits of the stored RFC 8785 blob; every accepted write advances the counter."
+      },
+      "ProfileFrontend": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Recursively open JSON object. The core stores and serves it, never interprets keys. Canonical RFC 8785 bytes, depth 16, number magnitude at most 2^53-1; profile-settings states the refusals."
+      },
+      "ProfileLimits": {
+        "type": "object",
+        "required": [
+          "frontend_max_bytes",
+          "pictures_max",
+          "picture_max_bytes",
+          "picture_max_side_px"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "frontend_max_bytes": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 1048576
+          },
+          "pictures_max": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 64
+          },
+          "picture_max_bytes": {
+            "type": "integer",
+            "minimum": 16384,
+            "maximum": 8388608
+          },
+          "picture_max_side_px": {
+            "type": "integer",
+            "minimum": 256,
+            "maximum": 16384
+          }
+        }
+      },
+      "Profile": {
+        "type": "object",
+        "required": [
+          "frontend",
+          "version",
+          "user",
+          "limits"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "frontend": {
+            "$ref": "#/components/schemas/ProfileFrontend"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileVersion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "user": {
+            "$ref": "../schemas/common.schema.json#/$defs/username"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/ProfileLimits"
+          }
+        },
+        "description": "With no blob stored frontend is {} and version null; a stored {} has a tag. user is the cookie principal; limits are the deployment values."
+      },
+      "ProfileWriteRequest": {
+        "type": "object",
+        "required": [
+          "frontend",
+          "version",
+          "user"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "frontend": {
+            "$ref": "#/components/schemas/ProfileFrontend"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileVersion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "user": {
+            "$ref": "../schemas/common.schema.json#/$defs/username"
+          }
+        },
+        "description": "Whole-blob replacement; null is create-only. Receivers ignore unknown members, refuse duplicates. user is compared before canonical and blob-size checks and stored state."
+      },
+      "ProfileWritten": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "$ref": "#/components/schemas/ProfileVersion"
+          }
+        }
+      },
+      "PictureId": {
+        "type": "string",
+        "pattern": "^pic-[a-z2-7]{25}[aeimquy4]$"
+      },
+      "PictureType": {
+        "enum": [
+          "image/png",
+          "image/jpeg",
+          "image/webp"
+        ]
+      },
+      "Picture": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "bytes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/PictureId"
+          },
+          "type": {
+            "$ref": "#/components/schemas/PictureType"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8388608
+          }
+        }
+      },
+      "PictureList": {
+        "type": "object",
+        "required": [
+          "pictures",
+          "user",
+          "limits"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "pictures": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/Picture"
+            }
+          },
+          "user": {
+            "$ref": "../schemas/common.schema.json#/$defs/username"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/ProfileLimits"
+          }
+        },
+        "description": "Oldest upload first by file modification time, ties by id; time is never exposed. Stray files ignored."
       }
     }
   },
@@ -3851,7 +4023,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
-            "description": "The principal can see the target but lacks session.create. Error code `forbidden`. From the vault release also `device_not_trusted`: under policy.yaml devices.revocation next_connection, a new connection by a login tied to a revoked device. A prompt-mode create by a principal who may not join a session on the target (it holds session.create but neither session.join.ro nor session.join.rw there) is `forbidden` too, before any worker is asked: a device login becomes an attach (OQ5 (a)).",
+            "description": "The principal can see the target but lacks session.create. Error code `forbidden`. From the vault release also `device_not_trusted`: under policy.yaml devices.revocation next_connection, a new connection by a login tied to a revoked device. A prompt-mode create needs no join right: its creator owns the session and may attach and type.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4026,7 +4198,7 @@
       "get": {
         "operationId": "outputPage",
         "summary": "A page of recorded output (published e2, required e5)",
-        "description": "One page of the session's raw output, for a principal that may attach to it (5.48: session.join.ro; D14: join.rw and the owner too, one rule with ticket minting). Published e2, required e5. The body is application/octet-stream carrying whole output frames first..last, with last the latest the ring holds below before_seq; a page never spans a gap and starts where the core's VT parser was at ground (C4 decision 8). Headers: TSB-Page-First-Seq and TSB-Page-Last-Seq name the frames included; TSB-Page-More is true when older output remains; TSB-Page-Gap is true when output was lost right before the first byte. At most max_bytes, unless no ground start lies within, in which case the page goes back to the nearest one, bounded by the page-cap knob; when no ground start lies within that cap, the body is empty, no first/last seq headers are sent, TSB-Page-No-Ground is true and TSB-Page-Next-Before-Seq carries the seq to continue from (an explicit false end-of-history is never sent). An ended session's ring is released: empty body. A core without a ring yet answers 501 not_implemented. Pages never touch the session, PTY, input or another client. Receiver rule: no prefix.scrollback means do not page.",
+        "description": "One page of the session's raw output, for a principal that may attach to it (5.48: session.join.ro; D14: join.rw and the owner too, one rule with ticket minting). Published e2, required e5. The body is application/octet-stream carrying whole output frames first..last, with last the latest the ring holds below before_seq; a page never spans a gap and starts where the core's VT parser was at ground (C4 decision 8). Headers: TSB-Page-First-Seq and TSB-Page-Last-Seq name the frames included; TSB-Page-More is true when older output remains; TSB-Page-Gap is true when output was lost right before the first byte. At most max_bytes, unless no ground start lies within, in which case the page goes back to the nearest one, bounded by the page-cap knob; when no ground start lies within that cap, the body is empty, no first/last seq headers are sent, TSB-Page-No-Ground is true and TSB-Page-Next-Before-Seq carries the seq to continue from (an explicit false end-of-history is never sent). An ended session's ring is released: empty body. A core without a ring yet answers 501 not_implemented. Pages never touch the session, PTY, input or another client. Receiver rule: no prefix.scrollback means do not page. TSB-Page-More, TSB-Page-Gap and TSB-Page-No-Ground are sent on every 200 answer, true or false, except that the no-ground answer leaves TSB-Page-More out; the first and last seq headers come only with a body. TSB-Page-More false means this core serves nothing older for this session. Asked for without max_bytes, a page holds at most the page cap. A boundary no ground mark covers, other than the one before the session's first frame, is never a page start; the one before the first frame is a ground start. A session whose prefix carries no scrollback has no ring and is answered as an ended session: empty body, TSB-Page-More false.",
         "responses": {
           "200": {
             "description": "A page of output frames.",
@@ -4044,19 +4216,19 @@
                 }
               },
               "TSB-Page-More": {
-                "description": "true when older output remains below the page.",
+                "description": "true when older output remains below the page. False means this core serves nothing older for this session. Sent on every 200 answer except the no-ground one, which leaves it out: an explicit false end-of-history is never sent.",
                 "schema": {
                   "type": "boolean"
                 }
               },
               "TSB-Page-Gap": {
-                "description": "true when output was lost right before the page's first byte.",
+                "description": "true when output was lost right before the page's first byte. Sent on every 200 answer, true or false.",
                 "schema": {
                   "type": "boolean"
                 }
               },
               "TSB-Page-No-Ground": {
-                "description": "true when no parser-ground start lies within the page cap: the body is empty and TSB-Page-Next-Before-Seq says where to continue.",
+                "description": "true when no parser-ground start lies within the page cap: the body is empty and TSB-Page-Next-Before-Seq says where to continue. Sent on every 200 answer, true or false.",
                 "schema": {
                   "type": "boolean"
                 }
@@ -5413,6 +5585,963 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/OwnPasswordChangeRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/profile": {
+      "get": {
+        "operationId": "getProfile",
+        "summary": "Read the caller's own frontend blob, version, user and limits",
+        "responses": {
+          "200": {
+            "description": "Read the caller's own frontend blob, version, user and limits",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "unauthenticated"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "profile_unreadable, internal_error. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "profile_unreadable",
+                            "internal_error"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putProfile",
+        "summary": "Replace the caller's whole frontend blob",
+        "responses": {
+          "200": {
+            "description": "Replace the caller's whole frontend blob",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileWritten"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "unauthenticated"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "forbidden"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "unsupported_media_type"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "profile_too_large. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "profile_too_large"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_request. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "invalid_request"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "profile_user_mismatch, profile_version_stale. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "profile_user_mismatch",
+                            "profile_version_stale"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "profile_unreadable, internal_error. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "profile_unreadable",
+                            "internal_error"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileWriteRequest"
+              }
+            }
+          },
+          "description": "Compact JSON as JSON.stringify emits. application/json parameters accepted. Bound: 6 × profile.frontend_max_bytes + 1024 bytes. See profile-settings for refusal and commit order."
+        }
+      }
+    },
+    "/pictures": {
+      "get": {
+        "operationId": "listPictures",
+        "summary": "List the caller's own pictures and deployment limits",
+        "responses": {
+          "200": {
+            "description": "List the caller's own pictures and deployment limits",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "unauthenticated"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "internal_error"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "uploadPicture",
+        "summary": "Store a new picture for the named caller",
+        "responses": {
+          "201": {
+            "description": "Store a new picture for the named caller",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Picture"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "unauthenticated"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "forbidden"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "unsupported_media_type"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "picture_too_large. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "picture_too_large"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_request. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "invalid_request"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "profile_user_mismatch, picture_limit_reached. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "profile_user_mismatch",
+                            "picture_limit_reached"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "internal_error"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "user",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "../schemas/common.schema.json#/$defs/username"
+            },
+            "description": "Expected cookie principal. Missing or malformed is 422; mismatch is 409 before signature and stored-state checks."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "Raw image bytes. Exact Content-Type, no parameters. Size then user then leading-byte checks; the core never decodes."
+        }
+      }
+    },
+    "/pictures/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/PictureId"
+          },
+          "description": "Off-pattern, unknown, deleted and another user’s id all answer identical 404."
+        }
+      ],
+      "get": {
+        "operationId": "getPicture",
+        "summary": "Read only the caller's own picture; owner check before conditional read",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Raw stored bytes, immutable for this id.",
+            "headers": {
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The stored image/png, image/jpeg or image/webp"
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "nosniff"
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "inline"
+              },
+              "Content-Security-Policy": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "default-src 'none'; sandbox"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "private, no-cache"
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Strong validator: the picture id in double quotes"
+              }
+            },
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Matching ETag after owner check. No body.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "private, no-cache"
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Strong validator: the picture id in double quotes"
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "unauthenticated"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "picture_not_found. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "picture_not_found"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePicture",
+        "summary": "Delete only the caller's own picture; blob and tag unchanged",
+        "description": "A body and Content-Type are ignored. Foreign origin refused after cookie authentication. Before unlink a 500 leaves the picture; at or after unlink it may be gone. Re-read before retry. No success before directory flush.",
+        "responses": {
+          "204": {
+            "description": "Deleted; no body."
+          },
+          "401": {
+            "description": "unauthenticated. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "unauthenticated"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "forbidden"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "picture_not_found. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "picture_not_found"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error. Fixed text never echoes input or a host path.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/error.schema.json",
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "internal_error"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
               }
             }
           }

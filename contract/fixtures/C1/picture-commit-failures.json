@@ -1,0 +1,112 @@
+{
+  "seam": "C1",
+  "name": "picture-commit-failures",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U5",
+      "test": "core"
+    }
+  ],
+  "description": "**refused before the commit point:** upload failing before the final link → 500, nothing stored; delete failing before the unlink → 500, the picture stays Schemas: `Error`, `PictureList` (the list after). Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests. Separate isolated states: failed upload stores nothing; failed unlink retains the owned picture.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "POST",
+          "path": "/pictures?user=fixture-user"
+        },
+        "expect": {
+          "status": 500,
+          "example": {
+            "error": {
+              "code": "internal_error",
+              "message": "the profile and pictures were not changed; the profile's version may have changed; re-read before retrying"
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/pictures"
+        },
+        "expect": {
+          "status": 200,
+          "example": {
+            "pictures": [],
+            "user": "fixture-user",
+            "limits": {
+              "frontend_max_bytes": 32768,
+              "pictures_max": 8,
+              "picture_max_bytes": 524288,
+              "picture_max_side_px": 2560
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "DELETE",
+          "path": "/pictures/pic-aaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "expect": {
+          "status": 500,
+          "example": {
+            "error": {
+              "code": "internal_error",
+              "message": "the profile and pictures were not changed; the profile's version may have changed; re-read before retrying"
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/pictures"
+        },
+        "expect": {
+          "status": 200,
+          "example": {
+            "pictures": [
+              {
+                "id": "pic-aaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "type": "image/png",
+                "bytes": 8
+              }
+            ],
+            "user": "fixture-user",
+            "limits": {
+              "frontend_max_bytes": 32768,
+              "pictures_max": 8,
+              "picture_max_bytes": 524288,
+              "picture_max_side_px": 2560
+            }
+          },
+          "headers": {
+            "Cache-Control": "no-store"
+          }
+        }
+      }
+    ]
+  }
+}

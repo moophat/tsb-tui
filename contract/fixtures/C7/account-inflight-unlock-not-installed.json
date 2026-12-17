@@ -17,7 +17,7 @@
       "test": "core"
     }
   ],
-  "description": "Provider starts vault unlock on account login A and pauses before install. A separate administrator login disables A account or sets its password, or another login of A changes own password. The acted-on account is the owner of the challenged login, not the administrator. Resume unlock: no install after login end. Exercise both orderings: install before purge is removed, otherwise install refused. All ends and purges complete before successful account response. Trusted devices, terminal sessions and stored credentials remain.",
+  "description": "Provider starts vault unlock on account login A and pauses before install. A separate administrator login disables A account or sets its password, or another login of A changes own password. The acted-on account is the owner of the challenged login, not the administrator. Resume the paused in-flight unlock: it is refused with vault_locked and cannot install after login end. An unlock sent after the account act is refused with challenge_failed. Exercise both orderings: install before purge is removed, otherwise install refused. All ends and purges complete before successful account response. Trusted devices, terminal sessions and stored credentials remain.",
   "corpus": "withheld",
   "case": {
     "inputs": [

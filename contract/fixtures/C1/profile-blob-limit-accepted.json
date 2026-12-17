@@ -1,0 +1,30 @@
+{
+  "seam": "C1",
+  "name": "profile-blob-limit-accepted",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**accepted:** a canonical blob of exactly `frontend_max_bytes` → 200 Schemas: `ProfileWriteRequest`, `ProfileWritten`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "openapi/tsb.openapi.json#/components/schemas/ProfileWritten",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "version": "7.44136fa355b3678a"
+        },
+        "note": "**accepted:** a canonical blob of exactly `frontend_max_bytes` → 200"
+      }
+    ]
+  }
+}

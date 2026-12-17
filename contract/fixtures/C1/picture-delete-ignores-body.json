@@ -1,0 +1,33 @@
+{
+  "seam": "C1",
+  "name": "picture-delete-ignores-body",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**accepted:** a `DELETE` with a body and a `Content-Type` answers exactly as one without: 204 for an owned id (the picture gone), 404 for another Schemas: `Error` (the 404). Provider behavior is owed; these instances grade shapes only. Reference: host state, concurrency, faults, headers or raw bytes need the named provider tests.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "picture_not_found",
+            "message": "the request is refused"
+          }
+        },
+        "note": "An unowned id answers 404 with and without a body/type. The provider also proves an owned id answers 204 with no body and is gone."
+      }
+    ]
+  }
+}

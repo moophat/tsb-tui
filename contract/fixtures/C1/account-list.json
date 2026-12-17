@@ -11,6 +11,10 @@
     {
       "unit": "U2",
       "test": "core"
+    },
+    {
+      "unit": "U11",
+      "test": "core"
     }
   ],
   "description": "Seed one enabled and one disabled account; list both with only username, created_at and disabled. No hash or permissions may be returned; read writes no audit.",

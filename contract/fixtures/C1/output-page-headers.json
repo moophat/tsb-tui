@@ -1,0 +1,172 @@
+{
+  "seam": "C1",
+  "name": "output-page-headers",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "ws",
+  "grade": "live",
+  "description": "Every page answer carries `TSB-Page-More`, `TSB-Page-Gap` and `TSB-Page-No-Ground`, each true or false, with one exception: the no-ground answer leaves `TSB-Page-More` out, because an explicit false end of history is never sent (C1/output-page-ground-start grades that answer). `TSB-Page-First-Seq` and `TSB-Page-Last-Seq` come only with a body. A live page of a session's output carries all three flags as false here, since the page reaches its oldest frame, no output was lost and a ground start was found. Once the session has ended, its ring is released: the page is empty, with no seq headers and the three flags false. Required green at e5, where a core ring first exists.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password",
+      "target_id"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "POST",
+          "path": "/sessions",
+          "body": {
+            "target_id": "${target_id}",
+            "connection": "new",
+            "term": "xterm-256color",
+            "cols": 120,
+            "rows": 40
+          }
+        },
+        "expect": {
+          "status": 201
+        },
+        "save": {
+          "sid": "/session/id"
+        }
+      },
+      {
+        "http": {
+          "method": "POST",
+          "path": "/auth/ws-ticket",
+          "body": {
+            "session_id": "${sid}"
+          }
+        },
+        "expect": {
+          "status": 200
+        },
+        "save": {
+          "ta": "/ticket"
+        }
+      },
+      {
+        "ws_open": "a",
+        "path": "/ws/attach"
+      },
+      {
+        "ws_send": "a",
+        "frame": {
+          "t": "attach",
+          "v": 1,
+          "ticket": "${ta}",
+          "session_id": "${sid}"
+        }
+      },
+      {
+        "ws_expect": "a",
+        "frame": {
+          "match": [
+            {
+              "pointer": "/t",
+              "eq": "attached"
+            }
+          ],
+          "save": {
+            "client_a": "/client_id"
+          }
+        }
+      },
+      {
+        "ws_expect": "a",
+        "frame": {
+          "match": [
+            {
+              "pointer": "/t",
+              "eq": "prefix"
+            }
+          ]
+        }
+      },
+      {
+        "ws_send": "a",
+        "bytes": "# page-headers ${nonce}\r"
+      },
+      {
+        "ws_expect": "a",
+        "output_contains": "page-headers ${nonce}"
+      },
+      {
+        "ws_close": "a"
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/sessions/${sid}/output?before_seq=1000&max_bytes=1048576"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "TSB-Page-More": "false",
+            "TSB-Page-Gap": "false",
+            "TSB-Page-No-Ground": "false"
+          },
+          "binary_body": {
+            "contains": [
+              "page-headers ${nonce}"
+            ]
+          }
+        }
+      },
+      {
+        "http": {
+          "method": "DELETE",
+          "path": "/sessions/${sid}"
+        },
+        "expect": {
+          "status": 204
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/sessions/${sid}"
+        },
+        "expect": {
+          "status": 200,
+          "match": [
+            {
+              "pointer": "/state",
+              "eq": "killed"
+            }
+          ]
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/sessions/${sid}/output?before_seq=1000&max_bytes=1048576"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "TSB-Page-First-Seq": null,
+            "TSB-Page-Last-Seq": null,
+            "TSB-Page-More": "false",
+            "TSB-Page-Gap": "false",
+            "TSB-Page-No-Ground": "false"
+          },
+          "binary_body": {
+            "empty": true
+          }
+        }
+      }
+    ],
+    "cleanup": [
+      {
+        "method": "DELETE",
+        "path": "/sessions/${sid}"
+      }
+    ]
+  }
+}

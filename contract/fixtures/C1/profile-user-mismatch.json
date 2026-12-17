@@ -1,0 +1,33 @@
+{
+  "seam": "C1",
+  "name": "profile-user-mismatch",
+  "mark": {
+    "published": "e3",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "**refused:** mismatched `user` → 409 `profile_user_mismatch`; also with a stale version, with a blob the canonical form refuses (depth 17, a duplicate key inside `frontend`) and with a blob past the knob → each 409 `profile_user_mismatch` Schemas: `Error`. Provider behavior is owed; these instances grade shapes only. Reference: the fixture language cannot express raw bytes or request headers; the provider test grades the complete scenario.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/error.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "error": {
+            "code": "profile_user_mismatch",
+            "message": "the request is refused"
+          }
+        },
+        "note": "**refused:** mismatched `user` → 409 `profile_user_mismatch`; also with a stale version, with a blob the canonical form refuses (depth 17, a duplicate key inside `frontend`) and with a blob past the knob → each 409 `profile_user_mismatch`"
+      }
+    ]
+  }
+}
