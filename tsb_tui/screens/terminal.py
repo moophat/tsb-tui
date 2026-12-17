@@ -3374,8 +3374,8 @@ class TerminalScreen(Screen):
             self.canvas.follow_paused = True
         slot = self._front
         older = None if slot is None else self.older_for(slot)  # validated against the attachment's current prefix
-        if older is not None and older.pages and not older.busy and not slot.canvas.older_rows:
-            self.run_worker(self._redraw_older(slot, older), exclusive=False)  # a resize drew them away
+        if older is not None and older.pages and not older.busy and slot.canvas.older_drawn != len(older.pages):
+            self.run_worker(self._redraw_older(slot, older), exclusive=False)  # a resize or a dropped render left pages undrawn
         self.refresh_status()
 
     def close_scroll_view(self) -> None:
@@ -3486,7 +3486,7 @@ class TerminalScreen(Screen):
             strips = await self._render_older_here(slot, older)
             if strips is None:
                 return
-            canvas.set_older(strips, min(len(strips), canvas.page_rows))
+            canvas.set_older(strips, min(len(strips), canvas.page_rows), pages=len(older.pages))
             self._scroll_notice = None
             self.refresh_status()
         finally:
@@ -3498,8 +3498,8 @@ class TerminalScreen(Screen):
         older.busy = True
         try:
             strips = await self._render_older_here(slot, older)
-            if strips is not None and not slot.canvas.older_rows:
-                slot.canvas.set_older(strips, 0)
+            if strips is not None and slot.canvas.older_drawn != len(older.pages):
+                slot.canvas.set_older(strips, 0, pages=len(older.pages))
                 self.refresh_status()
         finally:
             older.busy = False

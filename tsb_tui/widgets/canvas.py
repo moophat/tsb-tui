@@ -232,6 +232,7 @@ class Canvas(Widget):
         # top, which is above whatever the engine's viewport shows. Only the scroll view ever shows any.
         self._older: list[Strip] = []
         self._older_shown = 0
+        self._older_drawn = 0
         # Counters the tests (and phase 10's benchmark) read: how many paints, which rows the last
         # paint rebuilt.
         self.paint_count = 0
@@ -464,10 +465,16 @@ class Canvas(Widget):
         """How many rows of older output are loaded."""
         return len(self._older)
 
-    def set_older(self, strips: Sequence[Strip], show: int) -> None:
-        """The older output loaded above the engine's rows, oldest first, with the newest `show` of it in view. The engine's
-        viewport goes to its top: the loaded rows sit directly above its first."""
+    @property
+    def older_drawn(self) -> int:
+        """How many loaded pages the older rows were drawn from."""
+        return self._older_drawn
+
+    def set_older(self, strips: Sequence[Strip], show: int, *, pages: int = 0) -> None:
+        """The older output loaded above the engine's rows, oldest first, with the newest `show` of it in view, drawn from
+        `pages` loaded pages. The engine's viewport goes to its top: the loaded rows sit directly above its first."""
         self._older = list(strips)
+        self._older_drawn = pages
         self._backend.scroll_viewport(G.SCROLL_VIEWPORT_TOP)
         self._pending = True
         self._set_older_shown(show)
@@ -875,7 +882,7 @@ class Canvas(Widget):
         self._rows = [None] * rows
         # Older rows were drawn for the grid as it was (its width, and its screen): a new dump or size draws them again
         # on the next Load older, from the pages the screen keeps.
-        self._older, self._older_shown = [], 0
+        self._older, self._older_shown, self._older_drawn = [], 0, 0
         self._cursor = None
         # The caches above are gone, and a paint that already ran has marked the engine's rows clean: ask the engine
         # for every row again, or nothing repaints them until the session happens to write.

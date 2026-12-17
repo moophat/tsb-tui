@@ -264,3 +264,45 @@ def test_a_render_started_before_a_resize_is_not_published_at_the_old_width(
             assert {strip.cell_length for strip in scene.canvas._older} == {70}
 
     asyncio.run(_check())
+
+
+def test_esc_during_a_second_render_leaves_the_view_to_draw_that_page_when_it_reopens(
+        serve, wait_until, screen_text, monkeypatch) -> None:
+    """Page 1 is drawn, page 2 is retained but its render is dropped by Esc: reopening draws both pages, from what is
+    kept, with nothing asked of the broker."""
+
+    async def _check() -> None:
+        started, release = threading.Event(), threading.Event()
+        from tsb_tui.screens import terminal
+
+        real, calls = terminal.render_older, []
+
+        def slow(canvas, older, **kwargs):
+            calls.append(len(older.pages))
+            rendered = real(canvas, older, **kwargs)
+            if len(calls) == 2:
+                started.set()
+                release.wait(10)
+            return rendered
+
+        monkeypatch.setattr(terminal, "render_older", slow)
+        script = [answer(b"PAGE-ONE\r\n", first=3, last=4, more=True), answer(b"PAGE-TWO\r\n", first=1, last=2, more=False)]
+        async with _scene(serve, wait_until, screen_text, PagesApp(script=script), _frames(10)) as scene:
+            await scene.open_view()
+            await scene.load(1)
+            await scene.pilot.press("enter")
+            await asyncio.to_thread(started.wait, 10)
+            await scene.pilot.press("escape")
+            release.set()
+            older = scene.screen.slot_for(scene.sid).older
+            await wait_until(scene.pilot, lambda: not older.busy and len(older.pages) == 2, "the second load to end")
+            await scene.open_view()
+
+            def both() -> bool:
+                text = " ".join(strip.text for strip in scene.canvas._older)
+                return "PAGE-ONE" in text and "PAGE-TWO" in text
+
+            await wait_until(scene.pilot, both, "both pages drawn")
+            assert scene.serve_app.page_queries == [11, 3]
+
+    asyncio.run(_check())
