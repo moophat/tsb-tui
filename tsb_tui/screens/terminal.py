@@ -427,6 +427,7 @@ class TerminalScreen(Screen):
         # `^\ [`: PageUp, PageDown and the wheel move the front session's viewport through its scrollback. Only the
         # session in front is ever scrolled; every way off it puts the viewport back at the bottom.
         self._scroll_mode = False
+        self._older_tasks: set[asyncio.Task[None]] = set()  # each holds its pager's `busy` until it ends
         # What the status row says in place of the position, since the view last moved: why a key did nothing.
         self._scroll_notice: str | None = None
         # The last query's result while the view is open, and the key (row, start) of the match the view stands on.
@@ -3375,7 +3376,7 @@ class TerminalScreen(Screen):
         slot = self._front
         older = None if slot is None else self.older_for(slot)  # validated against the attachment's current prefix
         if older is not None and older.pages and not older.busy and slot.canvas.older_drawn != len(older.pages):
-            self.run_worker(self._redraw_older(slot, older), exclusive=False)  # a resize or a dropped render left pages undrawn
+            self._start_older_task(older, self._redraw_older(slot, older))  # a resize or a dropped render left pages undrawn
         self.refresh_status()
 
     def close_scroll_view(self) -> None:
@@ -3443,7 +3444,22 @@ class TerminalScreen(Screen):
         elif older.exhausted:
             self._say_in_view(NO_OLDER_NOTE)  # nothing to ask: an empty ring, or a page that said `More` false
         elif not older.busy:
-            self.run_worker(self._load_older(slot, older), exclusive=False)
+            self._start_older_task(older, self._load_older(slot, older))
+
+    def _start_older_task(self, older: OlderPages, work: Coroutine[Any, Any, None]) -> None:
+        """Reserve the pager now, before the task's first step, and release it when the task is done however it ends: a
+        task cancelled before its body runs has no `finally` of its own, but its done callback still runs."""
+        older.busy = True
+        task = asyncio.get_running_loop().create_task(work)
+        self._older_tasks.add(task)
+        task.add_done_callback(lambda done: self._older_task_done(done, older))
+
+    def _older_task_done(self, task: asyncio.Task[None], older: OlderPages) -> None:
+        self._older_tasks.discard(task)
+        older.busy = False
+        if not task.cancelled() and (error := task.exception()) is not None:
+            asyncio.get_running_loop().call_exception_handler(
+                {"message": "loading older output failed", "exception": error, "task": task})
 
     def _owns_older_view(self, slot: SessionSlot, older: OlderPages) -> bool:
         """The scroll view open now is the one `older` was asked for: the same session, still in front, its pages not
@@ -3464,45 +3480,37 @@ class TerminalScreen(Screen):
                 return strips
 
     async def _load_older(self, slot: SessionSlot, older: OlderPages) -> None:
-        older.busy = True  # held until the rows are published: a key in between starts nothing
         client, session_id = self.app.client, slot.session_id
 
         async def fetch(before_seq: int) -> tuple[bytes, Mapping[str, str]]:
             return await asyncio.to_thread(client.output_page, session_id, before_seq)
 
         try:
-            try:
-                result = await older.load(fetch)
-            except (ApiError, HttpError, OSError) as exc:
-                if self._owns_older_view(slot, older):
-                    self._say_in_view(f"could not load older output ({exc})")
-                return
-            if not self._owns_older_view(slot, older):
-                return
-            if result.page is None:
-                self._say_in_view(result.stalled or NO_OLDER_NOTE)
-                return
-            canvas = slot.canvas
-            strips = await self._render_older_here(slot, older)
-            if strips is None:
-                return
-            canvas.set_older(strips, min(len(strips), canvas.page_rows), pages=len(older.pages))
-            self._scroll_notice = None
-            self.refresh_status()
-        finally:
-            older.busy = False
+            result = await older.load(fetch)
+        except (ApiError, HttpError, OSError) as exc:
+            if self._owns_older_view(slot, older):
+                self._say_in_view(f"could not load older output ({exc})")
+            return
+        if not self._owns_older_view(slot, older):
+            return
+        if result.page is None:
+            self._say_in_view(result.stalled or NO_OLDER_NOTE)
+            return
+        canvas = slot.canvas
+        strips = await self._render_older_here(slot, older)
+        if strips is None:
+            return
+        canvas.set_older(strips, min(len(strips), canvas.page_rows), pages=len(older.pages))
+        self._scroll_notice = None
+        self.refresh_status()
 
     async def _redraw_older(self, slot: SessionSlot, older: OlderPages) -> None:
         """The pages kept for this screen, drawn again for the grid's new geometry: nothing is asked of the broker and the
         walk keeps its state (a page that said `More` false stays the end)."""
-        older.busy = True
-        try:
-            strips = await self._render_older_here(slot, older)
-            if strips is not None and slot.canvas.older_drawn != len(older.pages):
-                slot.canvas.set_older(strips, 0, pages=len(older.pages))
-                self.refresh_status()
-        finally:
-            older.busy = False
+        strips = await self._render_older_here(slot, older)
+        if strips is not None and slot.canvas.older_drawn != len(older.pages):
+            slot.canvas.set_older(strips, 0, pages=len(older.pages))
+            self.refresh_status()
 
     def _scroll_wheel(self, up: bool) -> None:
         self._scroll_by(-1 if up else 1, rows=self.app.cfg["scroll.wheel_lines"])

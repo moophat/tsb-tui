@@ -306,3 +306,39 @@ def test_esc_during_a_second_render_leaves_the_view_to_draw_that_page_when_it_re
             assert scene.serve_app.page_queries == [11, 3]
 
     asyncio.run(_check())
+
+
+def test_two_enters_in_one_burst_start_one_load_and_the_page_is_held_once(serve, wait_until, screen_text) -> None:
+    """The pager is reserved when the load is scheduled, so a second Enter before the worker's first step starts nothing."""
+
+    async def _check() -> None:
+        async with _scene(serve, wait_until, screen_text, PagesApp(), _frames(FRAMES)) as scene:
+            await scene.open_view()
+            scene.screen.do_load_older()
+            scene.screen.do_load_older()  # the same burst: no await between the two keys
+            older = scene.screen.slot_for(scene.sid).older
+            await wait_until(scene.pilot, lambda: older.pages and not older.busy, "the load to end")
+            await scene.pilot.pause(0.3)
+            assert scene.serve_app.page_queries == [FRAMES + 1]
+            assert len(older.pages) == 1
+
+    asyncio.run(_check())
+
+
+def test_a_load_cancelled_before_it_starts_releases_the_pager(serve, wait_until, screen_text) -> None:
+    """A task cancelled before its body runs never reaches a `finally` of its own: the pager is still released, and a
+    later Enter loads."""
+
+    async def _check() -> None:
+        async with _scene(serve, wait_until, screen_text, PagesApp(), _frames(FRAMES)) as scene:
+            await scene.open_view()
+            scene.screen.do_load_older()
+            for task in list(scene.screen._older_tasks):
+                task.cancel()
+            older = scene.screen.slot_for(scene.sid).older
+            await wait_until(scene.pilot, lambda: not older.busy, "the pager released")
+            assert scene.serve_app.page_queries == []
+            await scene.load(1)
+            assert scene.serve_app.page_queries == [FRAMES + 1]
+
+    asyncio.run(_check())
