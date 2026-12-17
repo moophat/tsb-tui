@@ -50,6 +50,7 @@ from textual.containers import Container, Horizontal
 from textual.css.query import NoMatches
 from textual.geometry import Size
 from textual.screen import Screen
+from textual.strip import Strip
 from textual.timer import Timer
 from textual.widgets import Static
 from tsb_contract_client import ApiError, AttachRefused
@@ -3372,7 +3373,7 @@ class TerminalScreen(Screen):
         if self.canvas is not None:
             self.canvas.follow_paused = True
         slot = self._front
-        older = None if slot is None else slot.older
+        older = None if slot is None else self.older_for(slot)  # validated against the attachment's current prefix
         if older is not None and older.pages and not older.busy and not slot.canvas.older_rows:
             self.run_worker(self._redraw_older(slot, older), exclusive=False)  # a resize drew them away
         self.refresh_status()
@@ -3447,7 +3448,20 @@ class TerminalScreen(Screen):
     def _owns_older_view(self, slot: SessionSlot, older: OlderPages) -> bool:
         """The scroll view open now is the one `older` was asked for: the same session, still in front, its pages not
         replaced by a new screen."""
-        return not slot.closed and slot.older is older and self._scroll_mode and slot is self._front
+        return (not slot.closed and slot.older is older and self._scroll_mode and slot is self._front
+                and slot.pump is not None and slot.pump.state.prefix is older.prefix)
+
+    async def _render_older_here(self, slot: SessionSlot, older: OlderPages) -> list[Strip] | None:
+        """The loaded pages drawn for the grid's width as it is when they are ready to publish: a render that a resize
+        overtook is drawn again, and None when the view is no longer the one `older` was asked for."""
+        backend = slot.canvas.backend
+        while True:
+            cols, rows = backend.cols, backend.rows
+            strips = await asyncio.to_thread(render_older, slot.canvas, older, cols=cols, rows=rows)
+            if not self._owns_older_view(slot, older):
+                return None
+            if backend.cols == cols:
+                return strips
 
     async def _load_older(self, slot: SessionSlot, older: OlderPages) -> None:
         older.busy = True  # held until the rows are published: a key in between starts nothing
@@ -3469,8 +3483,8 @@ class TerminalScreen(Screen):
                 self._say_in_view(result.stalled or NO_OLDER_NOTE)
                 return
             canvas = slot.canvas
-            strips = await asyncio.to_thread(render_older, canvas, older)
-            if not self._owns_older_view(slot, older):
+            strips = await self._render_older_here(slot, older)
+            if strips is None:
                 return
             canvas.set_older(strips, min(len(strips), canvas.page_rows))
             self._scroll_notice = None
@@ -3483,8 +3497,8 @@ class TerminalScreen(Screen):
         walk keeps its state (a page that said `More` false stays the end)."""
         older.busy = True
         try:
-            strips = await asyncio.to_thread(render_older, slot.canvas, older)
-            if self._owns_older_view(slot, older) and not slot.canvas.older_rows:
+            strips = await self._render_older_here(slot, older)
+            if strips is not None and not slot.canvas.older_rows:
                 slot.canvas.set_older(strips, 0)
                 self.refresh_status()
         finally:

@@ -213,3 +213,54 @@ def test_a_live_engine_keeps_its_configured_budget_and_only_the_older_render_has
                 free.close()
 
     asyncio.run(_check())
+
+
+def test_a_reattach_does_not_draw_the_previous_attachments_pages_when_the_view_reopens(
+        serve, wait_until, screen_text) -> None:
+    """A new prefix is a new screen: pages loaded above the old one are not drawn above the new dump."""
+
+    async def _check() -> None:
+        script = [answer(b"OLDER-A\r\nOLDER-B\r\n", first=1, last=2, more=False)]
+        async with _scene(serve, wait_until, screen_text, PagesApp(script=script), _frames(10)) as scene:
+            slot = scene.screen.slot_for(scene.sid)
+            await scene.open_view()
+            await scene.load(1)
+            await scene.pilot.press("escape")
+            slot.pump.state.prefix = dict(slot.pump.state.prefix)  # the reattach's prefix: a new screen
+            scene.canvas._reset_rows()  # and its dump completing clears the drawn rows
+            await scene.open_view()
+            await scene.pilot.pause(0.5)
+            assert scene.canvas.older_rows == 0, "the old attachment's pages are not drawn"
+            assert scene.serve_app.page_queries == [11]
+
+    asyncio.run(_check())
+
+
+def test_a_render_started_before_a_resize_is_not_published_at_the_old_width(
+        serve, wait_until, screen_text, monkeypatch) -> None:
+    """The rows published are the rendering at the grid's width when they are published, not the one a render began at."""
+
+    async def _check() -> None:
+        started, release = threading.Event(), threading.Event()
+        from tsb_tui.screens import terminal
+
+        real = terminal.render_older
+
+        def slow(canvas, older, **kwargs):
+            rendered = real(canvas, older, **kwargs)  # at the width the grid has now
+            started.set()
+            release.wait(10)
+            return rendered
+
+        monkeypatch.setattr(terminal, "render_older", slow)
+        script = [answer(b"OLDER-A\r\nOLDER-B\r\n", first=1, last=2, more=False)]
+        async with _scene(serve, wait_until, screen_text, PagesApp(script=script), _frames(10)) as scene:
+            await scene.open_view()
+            await scene.pilot.press("enter")
+            await asyncio.to_thread(started.wait, 10)
+            scene.canvas.resize_grid(70, 24)
+            release.set()
+            await wait_until(scene.pilot, lambda: scene.canvas.older_rows > 0, "the rows published")
+            assert {strip.cell_length for strip in scene.canvas._older} == {70}
+
+    asyncio.run(_check())

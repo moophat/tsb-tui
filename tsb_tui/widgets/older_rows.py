@@ -54,17 +54,15 @@ def seam_text(older: OlderPages) -> str:
     return f"older output, loaded on request · seq {older.first_seq} to {older.last_seq} · {size_text(older.loaded_bytes)}"
 
 
-def render_older(canvas: Canvas, older: OlderPages) -> list[Strip]:
+def render_older(canvas: Canvas, older: OlderPages, *, cols: int, rows: int) -> list[Strip]:
     """Every loaded run, oldest first, each after the line that says why the output before it is not here, then the header
     line of the seam with the rows the engine holds."""
-    backend = canvas.backend
-    cols = backend.cols
     strips: list[Strip] = []
     for run in older.runs():
         if run.after_gap:
             strips.append(canvas.note_strip(GAP_LINE, cols))
         elif run.after_skip:
             strips.append(canvas.note_strip(SKIP_LINE, cols))
-        strips += render_run(canvas, run.data, cols=cols, rows=backend.rows)
+        strips += render_run(canvas, run.data, cols=cols, rows=rows)
     strips.append(canvas.note_strip(seam_text(older), cols))
     return strips
