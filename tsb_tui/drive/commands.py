@@ -518,7 +518,7 @@ class Commands:
             return {"first_seq": None, "last_seq": None, "bytes": 0, "more": False, "gap": False, "lines": [],
                     "truncated": False}
         backend, cap = slot.canvas.backend, self.d.cfg["drive.reply_max_lines"]
-        plain = VTBackend(backend.lib, backend.cols, backend.rows, scrollback_bytes=self.d.cfg["term.scrollback_bytes"])
+        plain = VTBackend(backend.lib, backend.cols, backend.rows, scrollback_bytes=None)  # no byte limit
         try:
             with plain.muted():
                 plain.feed(page.data)

@@ -19,9 +19,11 @@ GAP_LINE = "output lost here (a gap TSB declared)"
 SKIP_LINE = "output not loaded here (no clean start within the broker's page cap)"
 
 
-def render_run(canvas: Canvas, data: bytes, *, cols: int, rows: int, scrollback_bytes: int) -> list[Strip]:
-    """The rows `data` leaves in a fresh terminal `cols` wide, scrollback and screen, without the blank rows at the end."""
-    backend = VTBackend(canvas.backend.lib, cols, rows, scrollback_bytes=scrollback_bytes)
+def render_run(canvas: Canvas, data: bytes, *, cols: int, rows: int) -> list[Strip]:
+    """The rows `data` leaves in a fresh terminal `cols` wide, scrollback and screen, without the blank rows at the end.
+    The engine has no byte limit, so no row is dropped: memory is bounded by the pages the user chose to load, each capped
+    by the broker's page cap."""
+    backend = VTBackend(canvas.backend.lib, cols, rows, scrollback_bytes=None)
     try:
         with backend.muted():  # a query recorded in old output is never answered to the session
             backend.feed(data)
@@ -52,7 +54,7 @@ def seam_text(older: OlderPages) -> str:
     return f"older output, loaded on request · seq {older.first_seq} to {older.last_seq} · {size_text(older.loaded_bytes)}"
 
 
-def render_older(canvas: Canvas, older: OlderPages, *, scrollback_bytes: int) -> list[Strip]:
+def render_older(canvas: Canvas, older: OlderPages) -> list[Strip]:
     """Every loaded run, oldest first, each after the line that says why the output before it is not here, then the header
     line of the seam with the rows the engine holds."""
     backend = canvas.backend
@@ -63,6 +65,6 @@ def render_older(canvas: Canvas, older: OlderPages, *, scrollback_bytes: int) ->
             strips.append(canvas.note_strip(GAP_LINE, cols))
         elif run.after_skip:
             strips.append(canvas.note_strip(SKIP_LINE, cols))
-        strips += render_run(canvas, run.data, cols=cols, rows=backend.rows, scrollback_bytes=scrollback_bytes)
+        strips += render_run(canvas, run.data, cols=cols, rows=backend.rows)
     strips.append(canvas.note_strip(seam_text(older), cols))
     return strips

@@ -3371,6 +3371,10 @@ class TerminalScreen(Screen):
         self._scroll_notice = None
         if self.canvas is not None:
             self.canvas.follow_paused = True
+        slot = self._front
+        older = None if slot is None else slot.older
+        if older is not None and older.pages and not older.busy and not slot.canvas.older_rows:
+            self.run_worker(self._redraw_older(slot, older), exclusive=False)  # a resize drew them away
         self.refresh_status()
 
     def close_scroll_view(self) -> None:
@@ -3440,32 +3444,51 @@ class TerminalScreen(Screen):
         elif not older.busy:
             self.run_worker(self._load_older(slot, older), exclusive=False)
 
+    def _owns_older_view(self, slot: SessionSlot, older: OlderPages) -> bool:
+        """The scroll view open now is the one `older` was asked for: the same session, still in front, its pages not
+        replaced by a new screen."""
+        return not slot.closed and slot.older is older and self._scroll_mode and slot is self._front
+
     async def _load_older(self, slot: SessionSlot, older: OlderPages) -> None:
-        older.busy = True
+        older.busy = True  # held until the rows are published: a key in between starts nothing
         client, session_id = self.app.client, slot.session_id
 
         async def fetch(before_seq: int) -> tuple[bytes, Mapping[str, str]]:
             return await asyncio.to_thread(client.output_page, session_id, before_seq)
 
         try:
-            result = await older.load(fetch)
-        except (ApiError, HttpError, OSError) as exc:
-            self._say_in_view(f"could not load older output ({exc})")
-            return
+            try:
+                result = await older.load(fetch)
+            except (ApiError, HttpError, OSError) as exc:
+                if self._owns_older_view(slot, older):
+                    self._say_in_view(f"could not load older output ({exc})")
+                return
+            if not self._owns_older_view(slot, older):
+                return
+            if result.page is None:
+                self._say_in_view(result.stalled or NO_OLDER_NOTE)
+                return
+            canvas = slot.canvas
+            strips = await asyncio.to_thread(render_older, canvas, older)
+            if not self._owns_older_view(slot, older):
+                return
+            canvas.set_older(strips, min(len(strips), canvas.page_rows))
+            self._scroll_notice = None
+            self.refresh_status()
         finally:
             older.busy = False
-        canvas = slot.canvas
-        if slot.closed or slot.older is not older or not self._scroll_mode or slot is not self._front:
-            return
-        if result.page is None:
-            self._say_in_view(result.stalled or NO_OLDER_NOTE)
-            return
-        strips = await asyncio.to_thread(render_older, canvas, older, scrollback_bytes=self.app.cfg["term.scrollback_bytes"])
-        if slot.closed or slot.older is not older or not self._scroll_mode or slot is not self._front:
-            return
-        canvas.set_older(strips, min(len(strips), canvas.page_rows))
-        self._scroll_notice = None
-        self.refresh_status()
+
+    async def _redraw_older(self, slot: SessionSlot, older: OlderPages) -> None:
+        """The pages kept for this screen, drawn again for the grid's new geometry: nothing is asked of the broker and the
+        walk keeps its state (a page that said `More` false stays the end)."""
+        older.busy = True
+        try:
+            strips = await asyncio.to_thread(render_older, slot.canvas, older)
+            if self._owns_older_view(slot, older) and not slot.canvas.older_rows:
+                slot.canvas.set_older(strips, 0)
+                self.refresh_status()
+        finally:
+            older.busy = False
 
     def _scroll_wheel(self, up: bool) -> None:
         self._scroll_by(-1 if up else 1, rows=self.app.cfg["scroll.wheel_lines"])
