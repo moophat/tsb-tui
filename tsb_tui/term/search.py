@@ -19,6 +19,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from .backend import VTBackend
+from .view_rows import ViewRows
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class SearchResult:
     generation: int
     matches: tuple[Match, ...]
     rows: tuple[str, ...] = field(default=(), repr=False, compare=False)
+    older_rows: int = 0
 
     def at_or_before_row(self, row: int) -> int | None:
         """The index of the newest match on `row` or an older row, or None when every match is newer."""
@@ -83,10 +85,11 @@ def find_matches(rows: Sequence[str], query: str) -> list[Match]:
     return [Match(row, m.start(), m.end()) for row, text in enumerate(rows) for m in pattern.finditer(text)]
 
 
-def search(backend: VTBackend, query: str) -> SearchResult:
+def search(backend: VTBackend | ViewRows, query: str) -> SearchResult:
     """Format the rows the engine holds once and find `query` in them. The rows and the generation they belong to are
     read under one hold of the engine's lock, so no feed lands between them."""
     with backend.lock():
         generation = backend.generation
         rows = backend.grid_lines()
-    return SearchResult(query, generation, tuple(find_matches(rows, query)), tuple(rows))
+        older_rows = len(backend.older) if isinstance(backend, ViewRows) else 0
+    return SearchResult(query, generation, tuple(find_matches(rows, query)), tuple(rows), older_rows)

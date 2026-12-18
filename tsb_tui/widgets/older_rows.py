@@ -13,6 +13,7 @@ from textual.strip import Strip
 from ..model.older import OlderPages
 from ..term import VTBackend
 from ..term import ghostty as G
+from ..term.view_rows import OutputStrip
 from .canvas import Canvas
 
 GAP_LINE = "output lost here (a gap TSB declared)"
@@ -43,7 +44,7 @@ def render_run(canvas: Canvas, data: bytes, *, cols: int, rows: int) -> list[Str
     finally:
         backend.close()
     last = max((i for i, text in enumerate(texts) if text is not None and text.text.strip()), default=-1)
-    return [strips[i] for i in range(last + 1) if i in strips]
+    return [OutputStrip(strips[i], texts[i]) for i in range(last + 1) if i in strips]
 
 
 def size_text(count: int) -> str:

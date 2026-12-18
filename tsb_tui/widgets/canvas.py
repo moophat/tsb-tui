@@ -21,7 +21,7 @@ What it guarantees, and why (Rule 9):
 * **The mouse goes up, not out (D13).** A press, release, drag or wheel turn on the canvas is posted as
   a `MouseReport` in the *grid's* cells (the window's offset over the grid added back); the screen
   decides whether the session gets it. The canvas never sends anything.
-* **Marks sit on the engine's rows (search).** A `Highlight` names a row of the engine's row space, and the
+* **Marks sit on the view's rows (search).** A `Highlight` names a row of loaded and held output, and the
   characters of that row's text it covers. At each paint the canvas turns the ones on view into cells of its
   own rows (a wide character is two cells), and `render_line` lays their style over the strip after it is cut to
   the window. A mark belongs to one `generation` of the engine's rows: once bytes arrive it is dropped, since the
@@ -45,6 +45,7 @@ from itertools import groupby
 from operator import attrgetter
 from typing import Any, NamedTuple
 
+from rich.cells import cell_len
 from rich.segment import Segment
 from rich.style import Style
 from textual import events
@@ -57,6 +58,7 @@ from textual.widget import Widget
 from ..term import VTBackend
 from ..term import ghostty as G
 from ..term.backend import Cursor, Row
+from ..term.view_rows import ViewRows
 from ..theme import TermPalette
 
 # The engine's own advice for a renderer that finds a program holding the screen: stop waiting after a second.
@@ -85,7 +87,7 @@ _BUTTONS = {1: G.MOUSE_BUTTON_LEFT, 2: G.MOUSE_BUTTON_MIDDLE, 3: G.MOUSE_BUTTON_
 
 
 class Highlight(NamedTuple):
-    """A mark: the characters [start, end) of the text of one row of the engine's row space, drawn in `style` over
+    """A mark: the characters [start, end) of the text of one row of the combined view row space, drawn in `style` over
     whatever the row's cells already show."""
 
     row: int
@@ -230,6 +232,7 @@ class Canvas(Widget):
         # Older output loaded from the broker's pages, drawn above the rows the engine holds (the engine cannot take rows
         # above its oldest): finished strips, oldest first, and how many of the newest of them the window shows at its
         # top, which is above whatever the engine's viewport shows. Only the scroll view ever shows any.
+        self.view_rows = ViewRows(self._backend)
         self._older: list[Strip] = []
         self._older_shown = 0
         self._older_drawn = 0
@@ -474,6 +477,9 @@ class Canvas(Widget):
         """The older output loaded above the engine's rows, oldest first, with the newest `show` of it in view, drawn from
         `pages` loaded pages. The engine's viewport goes to its top: the loaded rows sit directly above its first."""
         self._older = list(strips)
+        self.view_rows.older = [getattr(strip, "row_text", None) for strip in strips]
+        self.view_rows.revision += 1
+        self.clear_highlights()
         self._older_drawn = pages
         self._backend.scroll_viewport(G.SCROLL_VIEWPORT_TOP)
         self._pending = True
@@ -501,11 +507,19 @@ class Canvas(Widget):
         self._backend.scroll_viewport(kind, amount)
         self._pending = True
 
+    @property
+    def view_top(self) -> int:
+        return len(self._older) - self._older_shown + self._backend.scrollback_position().offset
+
+    def view_row(self, y: int) -> int:
+        return self.view_top + y + (0 if y < self._older_shown else self._view_y)
+
     def scroll_to_row(self, row: int) -> None:
-        """Put `row` (of the engine's row space) at the top of the viewport; the engine keeps the last window on the
+        """Put `row` (of the combined view row space) at the top of the viewport; the engine keeps the last window on the
         bottom of what it holds, so the rows below the clamp show with the row somewhere in the window."""
-        self._set_older_shown(0)
-        self._scroll(G.SCROLL_VIEWPORT_ROW, row)
+        row -= len(self._older)
+        self._set_older_shown(max(0, -row))
+        self._scroll(G.SCROLL_VIEWPORT_ROW, max(0, row))
 
     # -- marks --
 
@@ -526,7 +540,7 @@ class Canvas(Widget):
             self.refresh()
 
     def set_selection(self, first: int, last: int, style: Style) -> None:
-        """Mark the whole rows `first`..`last` of the engine's row space in `style`; the next paint puts it on them."""
+        """Mark the whole rows `first`..`last` of the combined view row space in `style`; the next paint puts it on them."""
         self._selection = (first, last, style)
         self._pending = True
 
@@ -606,8 +620,9 @@ class Canvas(Widget):
     def _rebuild_overlay(self, origin: int) -> bool:
         """The marks on view as cells of this canvas's rows, given the engine row the viewport starts at. True when
         they differ from what was drawn."""
-        if self._highlights and self._highlight_generation != self._backend.generation:
+        if self._highlights and self._highlight_generation != self.view_rows.generation:
             self._highlights, self._highlight_rows = (), []
+        origin += len(self._older)
         overlay: dict[int, list[tuple[int, int, Style]]] = {}
         if self._selection is not None:
             first, last, style = self._selection
@@ -749,7 +764,19 @@ class Canvas(Widget):
             if y >= shown:
                 y -= shown  # the engine's rows start below the older output
             else:
-                strip = self._older[len(self._older) - shown + y]
+                row = len(self._older) - shown + y
+                strip = self._older[row]
+                if self._selection is not None:
+                    first, last, style = self._selection
+                    if first <= row <= last:
+                        strip = strip.apply_style(style)
+                if self.view_rows.older[row] is not None and self._highlight_generation == self.view_rows.generation:
+                    text = self.view_rows.older[row].text
+                    for mark in self._highlights:
+                        if mark.row == row:
+                            start, end = cell_len(text[:mark.start]), cell_len(text[:mark.end])
+                            strip = Strip.join([strip.crop(0, start), strip.crop(start, end).apply_style(mark.style),
+                                                strip.crop(end, strip.cell_length)])
                 width = self.size.width
                 return strip.crop(self._view_x, self._view_x + width).adjust_cell_length(width, self._palette.default)
         width = self.size.width
@@ -857,7 +884,7 @@ class Canvas(Widget):
 
     def _grid_cell(self, event: events.MouseEvent) -> tuple[int, int]:
         x = min(max(event.x + self._view_x, 0), self._backend.cols - 1)
-        y = min(max(event.y + self._view_y, 0), self._backend.rows - 1)
+        y = min(max(event.y + self._view_y, 0), self._backend.rows + self._older_shown - 1)
         return x, y
 
     def _report_mouse(self, event: events.MouseEvent, action: int, button: int | None) -> None:
@@ -883,6 +910,8 @@ class Canvas(Widget):
         # Older rows were drawn for the grid as it was (its width, and its screen): a new dump or size draws them again
         # on the next Load older, from the pages the screen keeps.
         self._older, self._older_shown, self._older_drawn = [], 0, 0
+        self.view_rows.older = []
+        self.view_rows.revision += 1
         self._cursor = None
         # The caches above are gone, and a paint that already ran has marked the engine's rows clean: ask the engine
         # for every row again, or nothing repaints them until the session happens to write.
