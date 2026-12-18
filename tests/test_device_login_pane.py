@@ -555,6 +555,20 @@ def test_device_login_pane_close_4017_sends_no_later_request(serve, wait_until, 
 
     async def check():
         server, url = serve()
+        # The alert stream carries no raise/clear event; its response ends after the keepalive, and the reconnect
+        # delays below are stretched past the test, so the baseline counts only the account call.
+        server.alerts_body = b": keepalive\n\n"
+        from tsb_tui.model.alerts import AlertStreamer
+
+        real_from_config = AlertStreamer.from_config
+
+        def slow_reconnect(*args, **kwargs):
+            streamer = real_from_config(*args, **kwargs)
+            streamer._backoff_ms = (60000,) * len(streamer._backoff_ms)
+            streamer._steady_ms = 60000
+            return streamer
+
+        monkeypatch.setattr(AlertStreamer, "from_config", slow_reconnect)
         app = TsbTuiApp(url)
         async with app.run_test(size=(140, 40)) as pilot:
             workspace = await fixture_login(app, pilot)
@@ -579,6 +593,8 @@ def test_device_login_pane_close_4017_sends_no_later_request(serve, wait_until, 
             events = []
             pane._emit = events.append
             opens = watch_sockets(monkeypatch, app)
+            await wait_until(pilot, lambda: any(path == "/alerts" for _, path, _ in server.requests),
+                             "the alert stream's first request")
             baseline = len(server.requests)  # before the act that causes the close, so nothing sent after it is missed
             app.client.set_account_password(_serve.USER, "canary-account-password-7462")
             await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), "account-ended login")
