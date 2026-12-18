@@ -555,6 +555,9 @@ def test_device_login_pane_close_4017_sends_no_later_request(serve, wait_until, 
 
     async def check():
         server, url = serve()
+        # The fixture's alert stream raises, clears and ends, then reconnects; a reopen's GET /alerts would land in
+        # the request log this test counts, so the stream is open and silent.
+        server.alerts_body = b": keepalive\n\n"
         app = TsbTuiApp(url)
         async with app.run_test(size=(140, 40)) as pilot:
             workspace = await fixture_login(app, pilot)
