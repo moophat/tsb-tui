@@ -580,7 +580,11 @@ def test_a_relayout_after_a_tick_builds_its_rows_at_the_current_clock(serve, tmp
     fixed = 1_800_000_000.0
 
     async def check() -> None:
-        _app, url = serve()
+        served, url = serve()
+        # The fixture's own alert stream raises an alert and clears it a moment later, on the streamer's thread. The
+        # tab row counts alerts, so an alert landing between the relayout and the rebuild below makes the two
+        # differ by `Alerts 0` and `Alerts 1`. This test is about the rows' clocks: the stream is open and silent.
+        served.alerts_body = b": keepalive\n\n"
         clock = [fixed]
         records = []
         for sid, left in (("s.a", 250), ("s.b", 300)):
