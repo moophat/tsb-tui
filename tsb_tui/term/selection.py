@@ -1,4 +1,6 @@
-"""The scroll view's selection: whole rows of the engine's row space, and the text they send to the clipboard.
+"""The scroll view's selection: whole rows of loaded and held output, and their clipboard text.
+
+View-authored seams are valid endpoints but contribute neither text nor blank lines to a copy.
 
 A selection is two row numbers (where it was started and where its loose end is) and the text the rows held when they
 were selected. Copying reads the rows again and compares: text that moved since (the history trimmed, a row rewritten) is
@@ -8,6 +10,7 @@ never sent.
 from __future__ import annotations
 
 from .backend import RowText, VTBackend
+from .view_rows import ViewRows
 
 
 class Selection:
@@ -16,7 +19,7 @@ class Selection:
     def __init__(self, anchor: int, cursor: int) -> None:
         self.anchor = anchor
         self.cursor = cursor
-        self.rows: dict[int, RowText] = {}
+        self.rows: dict[int, RowText | None] = {}
 
     @property
     def lo(self) -> int:
@@ -26,7 +29,7 @@ class Selection:
     def hi(self) -> int:
         return max(self.anchor, self.cursor)
 
-    def fit(self, backend: VTBackend) -> bool:
+    def fit(self, backend: VTBackend | ViewRows) -> bool:
         """Keep the text of exactly the rows now selected: drop the rows left out, read the rows added. False when a row
         the selection covers cannot be read (the engine no longer holds it)."""
         lo, hi = self.lo, self.hi
@@ -40,16 +43,16 @@ class Selection:
             while end + 1 <= hi and end + 1 not in self.rows:
                 end += 1
             for at, text in zip(range(y, end + 1), backend.row_texts(y, end), strict=True):
-                if text is None:
+                if text is None and not getattr(backend, "is_seam", lambda _: False)(at):
                     return False
                 self.rows[at] = text
             y = end + 1
         return True
 
-    def held(self) -> list[RowText]:
+    def held(self) -> list[RowText | None]:
         return [self.rows[y] for y in range(self.lo, self.hi + 1)]
 
-    def read_for_copy(self, backend: VTBackend, join_wrapped: bool, limit: int) -> tuple[str, str]:
+    def read_for_copy(self, backend: VTBackend | ViewRows, join_wrapped: bool, limit: int) -> tuple[str, str]:
         """Read the selected rows again, oldest first, one at a time, and build their clipboard text: ("ok", the text),
         ("moved", "") when a row read is not the text it was selected with or the backend changed (bytes fed, a resize, a
         reset) at any point of the read, or ("over", "") as soon as the text so far is over `limit` bytes. It stops there,
@@ -60,9 +63,13 @@ class Selection:
         lines = _Lines(join_wrapped)
         for y in range(self.lo, self.hi + 1):
             (row,) = backend.row_texts(y, y)
+            if getattr(backend, "is_seam", lambda _: False)(y):
+                if row != self.rows.get(y) or backend.changed_since(started):
+                    return "moved", ""
+                continue
             if row is None or row != self.rows.get(y) or backend.changed_since(started):
                 return "moved", ""
-            lines.add(row, more=y < self.hi)
+            lines.add(row, more=y < self.hi and not getattr(backend, "is_seam", lambda _: False)(y + 1))
             if lines.size > limit:
                 return "over", ""
         return ("moved", "") if backend.changed_since(started) else ("ok", lines.text())

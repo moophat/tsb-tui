@@ -19,6 +19,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from .backend import VTBackend
+from .view_rows import ViewRows
 
 
 @dataclass(frozen=True)
@@ -83,7 +84,7 @@ def find_matches(rows: Sequence[str], query: str) -> list[Match]:
     return [Match(row, m.start(), m.end()) for row, text in enumerate(rows) for m in pattern.finditer(text)]
 
 
-def search(backend: VTBackend, query: str) -> SearchResult:
+def search(backend: VTBackend | ViewRows, query: str) -> SearchResult:
     """Format the rows the engine holds once and find `query` in them. The rows and the generation they belong to are
     read under one hold of the engine's lock, so no feed lands between them."""
     with backend.lock():

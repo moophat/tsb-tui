@@ -3507,6 +3507,7 @@ class TerminalScreen(Screen):
         if strips is None:
             return
         canvas.set_older(strips, min(len(strips), canvas.page_rows), pages=len(older.pages))
+        self._check_selection()
         self._scroll_notice = None
         self.refresh_status()
 
@@ -3552,13 +3553,13 @@ class TerminalScreen(Screen):
         search runs from the top row on view toward older output."""
         if not query or not self._scroll_mode or self.canvas is None:
             return
-        self._search = search(self.backend, query)
+        self._search = search(self.canvas.view_rows, query)
         self._search_at = None
         if not self._search.matches:
             self.canvas.clear_highlights()
             self._say_in_view(f"not found: {query}")
             return
-        index = self._search.at_or_before_row(self.backend.scrollback_position().offset)
+        index = self._search.at_or_before_row(self.canvas.view_top)
         if index is None:
             self._mark_matches()
             self._say_in_view(SEARCH_NOT_OLDER)
@@ -3572,8 +3573,8 @@ class TerminalScreen(Screen):
             self._say_in_view(SEARCH_NONE_YET)
             return
         moved = False
-        if self._search.generation != self.backend.generation:
-            fresh = search(self.backend, self._search.query)
+        if self._search.generation != self.canvas.view_rows.generation:
+            fresh = search(self.canvas.view_rows, self._search.query)
             if self._search_at is not None:
                 row = reanchor(fresh.rows, self._search_at[0], self._search_text)
                 if row is None:
@@ -3590,7 +3591,7 @@ class TerminalScreen(Screen):
         if self._search_at is not None:
             index = result.before(self._search_at) if older else result.after(self._search_at)
         else:
-            top = self.backend.scrollback_position().offset
+            top = self.canvas.view_top
             index = result.at_or_before_row(top) if older else result.after((top, 1 << 62))
         if index is None:
             self._mark_matches()
@@ -3611,7 +3612,8 @@ class TerminalScreen(Screen):
         self._search_text = result.rows[match.row]
         self._scroll_notice = None
         canvas.scroll_to_row(match.row)
-        canvas.show_row(match.row - self.backend.scrollback_position().offset)
+        if not canvas.older_shown:
+            canvas.show_row(match.row - self.canvas.view_top)
         self._mark_matches()
         self.refresh_status()
 
@@ -3622,7 +3624,7 @@ class TerminalScreen(Screen):
         cfg = self.app.cfg
         other, current = Style.parse(cfg["scroll.match_style"]), Style.parse(cfg["scroll.current_match_style"])
         canvas.set_highlights([Highlight(m.row, m.start, m.end, current if m.key == self._search_at else other)
-                               for m in result.matches], result.generation)
+                               for m in result.matches], self.backend.generation)
 
     # -- selecting and copying in the view --
 
@@ -3636,17 +3638,17 @@ class TerminalScreen(Screen):
             self._clear_selection()
             return
         shown = self._search is not None and self._search_at is not None \
-            and self._search.generation == self.backend.generation
+            and self._search.generation == canvas.view_rows.generation
         row = self._search_at[0] if shown and self._search_at is not None \
-            else self.backend.scrollback_position().offset + canvas.view_y  # the window may be panned down the grid
+            else canvas.view_row(0)  # the window may be panned down the grid
         self._begin_selection(row, row)
         self._show_row(row)
 
     def _begin_selection(self, anchor: int, cursor: int) -> None:
         """Select rows `anchor`..`cursor`, in place of any selection there was, keeping the text they hold now."""
-        total = self.backend.scrollback_position().total
+        total = self.canvas.view_rows.total
         selection = Selection(min(max(anchor, 0), total - 1), min(max(cursor, 0), total - 1))
-        if not selection.fit(self.backend):
+        if not selection.fit(self.canvas.view_rows):
             self._clear_selection(SELECT_MOVED)
             return
         self._selection = selection
@@ -3657,9 +3659,9 @@ class TerminalScreen(Screen):
         selection = self._selection
         if selection is None:
             return
-        total = self.backend.scrollback_position().total
+        total = self.canvas.view_rows.total
         selection.cursor = min(max(selection.cursor + rows, 0), total - 1)
-        if not selection.fit(self.backend):
+        if not selection.fit(self.canvas.view_rows):
             self._clear_selection(SELECT_MOVED)
             return
         self._paint_selection()
@@ -3671,11 +3673,15 @@ class TerminalScreen(Screen):
         if canvas is None:
             return
         position = self.backend.scrollback_position()
-        if row < position.offset:
+        top = canvas.view_top
+        if row < top:
             canvas.scroll_to_row(row)
-        elif row >= position.offset + position.length:
+        elif canvas.older_shown and row >= top + min(position.length + canvas.older_shown, canvas.size.height):
+            canvas.scroll_to_row(row - min(position.length + canvas.older_shown, canvas.size.height) + 1)
+        elif not canvas.older_shown and row >= top + position.length:
             canvas.scroll_to_row(row - position.length + 1)
-        canvas.show_row(row - self.backend.scrollback_position().offset)
+        if not canvas.older_shown:
+            canvas.show_row(row - self.canvas.view_top)
         self._scroll_notice = None
         self.refresh_status()
 
@@ -3702,7 +3708,7 @@ class TerminalScreen(Screen):
         if selection is None:
             return
         for y in {selection.lo, selection.hi}:
-            if self.backend.row_texts(y, y)[0] != selection.rows.get(y):
+            if self.canvas.view_rows.row_texts(y, y)[0] != selection.rows.get(y):
                 self._clear_selection(SELECT_MOVED)
                 return
 
@@ -3718,7 +3724,7 @@ class TerminalScreen(Screen):
             self._toast(COPY_OFF, "copy")  # the note is clipped by a narrow status row; the toast is read whole
             return
         limit = cfg["copy.max_bytes"]
-        state, text = selection.read_for_copy(self.backend, cfg["copy.join_wrapped"], limit)
+        state, text = selection.read_for_copy(self.canvas.view_rows, cfg["copy.join_wrapped"], limit)
         if state == "moved":
             self._clear_selection(SELECT_MOVED)
             return
@@ -3746,7 +3752,7 @@ class TerminalScreen(Screen):
             return
         if event.shift:
             return  # the operator's own terminal's, as ever
-        row = self.backend.scrollback_position().offset + event.y
+        row = self.canvas.view_row(event.y - self.canvas.view_y)
         if event.action == G.MOUSE_ACTION_PRESS and event.button == G.MOUSE_BUTTON_LEFT:
             self._drag_from, self._dragged = row, False
         elif self._drag_from is None:
