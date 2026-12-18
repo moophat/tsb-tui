@@ -26,6 +26,7 @@ from input_server import InputRecordingApp, attached, make_session, other_client
 from model_frames import attached_frame, token_frame
 from model_frames import clients_frame as _clients_frame
 from prompt_support import NOW, iso, notice, validated
+from rich.text import Text
 from stub_server import create_owner_session, record_output
 from tsbc import _serve
 from workspace_support import fixture_login, named_sessions
@@ -33,6 +34,7 @@ from workspace_support import fixture_login, named_sessions
 from tsb_tui.app import TsbTuiApp
 from tsb_tui.screens.theme_picker import ThemePicker
 from tsb_tui.widgets.stale_banner import STALE_NOTICE
+from tsb_tui.widgets.status_row import frame_title
 
 SIZES = ((65, 30), (120, 40), (200, 60))
 ROUTER = (b"rtr-core-01#show clock\r\n*14:02:07.311 ICT Sat Oct 10 2026\r\n"
@@ -149,6 +151,22 @@ def _status(lines: list[str]) -> str:
 def _canvas_row(line: str, size: tuple[int, int]) -> str:
     """A row's session part: past the rail and inside the session frame's borders and padding."""
     return line[12 if size[0] > 80 else 4:].strip("│┃┌┐└┘┏┓┗┛─━ ")
+
+
+async def _frame_title_settled(pilot, wait_until, screen) -> None:
+    """Wait until the session frame's title is the one laid out for the width the frame has now. The title is built
+    after the frame's layout pass, so the pass that follows closing the panel decides how many columns it gets; a
+    picture taken before it holds the title built for the narrower, panel-open frame (names cut to `fixtu…`)."""
+    frame = screen.query_one("#canvases")
+
+    def settled() -> bool:
+        if screen.sidebar.display or frame.outer_size.width + screen.rail.outer_size.width != screen.size.width:
+            return False
+        number = screen.slots.index(screen.front) + 1
+        return Text.from_markup(str(frame.border_title)).plain == frame_title(screen.status_inputs(), number, frame.outer_size.width - 6)
+
+    await wait_until(pilot, settled, "the frame's title laid out at its final width")
+    await pilot.pause()
 
 
 def _title(lines: list[str]) -> str:
@@ -898,7 +916,7 @@ def test_f12_a_stale_screen_someone_else_is_choosing_shows_no_dialog_and_says_wh
                 await _open_in_order(app, pilot, wait_until, screen, sid)
                 screen.close_sidebar()
                 await wait_until(pilot, lambda: screen.pump.state.stale_state == "pending", "the stale state")
-                await pilot.pause(0.3)
+                await _frame_title_settled(pilot, wait_until, screen)
                 lines = shoot(app, "F12-stale-someone-else", size).splitlines()
                 joined = "\n".join(lines)
                 status = _status(lines)
