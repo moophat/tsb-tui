@@ -556,7 +556,8 @@ def test_device_login_pane_close_4017_sends_no_later_request(serve, wait_until, 
     async def check():
         server, url = serve()
         # The fixture's alert stream raises, clears and ends, then reconnects; a reopen's GET /alerts would land in
-        # the request log this test counts, so the stream is open and silent.
+        # the request log this test counts, so the stream is open and silent, and the baseline below waits for its
+        # first request.
         server.alerts_body = b": keepalive\n\n"
         app = TsbTuiApp(url)
         async with app.run_test(size=(140, 40)) as pilot:
@@ -582,6 +583,8 @@ def test_device_login_pane_close_4017_sends_no_later_request(serve, wait_until, 
             events = []
             pane._emit = events.append
             opens = watch_sockets(monkeypatch, app)
+            await wait_until(pilot, lambda: any(path == "/alerts" for _, path, _ in server.requests),
+                             "the alert stream's first request")
             baseline = len(server.requests)  # before the act that causes the close, so nothing sent after it is missed
             app.client.set_account_password(_serve.USER, "canary-account-password-7462")
             await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), "account-ended login")
