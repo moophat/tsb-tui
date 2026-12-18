@@ -620,7 +620,7 @@ class Canvas(Widget):
     def _rebuild_overlay(self, origin: int) -> bool:
         """The marks on view as cells of this canvas's rows, given the engine row the viewport starts at. True when
         they differ from what was drawn."""
-        if self._highlights and self._highlight_generation != self._backend.generation:
+        if self._highlights and self._highlight_generation != self.view_rows.generation:
             self._highlights, self._highlight_rows = (), []
         origin += len(self._older)
         overlay: dict[int, list[tuple[int, int, Style]]] = {}
@@ -770,7 +770,7 @@ class Canvas(Widget):
                     first, last, style = self._selection
                     if first <= row <= last:
                         strip = strip.apply_style(style)
-                if self.view_rows.older[row] is not None and self._highlight_generation == self._backend.generation:
+                if self.view_rows.older[row] is not None and self._highlight_generation == self.view_rows.generation:
                     text = self.view_rows.older[row].text
                     for mark in self._highlights:
                         if mark.row == row:

@@ -43,6 +43,7 @@ class SearchResult:
     generation: int
     matches: tuple[Match, ...]
     rows: tuple[str, ...] = field(default=(), repr=False, compare=False)
+    older_rows: int = 0
 
     def at_or_before_row(self, row: int) -> int | None:
         """The index of the newest match on `row` or an older row, or None when every match is newer."""
@@ -90,4 +91,5 @@ def search(backend: VTBackend | ViewRows, query: str) -> SearchResult:
     with backend.lock():
         generation = backend.generation
         rows = backend.grid_lines()
-    return SearchResult(query, generation, tuple(find_matches(rows, query)), tuple(rows))
+        older_rows = len(backend.older) if isinstance(backend, ViewRows) else 0
+    return SearchResult(query, generation, tuple(find_matches(rows, query)), tuple(rows), older_rows)

@@ -26,13 +26,14 @@ class ViewRows:
         return (self.revision << 64) + self.backend.generation
 
     def changed_since(self, generation: int) -> bool:
-        return self.generation != generation
+        with self.lock():
+            return self.generation != generation
 
     def lock(self):
         return self.backend.lock()
 
     def grid_lines(self) -> list[str]:
-        return [row.text if row is not None else "" for row in self.older] + self.backend.grid_lines()
+        return [row.text.rstrip() if row is not None else "" for row in self.older] + self.backend.grid_lines()
 
     def row_texts(self, first: int, last: int) -> list[RowText | None]:
         count = len(self.older)

@@ -24,3 +24,22 @@ Commands below ran from the worktree root with `NO_COLOR` unset and the requeste
 - `git diff --check`: exit 0.
 
 No whole-suite run or external broker/sshd was used.
+
+## Cross-family review follow-up
+
+Each of the six reported defects was reproduced against commit `97e02b5` before its fix. The new regression tests preserve the existing Load older review tests.
+
+1. **Reanchor after prepend — fixed.** The search snapshot records the older-row count, so its anchor shifts with a prepend before the existing history-trim reanchor. Both `n` and `N` are tested with duplicate row text.
+2. **Panned mixed viewport — fixed.** Visibility accounts for vertical pan and reveals a held row hidden above the panned window; the test also checks the lower selection endpoint.
+3. **Search highlight generation — fixed.** Highlights carry the search snapshot's combined-view generation, and the canvas compares that generation when painting.
+4. **Older search padding — fixed.** Older search lines trim trailing whitespace like held lines; a regression checks the resulting search text.
+5. **Generation locking — fixed.** `ViewRows.changed_since` compares under the backend lock; a lock-checking test verifies it.
+6. **Selection-moved notice — fixed.** Clearing the previous notice precedes selection validation, so its new notice survives a load.
+7. **Wrap at a seam — preserved.** The added test confirms a wrapped row ends before a seam and does not join to the row after it. This test passes on the baseline; no change to that behavior was made.
+
+Verification commands ran from the worktree root with `NO_COLOR` unset and the requested test virtualenv's Python as `$PYTHON`; exit codes were saved before reading output. `$BASELINE` denotes a temporary directory.
+
+- `git archive HEAD tsb_tui | tar -x -C "$BASELINE"`: exit 0. Running `tests/test_load_older_regressions.py` with that archived source first on Python's import path: exit 1, **7 failed, 1 passed**. The seven failures cover the six findings, with separate direction cases for the first; the passing test pins the existing seam-wrap behavior.
+- `$PYTHON -m pytest tests/test_load_older_regressions.py tests/test_load_older_review.py tests/test_load_older_search_selection.py tests/test_scroll_search.py tests/test_scroll_copy.py tests/test_canvas.py -p no:cacheprovider -q`: exit 0, **95 passed** on the final revision.
+- `make lint`: an intermediate run exited 2 for import ordering, corrected; final run exit 0.
+- `git diff --check`: exit 0.

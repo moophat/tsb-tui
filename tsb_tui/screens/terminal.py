@@ -3507,8 +3507,8 @@ class TerminalScreen(Screen):
         if strips is None:
             return
         canvas.set_older(strips, min(len(strips), canvas.page_rows), pages=len(older.pages))
-        self._check_selection()
         self._scroll_notice = None
+        self._check_selection()
         self.refresh_status()
 
     async def _redraw_older(self, slot: SessionSlot, older: OlderPages) -> None:
@@ -3576,7 +3576,8 @@ class TerminalScreen(Screen):
         if self._search.generation != self.canvas.view_rows.generation:
             fresh = search(self.canvas.view_rows, self._search.query)
             if self._search_at is not None:
-                row = reanchor(fresh.rows, self._search_at[0], self._search_text)
+                row = reanchor(fresh.rows, self._search_at[0] + fresh.older_rows - self._search.older_rows,
+                               self._search_text)
                 if row is None:
                     self._search_at = None  # its row is not held any more: step from the view
                     moved = True
@@ -3624,7 +3625,7 @@ class TerminalScreen(Screen):
         cfg = self.app.cfg
         other, current = Style.parse(cfg["scroll.match_style"]), Style.parse(cfg["scroll.current_match_style"])
         canvas.set_highlights([Highlight(m.row, m.start, m.end, current if m.key == self._search_at else other)
-                               for m in result.matches], self.backend.generation)
+                               for m in result.matches], result.generation)
 
     # -- selecting and copying in the view --
 
@@ -3676,12 +3677,15 @@ class TerminalScreen(Screen):
         top = canvas.view_top
         if row < top:
             canvas.scroll_to_row(row)
-        elif canvas.older_shown and row >= top + min(position.length + canvas.older_shown, canvas.size.height):
+        elif canvas.older_shown and row >= top + canvas.view_y + min(
+                position.length + canvas.older_shown - canvas.view_y, canvas.size.height):
             canvas.scroll_to_row(row - min(position.length + canvas.older_shown, canvas.size.height) + 1)
         elif not canvas.older_shown and row >= top + position.length:
             canvas.scroll_to_row(row - position.length + 1)
         if not canvas.older_shown:
             canvas.show_row(row - self.canvas.view_top)
+        elif row >= top + canvas.older_shown and row < top + canvas.older_shown + canvas.view_y:
+            canvas.show_row(row - top - canvas.older_shown)
         self._scroll_notice = None
         self.refresh_status()
 
