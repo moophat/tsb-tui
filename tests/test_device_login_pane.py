@@ -555,10 +555,20 @@ def test_device_login_pane_close_4017_sends_no_later_request(serve, wait_until, 
 
     async def check():
         server, url = serve()
-        # The fixture's alert stream raises, clears and ends, then reconnects; a reopen's GET /alerts would land in
-        # the request log this test counts, so the stream is open and silent, and the baseline below waits for its
-        # first request.
+        # The alert stream carries no raise/clear event; its response ends after the keepalive, and the reconnect
+        # delays below are stretched past the test, so the baseline counts only the account call.
         server.alerts_body = b": keepalive\n\n"
+        from tsb_tui.model.alerts import AlertStreamer
+
+        real_from_config = AlertStreamer.from_config
+
+        def slow_reconnect(*args, **kwargs):
+            streamer = real_from_config(*args, **kwargs)
+            streamer._backoff_ms = (60000,) * len(streamer._backoff_ms)
+            streamer._steady_ms = 60000
+            return streamer
+
+        monkeypatch.setattr(AlertStreamer, "from_config", slow_reconnect)
         app = TsbTuiApp(url)
         async with app.run_test(size=(140, 40)) as pilot:
             workspace = await fixture_login(app, pilot)
