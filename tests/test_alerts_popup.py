@@ -40,6 +40,21 @@ def _popups(screen) -> list[AlertPopup]:
     return list(screen.query(AlertPopup))
 
 
+def _popup_composed(screen, n: int, min_statics: int = 0, min_choices: int = 0) -> bool:
+    popups = _popups(screen)
+    if len(popups) != n:
+        return False
+    for p in popups:
+        statics = list(p.query("Static"))
+        if len(statics) < min_statics:
+            return False
+        if statics and not all(str(w.render()) for w in statics):
+            return False
+        if min_choices and len(list(p.query("Choice"))) < min_choices:
+            return False
+    return True
+
+
 def test_a_raise_opens_the_popup_and_the_clear_closes_it(wait_until, server_frame_validator) -> None:
     """The popup names TSB's component by id only and says acting on it is host administration (Contract §4):
     F9's lines, and a clear that names the raise takes it away."""
@@ -51,7 +66,7 @@ def test_a_raise_opens_the_popup_and_the_clear_closes_it(wait_until, server_fram
             async with app.run_test(size=(140, 40)) as pilot:
                 screen = await _terminal(app, pilot, wait_until)
                 stub.push_alert(_alert("al.77e1ab", "supervisor_unresponsive", supervisor_id="sv.3c9d7f"))
-                await wait_until(pilot, lambda: len(_popups(screen)) == 1, "the popup")
+                await wait_until(pilot, lambda: _popup_composed(screen, 1, min_statics=4), "the popup composed")
                 popup = _popups(screen)[0]
                 assert popup.border_title == "▲ TSB alert · supervisor not answering"
                 lines = [str(w.render()) for w in popup.query("Static")]
@@ -277,7 +292,7 @@ def test_all_alerts_when_fleet_tabs_omit_alerts(wait_until) -> None:
             async with app.run_test(size=(160, 40)) as pilot:
                 screen = await _terminal(app, pilot, wait_until)
                 stub.push_alert(_alert("a1", "vt_unavailable"))
-                await wait_until(pilot, lambda: len(_popups(screen)) == 1, "one popup")
+                await wait_until(pilot, lambda: _popup_composed(screen, 1, min_choices=1), "the popup with choices")
                 popup = _popups(screen)[0]
                 choice_keys = [c.key for c in popup.query(Choice)]
                 assert "alert:all" not in choice_keys, f"[ All alerts ] choice must not be offered: {choice_keys}"
