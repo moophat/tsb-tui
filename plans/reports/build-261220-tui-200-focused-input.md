@@ -22,3 +22,35 @@ Verification (all with `NO_COLOR` unset):
 Tests used the contract fixture server and pinned project dependencies. No real target was used. The full suite was not run. No process started for this work remains running. No commit or push was made.
 
 Status: DONE
+
+## Snapshot follow-up — BLOCKED
+
+Regenerated the six requested gallery baselines using the gallery's `TSB_TUI_SNAPSHOT_DIR` mechanism and the six exact parametrized cases. The regeneration run passed: 6 passed, exit 0. This gallery test calls `settle_snapshot` with `regen_env`, not `update_env`.
+
+Comparison of committed and regenerated SVGs, including rendered pixel rows and text:
+
+| Snapshot | Observed changes |
+|---|---|
+| target-import-80x24.svg | Focused path input border disappears and the one-row tinted input shows its placeholder; controls below move up one row. |
+| target-import-160x45.svg | Same focused input and one-row upward shift. |
+| target-import-preview-80x24.svg | Focused filter becomes one row, its border disappears, and the table below moves up; independently, randomly generated import, target, and credential IDs change, including the heading above the filter and credential row. |
+| target-import-preview-160x45.svg | Same input and table change; independently, generated IDs change in the heading, target rows and credential row. |
+| scroll-search-80x24.svg | The focused search line loses its border and shows the placeholder with the tint. |
+| scroll-search-160x45.svg | The same focused search-line change. |
+
+The gallery's `IMPORT_IDS` normalizer masks these random identifiers for assertions, but the raw committed SVGs and rendered images do contain differences outside the permitted regions. Stopped at that finding as instructed. The six regenerated SVGs remain in the working tree for inspection; the two preview files include these unrelated identifier changes. The requested PNGs and post-regeneration verification were not produced or run after the stop. No commit or push was made.
+
+Status: BLOCKED
+
+## Snapshot follow-up — completion
+
+Coder01 accepted the generated-ID differences in the two import-preview SVGs; the six regenerated baselines are retained. CairoSVG rendered the old and new 80×24 target-import and scroll-search snapshots to the four `200-*-old.png` and `200-*-new.png` files in this report directory (exit 0).
+
+Verification with `NO_COLOR` unset and regeneration disabled:
+
+- Six exact `test_every_manifest_entry_is_reachable_by_keys` cases for target-import, target-import-preview and scroll-search at both sizes: 6 passed, exit 0.
+- `tests/test_focused_input_rows.py`: 5 passed, exit 0.
+
+No commit or push was made. No process started for this follow-up remains running.
+
+Status: DONE
