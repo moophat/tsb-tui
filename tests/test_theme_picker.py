@@ -404,6 +404,16 @@ async def _phone(serve, wait_until):
         yield app, screen, pilot
 
 
+def _phone_layout_is_painted(app: TsbTuiApp) -> bool:
+    """The phone frame's own condition: the rail on every one of the first 29 rows and the panel's
+    top border in the lower half (row 15 or lower). The frame is composed after `_open_picker`
+    returns, so a test that reads it first can read a frame from before the layout."""
+    lines = [s.text for s in app.screen._compositor.render_strips()]
+    if not all(line[3:4] == "│" for line in lines[:29]):
+        return False
+    return any("╭" in line for line in lines[15:])
+
+
 def test_on_a_phone_the_picker_is_the_lower_half_beside_the_rail_with_one_list(serve, wait_until) -> None:
     """TT20, design B5 (phone). At 65 columns the panel takes the lower half of the area beside the
     rail and shows one list at a time, so the person sees the session above it and the rail's chips
@@ -415,16 +425,20 @@ def test_on_a_phone_the_picker_is_the_lower_half_beside_the_rail_with_one_list(s
     async def check() -> None:
         gen = _phone(serve, wait_until)
         app, screen, pilot = await gen.__anext__()
-        picker = await _open_picker(pilot, app, screen, wait_until)
-        lines = [s.text for s in app.screen._compositor.render_strips()]
-        assert all(line[3] == "│" for line in lines[:29]), "the rail is not drawn on every row"
-        top = next(i for i, line in enumerate(lines) if "╭" in line)
-        assert top >= 15, f"the panel's top border is at row {top}, not the lower half of 30 rows"
-        assert picker.query_one("#theme-themes").styles.display == "block", "the chrome list is hidden"
-        assert picker.query_one("#theme-schemes").styles.display == "none", "both lists are shown"
-        text = "\n".join(lines)
-        assert "terracotta" in text and "Catppuccin Mocha" not in text, "both lists are shown"
-        await gen.aclose()
+        try:
+            picker = await _open_picker(pilot, app, screen, wait_until)
+            await wait_until(pilot, lambda: _phone_layout_is_painted(app),
+                             "the phone layout to compose")
+            lines = [s.text for s in app.screen._compositor.render_strips()]
+            assert all(line[3] == "│" for line in lines[:29]), "the rail is not drawn on every row"
+            top = next(i for i, line in enumerate(lines) if "╭" in line)
+            assert top >= 15, f"the panel's top border is at row {top}, not the lower half of 30 rows"
+            assert picker.query_one("#theme-themes").styles.display == "block", "the chrome list is hidden"
+            assert picker.query_one("#theme-schemes").styles.display == "none", "both lists are shown"
+            text = "\n".join(lines)
+            assert "terracotta" in text and "Catppuccin Mocha" not in text, "both lists are shown"
+        finally:
+            await gen.aclose()
 
     asyncio.run(check())
 
