@@ -295,6 +295,7 @@ class NewSessionScreen(Screen):
             self._select_initial()
         self.query_one("#new-session-filter", Input).focus()
         self._show_type()
+        self._apply_pending_select()
         self._paint_rows()
         self.app.call_api(self.app.client.me, on_done=self._on_me, on_error=self._on_me_error)
 
@@ -631,10 +632,8 @@ class NewSessionScreen(Screen):
             timer.stop()
             self._pending_timer = None
 
-    def notify_target_rows_changed(self) -> None:
-        """The workspace's target rows changed (a page landed, a refresh, a saved target arrived): repaint the
-        painted window, and if a saved target from the add-target watch has now landed, select it. The workspace's
-        own row-change notification, not a poll — no timer runs here."""
+    def _apply_pending_select(self) -> None:
+        """Select a saved target from the add-target watch once its row has landed; nothing until it does."""
         workspace = self.app.workspace()
         if self._pending_select and workspace is not None and workspace.targets.row(self._pending_select) is not None:
             for index, entry in enumerate(self._all_rows()):
@@ -644,6 +643,15 @@ class NewSessionScreen(Screen):
                     break
             self._pending_select = ""
             self._stop_pending_watch()
+
+    def notify_target_rows_changed(self) -> None:
+        """The workspace's target rows changed (a page landed, a refresh, a saved target arrived): repaint the
+        painted window, and if a saved target from the add-target watch has now landed, select it. The workspace's
+        own row-change notification, not a poll — no timer runs here. A screen that has not composed yet does
+        nothing: its on_mount paints and applies the pending select, so no landing is lost."""
+        if not self.is_mounted:
+            return
+        self._apply_pending_select()
         self._clear_watch_copy()
         self._rederive_mark()  # the mark follows the entity through the changed rows, so Enter acts on the marked row
         self._paint_rows()

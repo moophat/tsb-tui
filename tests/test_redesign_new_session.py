@@ -1032,3 +1032,17 @@ def test_a_saved_target_that_lands_after_the_watch_ended_is_selected(serve, wait
             # The watch's inventory-down message goes when the saved row lands, before the repaint.
             assert "Could not load targets" not in _joined(app), (_joined(app), "the watch message stayed")
     asyncio.run(check())
+
+
+def test_a_row_change_notice_to_an_unmounted_new_session_screen_does_nothing(serve, wait_until):
+    """A targets refetch can find a New session screen pushed but not composed yet; a row-change notice to it must
+    do nothing and let its on_mount paint, never raise NoMatches on widgets that do not exist (issue #216)."""
+
+    async def check():
+        _, url = serve(InputRecordingApp())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 36)):
+            screen = NewSessionScreen()
+            assert not screen.is_mounted, "the screen must be unmounted for this case"
+            screen.notify_target_rows_changed()
+    asyncio.run(check())
