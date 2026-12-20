@@ -764,6 +764,8 @@ class NewSessionScreen(Screen):
             f"{as_text(target_id)} · {as_text(target_type)}" if target_type is not None and target_id else "")
         telnet = self._is_telnet(target_id)
         typed = not telnet and self._typed_login()
+        if telnet:
+            self.query_one("#login-remember", Checkbox).value = False
         self.query_one("#login-fields").display = not telnet
         self.query_one("#device-login-start").display = (
             target_type == "ssh" and getattr(self.app, "device_login_unavailable", None) is not self.app.client)
@@ -938,6 +940,7 @@ class NewSessionScreen(Screen):
         # Local widget updates first: `notify_api_error` may switch this screen away (a 401
         # routes to Login), and this screen should not still be queried after that happens.
         self._clear_login()
+        self.query_one("#login-remember", Checkbox).value = False
         self._creating = False  # the create resolved with an error; the guard opens again for a recovery press
         self.query_one("#create-button", Button).disabled = False
         self.query_one("#new-session-core", Static).update("")

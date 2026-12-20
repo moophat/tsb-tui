@@ -339,6 +339,8 @@ class DeviceLoginPane(VerticalScroll):
             self.query_one("#device-banner", Static).update(device_text(frame["text"]))
             self.emit(frame)
             return
+        if self.prompt is not None:
+            self.query_one("#device-remember", Checkbox).value = False
         self.prompt = frame
         password = method == "password"
         has_prompts = password or bool(frame.get("prompts"))
@@ -461,6 +463,8 @@ class DeviceLoginPane(VerticalScroll):
                         return
             self.app.gated_sessions.add(session["id"])
             self.slot.device_gate = False
+            candidate = self.candidate
+            self.query_one("#device-remember", Checkbox).value = False
             self.display = False
             if self.slot is self.terminal.front:
                 self.terminal.set_focus(None)
@@ -472,8 +476,8 @@ class DeviceLoginPane(VerticalScroll):
                 # Drive has had its result: `emit`'s guard on a pending result sends drive no second one (ruling
                 # 2026-11-07), so a later error in this step gets no attach-field-free result.
                 self.pending = None
-            if self.candidate is not None and self._live():
-                result = await vault_flow.save_login(self.app, self.target, self.user, password=self.candidate,
+            if candidate is not None and self._live():
+                result = await vault_flow.save_login(self.app, self.target, self.user, password=candidate,
                                                      reference=proposed_reference(self.target, self.user))
                 if self._live():
                     self.terminal.set_login_status(self.slot, save_message(result, self.target))
@@ -483,6 +487,7 @@ class DeviceLoginPane(VerticalScroll):
     def finish(self, text: str, *, open_again: bool = True) -> None:
         self.ended = True
         self.candidate = None
+        self.query_one("#device-remember", Checkbox).value = False
         self.status(text)
         for box in self.query(Input):
             box.value = ""
