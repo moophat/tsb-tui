@@ -28,6 +28,7 @@ from workspace_support import fixture_login
 
 from tsb_tui.app import TsbTuiApp
 from tsb_tui.screens.credentials import CredentialsScreen, MapScreen, SaveLoginScreen
+from tsb_tui.screens.devices import DevicesScreen
 from tsb_tui.screens.fleet_view import TAB_TARGETS
 
 HOSTILE_LABEL = "[bold red]lab[/bold red] \x1b[31mred\x1b[0m [link=https://x.invalid]click[/link]"
@@ -214,8 +215,13 @@ def test_free_text_renders_as_literal_characters(serve, wait_until, screen_text)
             assert "\x1b" not in text and "\x07" not in text, "a control character never reaches the terminal"
             assert "␛" in text, "it is shown as its picture"
             await pilot.press("escape")
+            await wait_until(pilot, lambda: not isinstance(app.screen, CredentialsScreen),
+                             "the credentials screen to close")
             await app.workspace().run_action_id("devices")
-            await wait_until(pilot, lambda: "[red]laptop[/red]" in screen_text(app), "the device name as characters")
+            await wait_until(pilot, lambda: isinstance(app.screen, DevicesScreen) and app.screen.loaded,
+                             "the devices screen")
+            await wait_until(pilot, lambda: "[red]laptop[/red]" in screen_text(app),
+                             "the device name as characters", 30.0)
             assert "\x1b" not in screen_text(app) and "\x07" not in screen_text(app)
 
     asyncio.run(check())
