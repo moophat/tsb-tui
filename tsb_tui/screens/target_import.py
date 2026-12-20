@@ -361,6 +361,8 @@ class TargetImportScreen(Screen):
     TargetImportScreen .note { color: $text-muted; }
     TargetImportScreen Static { height: auto; }
     TargetImportScreen Input { height: 1; margin: 0; border: none; }
+    TargetImportScreen Input:focus, TargetImportScreen Input.-invalid:focus { height: 1; border: none !important;
+                                                                              background-tint: $accent 30%; }
     TargetImportScreen RadioSet { height: auto; padding: 0; border: none; }
     TargetImportScreen Horizontal { height: auto; }
     # Compact buttons, one line each: every view keeps its controls in view at 80x24.

@@ -175,6 +175,8 @@ class SearchPrompt(_Dialog):
     SearchPrompt .search-line { width: 100%; height: 1; background: $surface; }
     SearchPrompt .search-mark { width: 1; }
     SearchPrompt Input { width: 1fr; height: 1; border: none; padding: 0; background: $surface; }
+    SearchPrompt Input:focus, SearchPrompt Input.-invalid:focus { height: 1; border: none !important;
+                                                                 background-tint: $accent 30%; }
     """
     KEYS_NAME = "search"
 
