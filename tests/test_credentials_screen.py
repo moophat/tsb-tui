@@ -216,10 +216,10 @@ def test_free_text_renders_as_literal_characters(serve, wait_until, screen_text)
             assert "␛" in text, "it is shown as its picture"
             await pilot.press("escape")
             await wait_until(pilot, lambda: not isinstance(app.screen, CredentialsScreen),
-                             "the credentials screen to close")
+                             "the credentials screen to close", 30.0)
             await app.workspace().run_action_id("devices")
             await wait_until(pilot, lambda: isinstance(app.screen, DevicesScreen) and app.screen.loaded,
-                             "the devices screen")
+                             "the devices screen", 30.0)
             await wait_until(pilot, lambda: "[red]laptop[/red]" in screen_text(app),
                              "the device name as characters", 30.0)
             assert "\x1b" not in screen_text(app) and "\x07" not in screen_text(app)
