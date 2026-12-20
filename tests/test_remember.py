@@ -4,6 +4,7 @@ import hashlib
 import secrets
 
 import device_login_support
+import pytest
 from device_login_support import answer, code, opened, password, start
 from stub_server import DeviceLoginApp
 
@@ -48,10 +49,11 @@ def test_remember_saves_the_last_password_round_after_connected_through_save_log
             await wait_until(pilot, lambda: pane.prompt and pane.prompt["prompt_id"] == 2, "second round")
             assert not calls
             last = secrets.token_urlsafe()
-            await answer(pane, pilot, wait_until, last)
+            await answer(pane, pilot, wait_until, last, remember=True)
             await wait_until(pilot, lambda: len(calls) == 1, "saved")
             assert calls[0][1:] == ("fixture-account", hashlib.sha256(last.encode()).hexdigest(), "normal.fixture-account")
             assert pane.candidate is None
+            assert not pane.query_one("#device-remember").value
     asyncio.run(check())
 
 
@@ -257,7 +259,7 @@ def _status(wait_until, monkeypatch, collision):
     asyncio.run(check())
 
 
-def test_the_candidate_is_dropped_on_untick_save_and_end(wait_until, monkeypatch):
+def test_the_candidate_is_dropped_on_a_new_round_and_end(wait_until, monkeypatch):
     calls = _save_spy(monkeypatch)
     async def check():
         _use_list_stub(monkeypatch)
@@ -265,10 +267,69 @@ def test_the_candidate_is_dropped_on_untick_save_and_end(wait_until, monkeypatch
             pane = await start(dialog, pilot, wait_until)
             await answer(pane, pilot, wait_until, secrets.token_urlsafe(), remember=True)
             await wait_until(pilot, lambda: pane.prompt and pane.prompt["prompt_id"] == 2, "next prompt")
-            assert pane.candidate is not None
-            pane.query_one("#device-remember").value = False
-            await pilot.pause()
             assert pane.candidate is None
             await pane.cancel()
             assert pane.candidate is None and not calls
+    asyncio.run(check())
+
+
+def test_device_does_not_save_a_new_password_without_a_new_tick(wait_until, monkeypatch):
+    calls = _save_spy(monkeypatch)
+    async def check():
+        _use_list_stub(monkeypatch)
+        async with opened(wait_until, rounds=[password(), password(2, 2)]) as (_, pilot, _, dialog, _):
+            pane = await start(dialog, pilot, wait_until)
+            await answer(pane, pilot, wait_until, "first-answer", remember=True)
+            await wait_until(pilot, lambda: pane.prompt and pane.prompt["prompt_id"] == 2, "new round")
+            await answer(pane, pilot, wait_until, "second-answer")
+            await wait_until(pilot, lambda: pane.connected and not pane.display, "connected")
+            assert not calls
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("attempt", [1, 2])
+def test_device_remember_unticks_on_a_new_password_round(wait_until, monkeypatch, attempt):
+    async def check():
+        _use_list_stub(monkeypatch)
+        async with opened(wait_until, rounds=[password(), password(2, attempt)]) as (_, pilot, _, dialog, _):
+            pane = await start(dialog, pilot, wait_until)
+            await answer(pane, pilot, wait_until, "first-answer", remember=True)
+            await wait_until(pilot, lambda: pane.prompt and pane.prompt["prompt_id"] == 2, "refused round")
+            assert not pane.query_one("#device-remember").value
+    asyncio.run(check())
+
+
+def test_device_remember_unticks_when_password_box_hides(wait_until, monkeypatch):
+    async def check():
+        _use_list_stub(monkeypatch)
+        async with opened(wait_until, rounds=[password(), code(attempt=1)]) as (_, pilot, _, dialog, _):
+            pane = await start(dialog, pilot, wait_until)
+            await answer(pane, pilot, wait_until, "first-answer", remember=True)
+            await wait_until(pilot, lambda: pane.prompt and pane.prompt["method"] == "keyboard-interactive", "code")
+            assert not pane.query_one("#own-password").display
+            assert not pane.query_one("#device-remember").value
+    asyncio.run(check())
+
+
+def test_device_remember_unticks_when_login_ends_refused(wait_until, monkeypatch):
+    async def check():
+        _use_list_stub(monkeypatch)
+        async with opened(wait_until, outcome="refused") as (_, pilot, _, dialog, _):
+            pane = await start(dialog, pilot, wait_until)
+            await answer(pane, pilot, wait_until, "first-answer", remember=True)
+            await wait_until(pilot, lambda: pane.ended, "refused result")
+            assert not pane.query_one("#device-remember").value
+    asyncio.run(check())
+
+
+def test_device_remember_stays_ticked_when_relay_is_refused(wait_until, monkeypatch):
+    async def check():
+        _use_list_stub(monkeypatch)
+        async with opened(wait_until) as (_, pilot, _, dialog, stub):
+            pane = await start(dialog, pilot, wait_until)
+            await answer(pane, pilot, wait_until, "x" * 1025, remember=True)
+            await wait_until(pilot, lambda: "TSB refused the answer" in str(pane.query_one("#device-status").render()),
+                             "relay refusal")
+            assert stub.login_frames and pane.query_one("#device-remember").value
+            assert not pane.ended and pane.prompt["prompt_id"] == 1
     asyncio.run(check())

@@ -211,3 +211,20 @@ def test_an_empty_query_points_at_the_search(serve, wait_until) -> None:
             assert _creates(serve_app) == []
 
     asyncio.run(check())
+
+
+def test_remember_unticks_when_selecting_telnet(serve, wait_until) -> None:
+    async def check() -> None:
+        _, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 36)) as pilot:
+            dialog = await _open_dialog(app, pilot, wait_until, target="normal", target_type="ssh")
+            await wait_until(pilot, lambda: any(row.id == "telnet-scenario" for row in app.workspace().targets.rows),
+                             "inventory")
+            remember = dialog.query_one("#login-remember")
+            assert dialog.query_one("#login-fields").display
+            remember.value = True
+            dialog.query_one("#new-session-filter", Input).value = "telnet scenario"
+            await wait_until(pilot, lambda: not dialog.query_one("#login-fields").display, "hidden login")
+            assert not remember.value
+    asyncio.run(check())

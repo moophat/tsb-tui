@@ -502,3 +502,24 @@ def test_the_create_refuses_half_a_login_on_a_selected_row(serve, wait_until) ->
             assert _creates(serve_app) == [] and app.screen is dialog
 
     asyncio.run(check())
+
+
+def test_remember_unticks_after_refused_open(wait_until) -> None:
+    async def check() -> None:
+        stub = _ListStub(create_error=(502, "target_auth_failed", "the target refused the login"))
+        with StubServer(stub) as url:
+            app = TsbTuiApp(url)
+            async with app.run_test(size=(120, 40)) as pilot:
+                dialog = await _open_dialog(app, pilot, wait_until, target="normal", target_type="ssh")
+                await wait_until(pilot, lambda: app.workspace().targets.row("normal") is not None, "target")
+                _type_login(dialog)
+                remember = dialog.query_one("#login-remember")
+                remember.value = True
+                dialog.query_one("#create-button", Button).press()
+                await wait_until(pilot, lambda: bool(stub.creates), "create")
+                await wait_until(pilot, lambda: not dialog.query_one("#create-button", Button).disabled, "refusal")
+                assert not remember.value
+                assert not dialog.query_one("#login-user", Input).value
+                assert not dialog.query_one("#login-password", Input).value
+                assert _text(dialog.query_one("#new-session-core", Static)) == "the target refused the login"
+    asyncio.run(check())
