@@ -421,12 +421,14 @@ def test_the_alerts_tab_is_there_for_a_holder_and_absent_after_a_403(serve, wait
             screen = await fixture_login(app, pilot)
             screen.open_fleet_view()
             view = screen.fleet_view
-            assert view.tabs == ("sessions", "targets", "alerts") and "Alerts" in view.text
+            assert view.tabs == ("sessions", "targets", "alerts", "recordings") and "Alerts" in view.text
             await pilot.press("tab")
             await wait_until(pilot, lambda: view.tab == "targets", "Tab to move to the Targets tab")
             await pilot.press("tab")
             await wait_until(pilot, lambda: view.tab == "alerts", "Tab to move on to the Alerts tab")
             assert "Active alerts" in view.text
+            await pilot.press("tab")  # the Recordings tab comes after Alerts (the replay design, P1)
+            await wait_until(pilot, lambda: view.tab == "recordings", "Tab to move on to the Recordings tab")
             await pilot.press("tab")
             await wait_until(pilot, lambda: view.tab == "sessions", "Tab to come round")
 
@@ -441,9 +443,11 @@ def test_the_alerts_tab_is_there_for_a_holder_and_absent_after_a_403(serve, wait
                 screen.open_fleet_view()
                 view = screen.fleet_view
                 await pilot.pause(0.1)
-                assert view.tabs == ("sessions", "targets") and "Alerts" not in view.text
+                assert view.tabs == ("sessions", "targets", "recordings") and "Alerts" not in view.text
                 await pilot.press("tab")
                 await wait_until(pilot, lambda: view.tab == "targets", "Tab to move to the Targets tab")
+                await pilot.press("tab")
+                await wait_until(pilot, lambda: view.tab == "recordings", "Tab to skip to the Recordings tab")
                 await pilot.press("tab")
                 await wait_until(pilot, lambda: view.tab == "sessions", "Tab to come round without an Alerts tab")
                 assert stub.alerts_requests == 1
