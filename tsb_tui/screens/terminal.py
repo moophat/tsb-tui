@@ -937,8 +937,12 @@ class TerminalScreen(Screen):
         self._replay_origin = origin
         client, generation = self.app.client, self.app._login_gen
         view = self.replay_view
-        view.open(record, client=client, generation=generation, permissions=self.app.permissions,
-                  target_name=self._target_names().get(str(record.get("target_id")), ""), origin=origin, play=play)
+        try:
+            view.open(record, client=client, generation=generation, permissions=self.app.permissions,
+                      target_name=self._target_names().get(str(record.get("target_id")), ""), origin=origin, play=play)
+        except ValueError as exc:
+            self.app.toast(str(exc), title="Replay", severity="error")
+            return
         self.run_worker(self._refresh_replay_permissions(client, generation), exclusive=False)
         self.refresh_status()
 

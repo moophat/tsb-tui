@@ -287,3 +287,18 @@ def test_another_session_type_plays_only_past_its_notice(serve, wait_until):
             await pilot.press("enter")
             await wait_until(pilot, lambda: screen.replay_open and screen.replay_view.player.at_end, "played anyway")
     asyncio.run(check())
+
+
+def test_a_recording_id_that_is_not_path_safe_is_never_put_in_a_path(serve, wait_until):
+    """`common#/$defs/id` is path-safe on purpose; an id that breaks it is refused before anything is sent."""
+    async def check():
+        stub = RecordingStubApp()
+        _, url = serve(stub)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await fixture_login(app, pilot)
+            screen.open_replay({**stub.record, "id": "../sessions"}, origin=None)
+            await pilot.pause(0.3)
+            assert not screen.replay_open
+            assert not [p for _, p, _ in stub.requests if "/frames" in p or "/screen" in p]
+    asyncio.run(check())

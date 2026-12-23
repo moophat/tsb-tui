@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
-import urllib.parse
+import re
 from collections.abc import Mapping
 from typing import Any, ClassVar
 
@@ -50,6 +50,9 @@ OPEN_LINES = {
     "unknown_suffix": "▲ Output after a point in this recording is unknown: TSB could not confirm it.",
     "unsettled": "▲ TSB quarantined part of this recording; what it could not confirm is not in the replay",
 }
+# `common.schema.json#/$defs/id`: path-safe on purpose, so a recording's id is its own path segment, as the client's
+# percent-encoding would leave it.
+PATH_SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 WHEEL_UP, WHEEL_DOWN = 4, 5  # the canvas's wheel buttons (widgets/canvas.py)
 NOT_FINALIZED = ("TSB has no finalized recording of {id} that you may see. It may not be finalized yet, or it was "
                  "deleted.")
@@ -153,6 +156,9 @@ class ReplayView(Widget):
     def open(self, record: Mapping[str, Any], *, client: Any, generation: int, permissions: frozenset[str],
              target_name: str, origin: str | None, play: bool) -> ReplayPlayer:
         """Show `record` from frame 0 (P5), replacing any recording shown (P2)."""
+        recording_id = str(record["id"])
+        if PATH_SAFE_ID.fullmatch(recording_id) is None:
+            raise ValueError(f"TSB sent a recording id that is not path-safe ({recording_id!r}); it is not opened")
         self.close()
         cfg = self.app.cfg
         self.record, self.target_name, self.origin, self.permissions = record, target_name, origin, permissions
@@ -161,13 +167,11 @@ class ReplayView(Widget):
         backend = VTBackend(self.app.engine, cols, rows, scrollback_bytes=cfg["term.scrollback_bytes"])
         self.canvas = Canvas(backend, self.app.palette, cfg)
         self.frame.mount(self.canvas, before=0)
-        recording_id = str(record["id"])
 
         async def fetch_frames(a: int, b: int, include_input: bool) -> bytes:
-            pairs = [("from_index", str(a)), ("to_index", str(b))]
+            path = f"/recordings/{recording_id}/frames?from_index={a}&to_index={b}"
             if include_input:
-                pairs.append(("include_input", "true"))
-            path = f"/recordings/{urllib.parse.quote(recording_id, safe='')}/frames?{urllib.parse.urlencode(pairs)}"
+                path += "&include_input=true"
             # The client's decoder cannot tell a frame code it does not know from a cut record (ruling R2, 22:39), so
             # the view reads the body and decodes `x-binary-layout` itself (`model/replay.decode_frames`).
             response = await asyncio.to_thread(client._recording_bytes, path)
