@@ -181,6 +181,12 @@ def _assert_declared_state(app, entry: dict) -> None:
             assert screen.fleet_view.tab == "alerts", (
                 f"Entry {entry_id}: state 'fleet-alerts' expected alerts tab, got {screen.fleet_view.tab!r}"
             )
+        elif state == "recordings":
+            assert screen.view_open and screen.fleet_view.tab == "recordings", (
+                f"Entry {entry_id}: state 'recordings' expected the Recordings tab of the full view")
+            assert screen.recordings.loaded, f"Entry {entry_id}: the recordings were not loaded"
+        elif state == "replay":
+            assert screen.replay_open and not screen.view_open, f"Entry {entry_id}: state 'replay' expected the replay view"
         else:
             raise AssertionError(f"Entry {entry_id}: unexpected state {state!r} for TerminalScreen")
     elif screen_class == "TextScreen":
@@ -211,6 +217,9 @@ def _assert_declared_state(app, entry: dict) -> None:
         assert state == "viewer"
     elif screen_class == "SearchPrompt":
         assert state == "prompt-bar"
+    elif screen_class in ("GoToDialog", "InputConsentDialog", "NotShellNotice"):
+        assert state == "prompt", f"Entry {entry_id}: unexpected state {state!r} for {screen_class}"
+        assert screen._terminal.replay_view is not None
     elif screen_class == "TargetImportScreen":
         assert screen.view == state, f"Entry {entry_id}: expected the {state!r} view, got {screen.view!r}"
 
@@ -332,6 +341,14 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
                 return status, headers, answer
 
             _serve_app.import_http = import_http
+        if entry_id == "replay-not-shell":
+            # The second row is a recording of another session type (P22): its notice opens before it plays.
+            from tsbc._serve_recording import RecordingMixin
+
+            def other_type(item):
+                record = RecordingMixin._recording_record(item)
+                return {**record, "session_type": "exec"} if record["id"] == "fixture-no-initial-size" else record
+            _serve_app._recording_record = other_type
         if entry_id == "confirm-remove-peer":
             _serve_app.after_attach = [
                 {"t": "clients", "v": 1, "clients": [

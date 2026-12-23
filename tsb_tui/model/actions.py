@@ -404,35 +404,35 @@ ACTIONS: tuple[Action, ...] = (
     # The replay view's keys (the replay design, §6.1): plain keys while the view has them, nothing sent to any session.
     # `key` is the Textual key name the view reads; `direct_key` is how the Menu prints it.
     Action("replay_play", "Play / Pause", "play or pause; at the end, play it again from the start", "space",
-           GROUP_RECORDING, SCOPE_REPLAY, "Pause", _replay_play, direct_key="Space"),
+           GROUP_RECORDING, SCOPE_REPLAY, "Pause", _replay_play, direct_key="Space", in_menu=False),
     Action("replay_slower", "Slower", "the next slower speed, down to ×¼", "<", GROUP_RECORDING, SCOPE_REPLAY,
-           "Speed", _replay_open, direct_key="<"),
+           "Speed", _replay_open, direct_key="<", in_menu=False),
     Action("replay_faster", "Faster", "the next faster speed, up to ×16", ">", GROUP_RECORDING, SCOPE_REPLAY,
-           "Speed", _replay_open, direct_key=">"),
+           "Speed", _replay_open, direct_key=">", in_menu=False),
     Action("replay_back", "Back 5 s", "TSB rebuilds the screen 5 seconds earlier", "left", GROUP_RECORDING,
-           SCOPE_REPLAY, "5 s", _replay_jump, direct_key="←"),
+           SCOPE_REPLAY, "5 s", _replay_jump, direct_key="←", in_menu=False),
     Action("replay_forward", "Forward 5 s", "TSB rebuilds the screen 5 seconds later", "right", GROUP_RECORDING,
-           SCOPE_REPLAY, "5 s", _replay_jump, direct_key="→"),
+           SCOPE_REPLAY, "5 s", _replay_jump, direct_key="→", in_menu=False),
     Action("replay_back_tenth", "Back a tenth", "a tenth of the recording's length earlier", "shift+left",
-           GROUP_RECORDING, SCOPE_REPLAY, "a tenth", _replay_jump, direct_key="Shift+← PgUp"),
+           GROUP_RECORDING, SCOPE_REPLAY, "a tenth", _replay_jump, direct_key="Shift+← PgUp", in_menu=False),
     Action("replay_forward_tenth", "Forward a tenth", "a tenth of the recording's length later", "shift+right",
-           GROUP_RECORDING, SCOPE_REPLAY, "a tenth", _replay_jump, direct_key="Shift+→ PgDn"),
+           GROUP_RECORDING, SCOPE_REPLAY, "a tenth", _replay_jump, direct_key="Shift+→ PgDn", in_menu=False),
     Action("replay_percent", "Jump to 0–90 %", "0 to 9: the start, 10 % … 90 % of the recording", "0",
-           GROUP_RECORDING, SCOPE_REPLAY, None, _replay_percent, direct_key="0-9"),
+           GROUP_RECORDING, SCOPE_REPLAY, None, _replay_percent, direct_key="0-9", in_menu=False),
     Action("replay_step_back", "Step back", "the screen before the last output frame", ",", GROUP_RECORDING,
-           SCOPE_REPLAY, None, _replay_step_back, direct_key=","),
+           SCOPE_REPLAY, None, _replay_step_back, direct_key=",", in_menu=False),
     Action("replay_step_forward", "Step forward", "the next output frame, while paused", ".", GROUP_RECORDING,
-           SCOPE_REPLAY, None, _replay_step_forward, direct_key="."),
+           SCOPE_REPLAY, None, _replay_step_forward, direct_key=".", in_menu=False),
     Action("replay_goto", "Go to…", "a time or a frame of this recording", "g", GROUP_RECORDING, SCOPE_REPLAY,
-           "Go to…", _replay_jump, direct_key="g"),
+           "Go to…", _replay_jump, direct_key="g", in_menu=False),
     Action("replay_input", "Show typed input…", "what was typed and the login answers; each read is audited", "i",
-           GROUP_RECORDING, SCOPE_REPLAY, "Input", _replay_open, permission="recording.input", direct_key="i"),
+           GROUP_RECORDING, SCOPE_REPLAY, "Input", _replay_open, permission="recording.input", direct_key="i", in_menu=False),
     Action("replay_pan", "Pan", "move the window over a recording bigger than the view", "v", GROUP_RECORDING,
-           SCOPE_REPLAY, None, _replay_pan, direct_key="v"),
+           SCOPE_REPLAY, None, _replay_pan, direct_key="v", in_menu=False),
     Action("replay_retry", "Retry", "send again what TSB did not answer", "r", GROUP_RECORDING, SCOPE_REPLAY,
-           "Retry", _replay_retry, direct_key="r"),
+           "Retry", _replay_retry, direct_key="r", in_menu=False),
     Action("replay_close", "Back", "leave the replay, back where it was opened", "escape", GROUP_RECORDING,
-           SCOPE_REPLAY, "Back", _replay_open, direct_key="Esc"),
+           SCOPE_REPLAY, "Back", _replay_open, direct_key="Esc", in_menu=False),
     # Size's button (F11); its auto toggle is the session action `auto_size`.
     Action("ask_size", "Ask for my size", "asks the target to take my window's size; it may answer "
            "differently", "r", GROUP_SESSION, SCOPE_SIZE, "Ask", _ask_size_blocked, in_menu=False),
@@ -517,9 +517,12 @@ def menu_actions() -> tuple[Action, ...]:
     return tuple(sorted((a for a in ACTIONS if a.in_menu), key=lambda a: GROUPS.index(a.group)))
 
 
-def listed(action: Action, facts: Facts) -> bool:
-    """The Menu lists an action the login may run; the replay view's only while the view is in front (§6.2)."""
-    return permitted(action, facts) and (action.scope != SCOPE_REPLAY or facts.replay is not None)
+def replay_menu(facts: Facts) -> tuple[Action, ...]:
+    """The replay view's own keys, as the group that heads the Menu while the view is in front (§6.2): each the login
+    may run (the input toggle needs `recording.input`, H1)."""
+    if facts.replay is None:
+        return ()
+    return tuple(a for a in ACTIONS if a.scope == SCOPE_REPLAY and permitted(a, facts))
 
 
 REPLAY_KEYS: dict[str, str] = {a.key: a.id for a in ACTIONS if a.scope == SCOPE_REPLAY and a.key is not None}

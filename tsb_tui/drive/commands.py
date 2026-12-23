@@ -28,6 +28,8 @@ from tsb_contract_client import ApiError
 
 from .._transport import HttpError
 from ..model import actions as A
+from ..model import recordings as REC
+from ..model import replay as RP
 from ..model.attachment import AttachmentState
 from ..model.countdown import format_duration, parse_timestamp
 from ..model.fleet import is_attachable
@@ -54,7 +56,7 @@ if TYPE_CHECKING:
 # Every op, in the order the guide lists them.
 OPS = ("login", "login_status", "sessions", "targets",
        "account_list", "account_new", "account_disable", "account_enable", "account_password", "password_change",
-       "target_new", "target_edit", "target_delete", "target_import", "new", "attach", "switch", "read", "load_older", "type", "keys", "wait", "hand_back", "hand", "take", "ask_to_type",
+       "target_new", "target_edit", "target_delete", "target_import", "replay", "new", "attach", "switch", "read", "load_older", "type", "keys", "wait", "hand_back", "hand", "take", "ask_to_type",
        "answer", "size", "detach", "end", "logout", "snapshot", "click", "press", "resize",
        "login_hostkey", "login_answer", "login_cancel", "quit")
 READS = ("screen", "reply", "history", "who")
@@ -382,6 +384,7 @@ class Commands:
         # What `load_older` has loaded for each session, kept apart from the scroll view's: a repeated call walks on
         # from the oldest seq this client has loaded here.
         self._older: dict[str, OlderPages] = {}
+        self._loaded_targets: dict[str, dict] = {}  # what `targets` loaded, for `replay` list.target names (M2)
         self._ended_login: Any | None = None
         self._ended_gen: int | None = None
 
@@ -489,6 +492,247 @@ class Commands:
             screen.show_front(slot)
             return Fronted(before.session_id if before is not None else None)
         return Fronted()
+
+    # -- replay (the replay design, revision 2, §5): the replay view's own steps, run headless --
+
+    async def op_replay(self, cmd: dict[str, Any]) -> dict[str, Any]:
+        """`step`: `list` is the Recordings tab's load, `frames` plays one range to its end with no pacing, `seek` is Go
+        to…. A first `frames` or `seek` on a recording opens the view on it. drive never paces. Nothing is sent on any
+        session."""
+        if self.d.app.screen_lock.locked or self.d.screen_lock.check():
+            raise DriveError("not_available", "the screen is locked")
+        screen = self._screen()
+        step = _field(cmd, "step", str)
+        if step not in ("list", "frames", "seek"):
+            raise DriveError("bad_request", "step: expected list, frames or seek")
+        if step == "list":
+            return await self._replay_list(cmd, screen)
+        recording_id = _field(cmd, "recording", str)
+        view = screen.replay_view
+        player = await self._replay_open(screen, recording_id)
+        if step == "frames":
+            return await self._replay_frames(cmd, view, player)
+        return await self._replay_seek(cmd, view, player)
+
+    async def _replay_list(self, cmd: dict[str, Any], screen: TerminalScreen) -> dict[str, Any]:
+        limit = _field(cmd, "limit", int, required=False)
+        limit = self.d.cfg["replay.list_limit"] if limit is None else limit
+        if not 1 <= limit <= 500:
+            raise DriveError("bad_request", "limit: expected 1 to 500")
+        fields = {name: _field(cmd, name, str, required=False)
+                  for name in ("target", "owner", "session_type", "from", "to", "cursor")}
+        target = fields["target"]
+        if target is not None:
+            try:
+                target = REC.resolve_target(target, {**screen.targets.records, **self._loaded_targets})
+            except REC.AmbiguousTarget as exc:
+                raise DriveError("ambiguous_target", f"several targets are named {exc.name}; send target with one of "
+                                 "these ids; nothing was sent", ids=exc.ids, sent=False) from None
+        call = functools.partial(self.d.app.client.list_recordings, target=target, owner=fields["owner"],
+                                 session_type=fields["session_type"], start=fields["from"], end=fields["to"],
+                                 limit=limit, cursor=fields["cursor"])
+        try:
+            page = await asyncio.to_thread(call)
+        except ApiError as exc:
+            raise self._replay_api_error(exc) from None
+        except (HttpError, OSError) as exc:
+            raise DriveError("request_failed", str(exc)) from None
+        out: dict[str, Any] = {"recordings": [
+            {"recording": r.get("id"), "target": r.get("target_id"), "owner": r.get("owner"),
+             "type": r.get("session_type"), "start": r.get("start"), "end": r.get("end"),
+             "end_state": r.get("end_state"), "end_reason": r.get("end_reason"),
+             "accounting": r.get("accounting_state"), "seek": r.get("proven_initial_size")}
+            for r in page.get("recordings") or ()]}
+        if page.get("next_cursor"):
+            out["next_cursor"] = page["next_cursor"]
+        return out
+
+    async def _replay_open(self, screen: TerminalScreen, recording_id: str) -> Any:
+        view = screen.replay_view
+        if view is not None and view.is_open and view.record is not None and str(view.record.get("id")) == recording_id:
+            return view.player
+        try:
+            record = await asyncio.to_thread(self.d.app.client.recording, recording_id)
+        except ApiError as exc:
+            raise self._replay_api_error(exc) from None
+        except (HttpError, OSError) as exc:
+            raise DriveError("request_failed", str(exc)) from None
+        # drive never paces, so the view opens paused; an agent's call is its choice to play another session type
+        screen.open_replay(record, origin=None, play=False, confirmed=True)
+        if view is None or view.player is None:
+            raise DriveError("not_available", "the replay view could not open")
+        return view.player
+
+    def _replay_screen(self, view: Any) -> dict[str, Any]:
+        """The replay grid at its full size, as `read screen` gives a session's (D50), capped at
+        `drive.reply_max_lines`."""
+        backend = view.canvas.backend
+        cap = self.d.cfg["drive.reply_max_lines"]
+        with backend.lock():
+            backend.sync_render_state()
+            lines = trimmed(screen_lines(backend))
+            cursor = backend.live_cursor()
+            block = {"lines": lines[:cap], "cursor": [cursor.y, cursor.x], "cols": backend.cols, "rows": backend.rows,
+                     "alt": alt_screen(backend)}
+        return {"screen": block, "truncated": len(lines) > cap}
+
+    @staticmethod
+    def _replay_size(player: Any) -> dict[str, Any]:
+        return {"size": f"{player.size[0]}x{player.size[1]}", "size_known": player.size_known}
+
+    def _replay_permanent(self, player: Any) -> DriveError:
+        notice = player.failure
+        why = (f"this recording has a frame this TUI cannot show at frame {notice.index} (code {notice.frame_code}); "
+               if notice.frame_code is not None else
+               f"this recording has a size marker this TUI cannot read at frame {notice.index}; ")
+        error = DriveError("answer_failed", why + "nothing more is sent for this recording in this open", permanent=True,
+                           index=notice.index, sent=False)
+        if notice.frame_code is not None:
+            error.extra["code"] = notice.frame_code  # the answer's field; `DriveError`'s own `code` is the error
+        return error
+
+    def _replay_failed(self, player: Any, notice: Any, sent_range: tuple[int, int] | None) -> DriveError:
+        """A refusal as drive answers it (§5's errors): TSB's own code, `answer_failed` for an answer that was not
+        whole, `permanent` for one that is so for good."""
+        if notice.permanent:
+            extra: dict[str, Any] = {"permanent": True, "index": notice.index}
+            if sent_range is not None:
+                extra.update(from_index=sent_range[0], to_index=sent_range[1])
+            error = DriveError("answer_failed", notice.text + "; nothing more is sent for this recording in this open",
+                               **extra)
+            if notice.frame_code is not None:
+                error.extra["code"] = notice.frame_code
+            return error
+        if notice.error == "answer_failed":
+            extra = {} if sent_range is None else {"from_index": sent_range[0], "to_index": sent_range[1]}
+            return DriveError("answer_failed", notice.text + "; the next frames asks for the same range", **extra)
+        return self._replay_notice_error(notice)
+
+    @staticmethod
+    def _replay_notice_error(notice: Any) -> DriveError:
+        code, why = notice.error, notice.text
+        if code == "recording_not_found":
+            return DriveError("recording_not_found", why)
+        if code == "rate_limited":
+            return DriveError("rate_limited", why)
+        if code == "recordings_index_unavailable":
+            return DriveError("recordings_index_unavailable", why)
+        if code == "seek_worker_unavailable":
+            return DriveError("seek_worker_unavailable", why)
+        if code == "invalid_request":
+            return DriveError("invalid_request", why)
+        if code == "size_beyond":
+            return DriveError("not_available", why)
+        error = DriveError("request_failed", why)
+        error.extra.update({key: value for key, value in (("status", notice.status), ("code", notice.code))
+                            if value is not None})
+        return error
+
+    def _replay_api_error(self, exc: ApiError) -> DriveError:
+        from ..model.replay_player import notice_for
+
+        if exc.status == 401:
+            self.d.app.notify_api_error(exc)
+            error = DriveError("request_failed", str(exc), status=401)
+            error.extra["code"] = exc.code
+            return error
+        notice = notice_for(exc, op="record")
+        return self._replay_notice_error(notice)
+
+    async def _replay_frames(self, cmd: dict[str, Any], view: Any, player: Any) -> dict[str, Any]:
+        count = _field(cmd, "count", int, required=False)
+        count = self.d.cfg["replay.range_frames"] if count is None else count
+        if not 1 <= count <= 1000:
+            raise DriveError("bad_request", "count: expected 1 to 1000")
+        include = cmd.get("include_input", False)
+        if not isinstance(include, bool):
+            raise DriveError("bad_request", "include_input: expected bool")
+        if player.failure is not None:
+            raise self._replay_permanent(player)
+        if include and "recording.input" not in self.d.app.permissions:
+            raise DriveError("not_permitted", "typed input needs recording.input, which this login does not hold; "
+                             "nothing was sent", sent=False)
+        player.set_input(include)  # each call states it; with it, each read that serves input is audited by TSB
+        base = {"recording": player.recording_id, **self._replay_size(player)}
+        if player.at_end:
+            # The 22:39 ruling G3: no read after the end marker; nothing is sent.
+            return {**base, "from_index": player.read_from, "to_index": player.read_from, "served": 0, "end":
+                    player.record.get("end_state"), "sent": False, **self._replay_screen(view)}
+        start = player.read_from
+        try:
+            applied = await player.read_range(count)
+        except (ApiError, HttpError, OSError, RP.RangeFailed):
+            notice = player.notice
+            if notice is None:
+                raise DriveError("request_failed", "the read failed and the app's login path took it") from None
+            raise self._replay_failed(player, notice, (start, start + count)) from None
+        answer = applied.answer
+        out: dict[str, Any] = {**base}
+        out.update(from_index=answer.from_index if answer else start, to_index=answer.to_index if answer else start,
+                   served=len(answer.frames) if answer else 0, withheld=bool(answer and answer.withheld),
+                   withheld_frames=answer.withheld_frames if answer else 0, empty=bool(answer and answer.empty),
+                   end=player.record.get("end_state") if player.at_end else None, **self._replay_size(player))
+        out["gaps"] = [self._replay_gap(frame) for frame in applied.gaps]
+        out["markers"] = [self._replay_marker(frame) for frame in applied.markers]
+        if applied.inputs:
+            out["input"] = [{"index": f.index, "code": f.code, "text": RP.tape_text(f)} for f in applied.inputs]
+        if player.notice is not None and player.notice.error == "size_beyond":
+            raise self._replay_notice_error(player.notice)
+        out.update(self._replay_screen(view))
+        return out
+
+    @staticmethod
+    def _replay_gap(frame: Any) -> dict[str, Any]:
+        gap = RP.parse_gap(frame.data)
+        if gap is None:
+            return {"index": frame.index, "lost_bytes": None, "from": None, "to": None}
+        return {"index": frame.index, "lost_bytes": gap.lost, "from": RP.to_wire(gap.start), "to": RP.to_wire(gap.end)}
+
+    @staticmethod
+    def _replay_marker(frame: Any) -> dict[str, Any]:
+        if frame.code == RP.SIZE:
+            size = RP.parse_size(frame.data)
+            return {"index": frame.index, "code": frame.code, "what": "size",
+                    "size": None if size is None else f"{size[0]}x{size[1]}"}
+        if frame.code == RP.BROKER:
+            return {"index": frame.index, "code": frame.code, "what": "broker",
+                    "choice": RP.parse_broker_choice(frame.data)}
+        return {"index": frame.index, "code": frame.code, "what": "incomplete",
+                "reason": RP.parse_incomplete_reason(frame.data)}
+
+    async def _replay_seek(self, cmd: dict[str, Any], view: Any, player: Any) -> dict[str, Any]:
+        index = cmd.get("index")
+        time_value = cmd.get("time")
+        if (index is None) == (time_value is None):
+            raise DriveError("bad_request", "seek takes exactly one of index or time")
+        if index is not None:
+            if isinstance(index, bool) or not isinstance(index, int) or not RP.u64(index):
+                raise DriveError("bad_request", "index: expected a frame index, 0 or more")
+            kind, value = "index", index
+        else:
+            if not isinstance(time_value, str):
+                raise DriveError("bad_request", "time: expected an RFC 3339 timestamp")
+            try:
+                value = RP.to_stamp_us(RP.parse_timestamp(time_value))
+            except ValueError:
+                raise DriveError("bad_request", "time: expected an RFC 3339 timestamp") from None
+            kind = "time"
+        if player.failure is not None:
+            raise self._replay_permanent(player)
+        await player.wait_idle()
+        outcome = await player.seek(kind, value)
+        if not outcome.ok:
+            notice = outcome.notice or player.notice
+            if notice is None:
+                raise DriveError("request_failed", "the seek failed and the app's login path took it")
+            raise self._replay_failed(player, notice, None)
+        out: dict[str, Any] = {"recording": player.recording_id, "by": outcome.by}
+        if outcome.by == "frames":
+            out.update(seek_refused=player.seek_refused, asked=outcome.asked)
+        out.update(index=player.position, **self._replay_size(player))
+        out.update(self._replay_screen(view))
+        out.pop("truncated", None)
+        return out
 
     async def op_load_older(self, cmd: dict[str, Any]) -> dict[str, Any]:
         """The page of output before the oldest this drive client holds for the session, from the broker's pages
@@ -624,6 +868,9 @@ class Commands:
         except (ApiError, HttpError, OSError) as exc:
             raise DriveError("request_failed", str(exc)) from None
         rows = [make_row(record) for record in page.get("targets") or ()]
+        # The targets this client loaded: a `replay` `list.target` name resolves against them (the replay design, M2).
+        self._loaded_targets.update({str(record.get("id")): record for record in page.get("targets") or ()
+                                     if isinstance(record, dict)})
         answer: dict[str, Any] = {"targets": [
             {"id": row.label, "type": row.type, "name": row.name, "group": row.group, "tags": list(row.tags),
              "discovered_by": row.discovered_by} for row in rows]}

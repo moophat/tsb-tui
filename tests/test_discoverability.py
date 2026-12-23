@@ -272,6 +272,11 @@ def test_an_agent_reaches_every_enabled_action_by_click_alone(serve, tmp_path, w
                 await _settle(rig, lambda: screen.view_open, "the full view to open")
                 screen.close_fleet_view()
                 reached.append("full_view")
+                await _click_menu_entry(rig, A.BY_ID["recordings"].label)
+                await _settle(rig, lambda: screen.view_open and screen.fleet_view.tab == "recordings",
+                              "Recordings… to open the Recordings tab")
+                screen.close_fleet_view()
+                reached.append("recordings")
                 await dialog(NewSessionScreen, A.BY_ID["new_session"].label)
                 reached.append("new_session")
                 await dialog(AttachConfirmScreen, A.BY_ID["new_on_connection"].label)

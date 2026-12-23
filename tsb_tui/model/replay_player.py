@@ -708,7 +708,8 @@ def gap_sentence(data: bytes) -> str:
     gap = R.parse_gap(data)
     if gap is None:
         return "▲ output lost here (a gap TSB declared; its line could not be read)"
-    return (f"▲ output lost here (a gap TSB declared) · {R.group(gap.lost)} bytes from {_local(gap.start)} to "
+    noun = "byte" if gap.lost == 1 else "bytes"
+    return (f"▲ output lost here (a gap TSB declared) · {R.group(gap.lost)} {noun} from {_local(gap.start)} to "
             f"{_local(gap.end)} · the screen may be wrong until the target redraws it")
 
 

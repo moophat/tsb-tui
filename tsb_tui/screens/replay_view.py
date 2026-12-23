@@ -728,7 +728,8 @@ class NotShellNotice(_Dialog):
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="panel"):
-            yield Static(f"{self._id} is a `{self._type}` session: its bytes may not be a terminal's.",
+            article = "an" if self._type[:1].lower() in "aeiou" else "a"
+            yield Static(f"{self._id} is {article} {self._type} session: its bytes may not be a terminal's.",
                          id="notice-text", markup=False)
             with Horizontal(classes="buttons"):
                 yield Choice("[ Play it anyway ]", "play", id="notice-play")

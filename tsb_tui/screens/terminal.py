@@ -927,7 +927,9 @@ class TerminalScreen(Screen):
             def answered(go: bool | None) -> None:
                 if go:
                     self.open_replay(record, origin=origin, play=play, confirmed=True)
-            self.app.push_screen(NotShellNotice(self, str(record.get("id")), session_type), answered)
+            rid = str(record.get("id"))
+            label = display_id(rid, [rid], self.app.cfg["sessions.id_min_hex"])
+            self.app.push_screen(NotShellNotice(self, label, session_type), answered)
             return
         if self.view_open:
             self._recordings_keep = origin == "recordings"
@@ -4162,7 +4164,8 @@ class TerminalScreen(Screen):
         keys = A.leader_keys(self.app.cfg.leader_overrides())
         # An action with a key of its own shows it (Detach is Ctrl+]; its leader letter still works, unadvertised).
         return [(action, action.direct_key or (f"{leader} {keys[action.id]}" if action.id in keys else ""),
-                 A.blocked(action.id, facts)) for action in A.menu_actions() if A.listed(action, facts)]
+                 A.blocked(action.id, facts)) for action in (*A.replay_menu(facts), *A.menu_actions())
+                if A.permitted(action, facts)]
 
     def menu_group(self, action: A.Action) -> str:
         """The group a Menu line names: the replay's is `This recording · rtr-core-01 · s.7f3a2c` (§6.2)."""
@@ -4390,7 +4393,12 @@ class TerminalScreen(Screen):
                        and not self._replay_has_keys() and not self.dialogs)
             frame.styles.border = ("heavy" if focused else "solid", role_colours(self.app.cfg)["border_on_surface"])
             number = self.slots.index(self._front) + 1 if self._front in self.slots else 0
-            frame.border_title = self._styled_title(frame_title(inputs, number, max(frame.outer_size.width - 6, 0)))
+            title = frame_title(inputs, number, max(frame.outer_size.width - 6, 0))
+            if self.replay_open and self.replay_view is not None:
+                view = self.replay_view
+                title = " · ".join(part for part in ("Replay", view.target_name or str((view.record or {}).get(
+                    "target_id", "")), view.id_label) if part)[:max(frame.outer_size.width - 6, 0)]
+            frame.border_title = self._styled_title(title)
             front = self._front
             notice = (front.keyboard_notice if front is not None and front.ended is None
                       and self.app.wall_clock() < front.keyboard_notice_until else "")

@@ -83,7 +83,7 @@ def test_a_query_word_with_no_field_is_refused_before_anything_is_sent(serve, wa
         server, url = serve()
         app = TsbTuiApp(url)
         async with app.run_test(size=(160, 45)) as pilot:
-            screen = await open_tab(app, pilot, wait_until)
+            await open_tab(app, pilot, wait_until)
             before = len(recording_requests(server))
             await pilot.press("slash", *"rtr", "enter")
             await pilot.pause()

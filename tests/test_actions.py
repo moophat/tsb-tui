@@ -115,7 +115,7 @@ def test_the_menu_lists_every_action_except_itself_and_the_dialog_buttons() -> N
     for action in A.ACTIONS:
         if action.id in listed:
             continue
-        assert action.id == "menu" or action.scope in (A.SCOPE_WHO, A.SCOPE_SIZE, A.SCOPE_THEME), (
+        assert action.id == "menu" or action.scope in (A.SCOPE_WHO, A.SCOPE_SIZE, A.SCOPE_THEME, A.SCOPE_REPLAY), (
             f"{action.id} is in neither the Menu nor a dialog")
     assert {"who", "size", "auto_size", "detach", "fleet"} <= listed
 
@@ -125,15 +125,14 @@ def test_the_replay_views_actions_are_listed_only_while_the_view_is_in_front() -
     then; Recordings… (`^\\ p`, a letter checked free, L4) is always there. The input toggle needs `recording.input`
     (H1)."""
     replay = [a for a in A.ACTIONS if a.scope == A.SCOPE_REPLAY]
-    assert replay and all(a.group == A.GROUP_RECORDING and a.in_menu for a in replay)
+    assert replay and all(a.group == A.GROUP_RECORDING and not a.in_menu for a in replay)
     assert A.GROUPS[0] == A.GROUP_RECORDING
-    without = A.Facts(None)
+    assert A.replay_menu(A.Facts(None)) == ()
     with_view = A.Facts(None, replay=A.ReplayFacts(), permissions=frozenset({"recording.input"}))
-    assert not any(A.listed(a, without) for a in replay)
-    assert all(A.listed(a, with_view) for a in replay)
+    assert A.replay_menu(with_view) == tuple(replay)
     no_input = A.Facts(None, replay=A.ReplayFacts())
-    assert not A.listed(A.BY_ID["replay_input"], no_input)
-    assert A.listed(A.BY_ID["recordings"], without) and A.leader_keys()["recordings"] == "p"
+    assert A.BY_ID["replay_input"] not in A.replay_menu(no_input)
+    assert A.BY_ID["recordings"] in A.menu_actions() and A.leader_keys()["recordings"] == "p"
     assert A.REPLAY_KEYS["space"] == "replay_play" and A.REPLAY_KEYS["7"] == "replay_percent"
 
 

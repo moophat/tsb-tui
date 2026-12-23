@@ -10,7 +10,7 @@
       ],
       "expect": {
         "texts": [
-          "tsb-tui \u2014 log in",
+          "tsb-tui — log in",
           "Log in"
         ]
       },
@@ -443,7 +443,7 @@
       "expect": {
         "texts": [
           "Edit target",
-          "Kind \u00b7 Own"
+          "Kind · Own"
         ]
       },
       "baseline_80x24": "target-form-own-edit-80x24.svg",
@@ -503,7 +503,7 @@
       "expect": {
         "texts": [
           "Follow the vendor's template",
-          "Effective (read-only, never saved) \u00b7 ",
+          "Effective (read-only, never saved) · ",
           "Credential"
         ]
       },
@@ -538,7 +538,7 @@
       ],
       "expect": {
         "texts": [
-          "never saved) \u00b7 edge-[0-9]+[#>]",
+          "never saved) · edge-[0-9]+[#>]",
           "Credential"
         ]
       },
@@ -571,7 +571,7 @@
       ],
       "expect": {
         "texts": [
-          "never saved) \u00b7 none: no prompt detection",
+          "never saved) · none: no prompt detection",
           "Credential"
         ]
       },
@@ -1233,6 +1233,123 @@
       },
       "baseline_80x24": "target-import-progress-80x24.svg",
       "baseline_160x45": "target-import-progress-160x45.svg"
+    },
+    {
+      "id": "recordings-tab",
+      "screen_class": "TerminalScreen",
+      "module": "tsb_tui.screens.terminal",
+      "state": "recordings",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "p"
+      ],
+      "expect": {
+        "texts": [
+          "Recordings",
+          "fixture-target"
+        ]
+      },
+      "baseline_80x24": "recordings-tab-80x24.svg",
+      "baseline_160x45": "recordings-tab-160x45.svg"
+    },
+    {
+      "id": "replay-view",
+      "screen_class": "TerminalScreen",
+      "module": "tsb_tui.screens.terminal",
+      "state": "replay",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "p",
+        "enter"
+      ],
+      "expect": {
+        "texts": [
+          "keys → replay",
+          "■ end"
+        ]
+      },
+      "baseline_80x24": "replay-view-80x24.svg",
+      "baseline_160x45": "replay-view-160x45.svg"
+    },
+    {
+      "id": "replay-goto",
+      "screen_class": "GoToDialog",
+      "module": "tsb_tui.screens.replay_view",
+      "state": "prompt",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "p",
+        "enter",
+        "g"
+      ],
+      "expect": {
+        "texts": [
+          "Go to",
+          "local time, or +12:31 from the start"
+        ]
+      },
+      "baseline_80x24": "replay-goto-80x24.svg",
+      "baseline_160x45": "replay-goto-160x45.svg"
+    },
+    {
+      "id": "replay-input",
+      "screen_class": "InputConsentDialog",
+      "module": "tsb_tui.screens.replay_view",
+      "state": "prompt",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "p",
+        "enter",
+        "i"
+      ],
+      "expect": {
+        "texts": [
+          "Show typed input?",
+          "recording.replayed"
+        ]
+      },
+      "baseline_80x24": "replay-input-80x24.svg",
+      "baseline_160x45": "replay-input-160x45.svg"
+    },
+    {
+      "id": "replay-not-shell",
+      "screen_class": "NotShellNotice",
+      "module": "tsb_tui.screens.replay_view",
+      "state": "prompt",
+      "keys_route": [
+        "admin",
+        "tab",
+        "password",
+        "enter",
+        "ctrl+backslash",
+        "p",
+        "down",
+        "enter"
+      ],
+      "expect": {
+        "texts": [
+          "an exec session",
+          "Play it anyway"
+        ]
+      },
+      "baseline_80x24": "replay-not-shell-80x24.svg",
+      "baseline_160x45": "replay-not-shell-160x45.svg"
     }
   ]
 }
