@@ -218,3 +218,72 @@ def test_s9_s10_a_malformed_marker_stops_for_good_and_a_marker_past_the_bound_st
             assert (view.canvas.backend.cols, view.canvas.backend.rows) == (300, 100)
             assert "cols 1-" in screen_text(app)  # larger than the canvas: it pans, and the status row names the range
     asyncio.run(check())
+
+
+def test_an_unknown_suffix_says_output_incomplete_at_open(serve, wait_until):
+    """P27 with the 19:35 ruling: a TSB line at open, in the web's words."""
+    async def check():
+        stub = RecordingStubApp()
+        stub.record["accounting_state"] = "unknown_suffix"
+        _, url = serve(stub)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            _, view = await opened(app, pilot, wait_until, stub, play=False)
+            await wait_until(pilot, lambda: view.tsb_line.display, "the line at open")
+            assert "Output after a point in this recording is unknown: TSB could not confirm it." in str(
+                view.tsb_line.render())
+    asyncio.run(check())
+
+
+def test_jump_presses_add_up_into_one_seek(serve, wait_until, monkeypatch):
+    """P12: presses within `replay.coalesce_ms` add up into one seek, clamped to the recording's end. The window is
+    widened here so a loaded machine's key presses cannot fall outside it."""
+    monkeypatch.setenv("TSB_TUI_REPLAY_COALESCE_MS", "2000")
+
+    async def check():
+        stub = RecordingStubApp()
+        _, url = serve(stub)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            await opened(app, pilot, wait_until, stub, play=False)
+            await pilot.press("right", "right", "right")
+            await wait_until(pilot, lambda: any("/screen" in p for _, p, _ in stub.requests), "the seek")
+            await pilot.pause(2.5)
+            seeks = [p for _, p, _ in stub.requests if "/screen" in p]
+            assert seeks == [f"/recordings/{stub.RECORDING}/screen?time=2027-01-15T08%3A00%3A04Z"]
+    asyncio.run(check())
+
+
+def test_the_menu_is_headed_by_this_recording_while_the_view_is_in_front(serve, wait_until):
+    async def check():
+        stub = RecordingStubApp()
+        _, url = serve(stub)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen, _ = await opened(app, pilot, wait_until, stub, play=False)
+            entries = screen.menu_entries()
+            assert entries[0][0].id == "replay_play" and entries[0][1] == "Space"
+            assert screen.menu_group(entries[0][0]) == "This recording · fixture target · s.stub-r"  # its loaded name
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: not screen.replay_open, "the view closed")
+            assert not any(action.id.startswith("replay_") for action, _, _ in screen.menu_entries())
+    asyncio.run(check())
+
+
+def test_another_session_type_plays_only_past_its_notice(serve, wait_until):
+    """P22: "s.… is an exec session: its bytes may not be a terminal's. [ Play it anyway ] [ Back ]"."""
+    from tsb_tui.screens.replay_view import NotShellNotice
+
+    async def check():
+        stub = RecordingStubApp()
+        stub.record["session_type"] = "exec"
+        _, url = serve(stub)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await fixture_login(app, pilot)
+            screen.open_replay(stub.record, origin=None)
+            await wait_until(pilot, lambda: isinstance(app.screen, NotShellNotice), "the notice")
+            assert not screen.replay_open and not frames_paths(stub)
+            await pilot.press("enter")
+            await wait_until(pilot, lambda: screen.replay_open and screen.replay_view.player.at_end, "played anyway")
+    asyncio.run(check())
