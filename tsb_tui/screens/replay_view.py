@@ -304,7 +304,8 @@ class ReplayView(Widget):
         self.transport.show(transport_pieces(state, width, window_width=self.app.size.width))
 
     def on_resize(self, event: events.Resize) -> None:
-        self._draw_transport()
+        if self.player is not None:
+            self.changed()
 
     def on_transport_row_clicked(self, message: TransportRow.Clicked) -> None:
         message.stop()
@@ -558,8 +559,10 @@ class ReplayView(Widget):
         self.changed()
 
     def on_canvas_resized(self, event: Canvas.Resized) -> None:
+        """The canvas has its size: the status row's range (`cols 1-72 of 80 ▸`) and the Pan hint follow it, whether
+        or not play has moved since."""
         event.stop()
-        self._draw_transport()
+        self.changed()
 
 
 def _size(text: str) -> tuple[int, int]:
