@@ -195,6 +195,7 @@ class ReplayPlayer:
     def open(self, *, play: bool) -> None:
         """A recording opens at frame 0 (P5), playing or, for drive, paused (drive never paces)."""
         self.sink.reset(*self.assumed)
+        self.clock_us = self.start_us  # frame 0: the screen before anything, at the recording's start
         if play:
             self.play()
 
@@ -254,7 +255,8 @@ class ReplayPlayer:
         self.position = self.read_from = 0
         self.at_end, self.end_marker = False, None
         self.size, self.size_known = self.assumed, False
-        self.last_output_us = self.clock_us = None
+        self.last_output_us = None
+        self.clock_us = self.start_us
         self.applied_outputs = []
         self._line_until = None
 
@@ -617,23 +619,20 @@ class ReplayPlayer:
         if not forward or self.at_end:
             self._restart()
         seen_output = bool(self.applied_outputs) or self.last_output_us is not None
-        try:
-            while True:
-                frame = await self._next_frame()
-                if frame is None:
-                    break
-                if kind == "index" and frame.index >= value:
-                    break
-                if kind == "time" and frame.code == R.OUT and frame.stamp_us >= value:
-                    if not seen_output:
-                        self._restart()  # the first output frame: the point is index 0 (the time-to-index rule)
-                    break
-                if frame.code == R.OUT:
-                    seen_output = True
-                self._buffer.popleft()
-                self._apply(frame)
-        except asyncio.CancelledError:
-            raise
+        while True:
+            frame = await self._next_frame()
+            if frame is None:
+                break
+            if kind == "index" and frame.index >= value:
+                break
+            if kind == "time" and frame.code == R.OUT and frame.stamp_us >= value:
+                if not seen_output:
+                    self._restart()  # the first output frame: the point is index 0 (the time-to-index rule)
+                break
+            if frame.code == R.OUT:
+                seen_output = True
+            self._buffer.popleft()
+            self._apply(frame)
         if kind == "index" and self._buffer:
             self.position = value  # the frames between were withheld: the next frame not yet applied is the point
         if self.failure is not None or (self.notice is not None and self.notice.error != SEEK_REFUSED):

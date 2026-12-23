@@ -117,7 +117,7 @@ class MenuProvider(Provider):
         """The callback that runs `action` and the help line under its name. An action with no key of its own
         shows none (`keys` is empty): the leader alone is the Menu itself. One that is not available now is drawn in
         the theme's muted colour, its reason kept."""
-        parts = [action.group, action.description]
+        parts = [self.app.workspace().menu_group(action), action.description]
         if keys:
             parts.append(keys)
         if why is not None:

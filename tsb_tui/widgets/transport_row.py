@@ -1,0 +1,340 @@
+"""The replay view's transport row (the replay design, revision 2, §1.4, §3.5, §3.11): the play state and speed, the time,
+a timeline you can click, the frame, the size and the input word, compacted in the design's order as the width shrinks.
+
+`transport_pieces` is the row as text pieces with a role and a click command each, no Textual in it; `TransportRow`
+draws them and turns a click into a `Clicked` message for the view.
+"""
+
+from __future__ import annotations
+
+import datetime
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from rich.style import Style
+from rich.text import Text
+from textual import events
+from textual.message import Message
+from textual.widget import Widget
+
+from .. import glyphs
+from ..model import replay as R
+from ..theme import role_colours
+
+GAP = "   "
+TIMELINE_FLOOR = 10  # the timeline's 10-cell floor (M5, N2)
+NARROW = 80  # at 80 columns or less the row takes its compact forms (§1.4, N2, N3)
+FRAME_FROM = 120  # `at frame N` shows from 120 columns (P23)
+ASSUMED_LONG = "size not recorded before the first output: shown at {size}"
+ASSUMED_SHORT = "{size} assumed"
+
+
+@dataclass(frozen=True)
+class Piece:
+    text: str
+    role: str = "text"
+    command: str | None = None
+
+
+@dataclass(frozen=True)
+class TransportState:
+    """What the row shows, read from the view's player at the moment of drawing."""
+
+    playing: bool
+    at_end: bool
+    speed: float
+    clock_us: int | None
+    start_us: int
+    end_us: int
+    position: int
+    size: tuple[int, int]
+    size_known: bool
+    input_word: str | None = None  # None, "withheld", "on", "withheld_by_tsb" (P17)
+    withheld_count: int = 0
+    input_clickable: bool = False
+    notice: str | None = None
+    notice_stopped: bool = False
+    notice_retry: bool = False
+    notice_back: bool = False
+    loading: tuple[int, int] | None = None
+    going: str | None = None
+    scanning: tuple[int, int] | None = None
+    idle: float | None = None
+    idle_cap_s: float = 5.0
+    end_text: str = ""
+    gap_stamps: tuple[int, ...] = ()
+
+
+def clock_text(stamp_us: int | None) -> str:
+    """The time, local, as the sidebar shows times; `--:--:--` when no output frame gives one (M4)."""
+    if stamp_us is None:
+        return "--:--:--"
+    return R.from_stamp_us(stamp_us).astimezone().strftime("%H:%M:%S")
+
+
+def span_text(seconds: float) -> str:
+    """`12:33`, or `2:11:05` past an hour."""
+    total = max(0, int(seconds))
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
+
+
+def silence_text(seconds: float) -> str:
+    """A long silence as the design says it: `41 m 12 s`."""
+    total = int(seconds)
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours} h {minutes} m"
+    return f"{minutes} m {secs} s" if minutes else f"{secs} s"
+
+
+def size_text(size: tuple[int, int]) -> str:
+    return f"{size[0]}×{size[1]}"
+
+
+def _fraction(stamp_us: int, start_us: int, end_us: int) -> float:
+    """Where a stamp falls on the timeline; a stamp outside the record's span sits at the nearer end (§3.5)."""
+    if end_us <= start_us:
+        return 1.0 if stamp_us >= end_us else 0.0
+    return min(1.0, max(0.0, (stamp_us - start_us) / (end_us - start_us)))
+
+
+def timeline_pieces(state: TransportState, cells: int) -> list[Piece]:
+    """`▕███╳░░░▏`: the part played, then the part not yet played, a `╳` for each gap read; `┄` cells when the head is
+    not known (N1). Each cell takes a click: a seek by time to that point."""
+    marks = {min(cells - 1, int(_fraction(stamp, state.start_us, state.end_us) * cells)) for stamp in state.gap_stamps}
+    head = None if state.clock_us is None else round(_fraction(state.clock_us, state.start_us, state.end_us) * cells)
+    out = [Piece("▕", "text", "timeline")]
+    for cell in range(cells):
+        if cell in marks:
+            out.append(Piece("╳", "warn", "timeline"))
+        elif head is None:
+            out.append(Piece("┄", "border", "timeline"))
+        elif cell < head:
+            out.append(Piece("█", "steel", "timeline"))
+        else:
+            out.append(Piece("░", "border", "timeline"))
+    out.append(Piece("▏", "text", "timeline"))
+    return _merge(out)
+
+
+def _merge(pieces: Sequence[Piece]) -> list[Piece]:
+    merged: list[Piece] = []
+    for piece in pieces:
+        if merged and merged[-1].role == piece.role and merged[-1].command == piece.command:
+            merged[-1] = Piece(merged[-1].text + piece.text, piece.role, piece.command)
+        else:
+            merged.append(piece)
+    return merged
+
+
+def _state_piece(state: TransportState, narrow: bool) -> Piece:
+    speed = R.SPEED_LABELS.get(state.speed, f"×{state.speed:g}")
+    if state.at_end and state.notice is None:
+        return Piece("■ end", "text", "toggle")
+    glyph, word = ("▶", "playing") if state.playing else ("▮▮", "paused")
+    if state.notice is not None and state.notice_stopped:
+        return Piece("■ stopped", "danger", None)
+    return Piece(f"{glyph} {speed}" if narrow else f"{glyph} {word} {speed}", "text", "toggle")
+
+
+def _elapsed(state: TransportState, narrow: bool) -> str:
+    length = span_text((state.end_us - state.start_us) / 1_000_000)
+    if state.clock_us is None:
+        now = "--:--"
+    else:
+        now = span_text((min(max(state.clock_us, state.start_us), state.end_us) - state.start_us) / 1_000_000)
+    return f"+{now}/{length}" if narrow else f"+{now} of {length}"
+
+
+def _width(pieces: Sequence[Piece]) -> int:
+    return sum(len(piece.text) for piece in pieces)
+
+
+def transport_pieces(state: TransportState, width: int, *, window_width: int | None = None) -> list[Piece]:
+    """The row for a canvas `width` cells wide; `window_width` (the operator's window) decides the compact forms."""
+    window = width if window_width is None else window_width
+    narrow = window <= NARROW
+    lead = [Piece(" ")]
+    if state.notice is not None:
+        return _with_notice(state, width, narrow)
+    if state.going is not None:
+        head = [_spin(f"going to {state.going}")]
+        if state.scanning is not None:
+            a, b = state.scanning
+            head = [_spin(f"going to {state.going} · reading frames {R.group(a)} to {R.group(b)} to learn the "
+                          f"screen's size")]
+            tail = [(4, Piece(_elapsed(state, narrow)))]
+        else:
+            tail = [(4, Piece("asking TSB for the screen at that time", "text_muted"))]
+        return lead + _fit(state, width, head, tail, narrow)
+    if state.at_end:
+        head = [Piece(f"■ end · {state.end_text}" if state.end_text else "■ end", "text", "toggle")]
+        tail = [(4, Piece(_elapsed(state, narrow))), (1, Piece("Space plays it again", "text_muted", "toggle"))]
+        return lead + _fit(state, width, head, tail, narrow)
+    time = clock_text(state.clock_us)
+    if state.idle is not None and state.playing:
+        time += f" · idle {silence_text(state.idle)} shortened to {state.idle_cap_s:g} s"
+    if state.loading is not None:
+        a, b = state.loading
+        head = [_spin(f"loading frames {R.group(a)} to {R.group(b)}"), Piece(time, "text", "goto")]
+        tail = [(4, Piece(_elapsed(state, narrow))), (1, Piece("play waits for them", "text_muted"))]
+        return lead + _fit(state, width, head, tail, narrow)
+    head = [_state_piece(state, narrow), Piece(time, "text", "goto")]
+    # The parts after the timeline in their drawn order (§1.5's mockups), each with its drop rank (§1.4).
+    tail: list[tuple[int, Piece]] = [(4, Piece(_elapsed(state, narrow)))]
+    if window >= FRAME_FROM:
+        tail.append((2, Piece(f"at frame {R.group(state.position)}")))
+    if state.size_known:
+        tail.append((3, Piece(size_text(state.size))))
+    else:
+        assumed = size_text(state.size)
+        tail.append((3, Piece((ASSUMED_SHORT if narrow else ASSUMED_LONG).format(size=assumed), "text_muted")))
+    word = state.input_word
+    command = "input" if state.input_clickable else None
+    if word == "on":
+        tail.append((1, Piece("input on · audited", "steel", command)))
+    elif word in ("withheld", "withheld_by_tsb"):
+        if word == "withheld_by_tsb":
+            text = "input withheld by TSB for this recording"
+        elif narrow:
+            text = "input withheld"
+        else:
+            noun = "frame" if state.withheld_count == 1 else "frames"
+            text = f"input withheld · {R.group(state.withheld_count)} {noun}"
+        tail.append((9, Piece(text, "text_muted", command)))
+    return lead + _fit(state, width, head, tail, narrow)
+
+
+def _spin(text: str) -> Piece:
+    return Piece(f"◐ {text}", "text")
+
+
+def _join(groups: Sequence[Sequence[Piece]]) -> list[Piece]:
+    out: list[Piece] = []
+    for group in groups:
+        if not group:
+            continue
+        if out:
+            out.append(Piece(GAP))
+        out.extend(group)
+    return out
+
+
+def _fit(state: TransportState, width: int, head: list[Piece], tail: list[tuple[int, Piece]], narrow: bool,
+         *, keep: int = 9) -> list[Piece]:
+    """Lay out `head`, the timeline, then `tail` (each part a `(rank, piece)` in its drawn order), three spaces apart.
+    The timeline shrinks to its 10-cell floor first (and holds the floor at 80 columns or less, N2); then parts drop by
+    rank, lowest first: input on, the frame, the size, the elapsed time. A part of rank `keep` never drops: `input
+    withheld` (phase 23 requirement 4)."""
+    room = width - 1
+    parts = list(tail)
+    while True:
+        groups = len(head) + 1 + len(parts)
+        base = sum(len(piece.text) for piece in head) + sum(len(piece.text) for _, piece in parts)
+        base += len(GAP) * (groups - 1) + 2
+        cells = TIMELINE_FLOOR if narrow else room - base
+        fits = base + TIMELINE_FLOOR <= room
+        droppable = [item for item in parts if item[0] != keep]
+        if fits or not droppable:
+            break
+        parts.remove(min(droppable, key=lambda item: item[0]))
+    cells = TIMELINE_FLOOR if narrow else max(TIMELINE_FLOOR, cells)
+    return _join([[piece] for piece in head] + [timeline_pieces(state, cells)] + [[piece] for _, piece in parts])
+
+
+def _with_notice(state: TransportState, width: int, narrow: bool) -> list[Piece]:
+    """A failure's sentence takes the place of the timeline and what follows it (P18)."""
+    lead = [Piece(" ")]
+    head = _state_piece(state, narrow)
+    role = "danger" if state.notice_stopped else "text"
+    out = lead + [head, Piece(" · "), Piece(state.notice or "", role)]
+    if state.notice_retry:
+        out += [Piece(GAP), Piece("r", "text", "retry"), Piece(" Retry", "text_muted", "retry")]
+    elif state.notice_back:
+        out += [Piece(GAP), Piece("Esc", "text", "back"), Piece(" Back", "text_muted", "back")]
+    return out
+
+
+def plain(pieces: Sequence[Piece]) -> str:
+    return "".join(piece.text for piece in pieces)
+
+
+class TransportRow(Widget):
+    """The row itself: one line, its pieces in the theme's roles (P31), a click on a piece posted to the view."""
+
+    DEFAULT_CSS = """
+    TransportRow { height: 1; width: 100%; }
+    """
+
+    class Clicked(Message):
+        def __init__(self, command: str, fraction: float | None = None) -> None:
+            super().__init__()
+            self.command = command
+            self.fraction = fraction
+
+    def __init__(self, config: Mapping[str, Any]) -> None:
+        super().__init__()
+        self._config = config
+        self._pieces: list[Piece] = []
+        self._styles: dict[str, Style] = {}
+        self.apply_theme(config)
+
+    def apply_theme(self, config: Mapping[str, Any]) -> None:
+        self._config = config
+        roles = role_colours(config)
+        base = Style(color=roles["text"], bgcolor=roles["surface"])
+        self._styles = {name: base + Style(color=roles[name]) for name in
+                        ("text", "steel", "border", "warn", "danger", "text_muted")}
+        self.refresh()
+
+    redraw: Any = None  # the view's own drawing, called again when the row's width changes
+
+    def on_resize(self, event: events.Resize) -> None:
+        if callable(self.redraw):
+            self.redraw()
+
+    def show(self, pieces: list[Piece]) -> None:
+        self._pieces = pieces
+        self.refresh()
+
+    @property
+    def text(self) -> str:
+        return plain(self._pieces)
+
+    def render(self) -> Text:
+        glyph_set = glyphs.check(self._config["glyphs.set"])
+        text = Text(no_wrap=True, overflow="crop")
+        for piece in self._pieces:
+            text.append(glyphs.render_role(piece.text, glyph_set, "replay"), self._styles.get(piece.role))
+        text.stylize(self._styles["text"], 0, max(len(text), self.size.width))
+        return text
+
+    def on_click(self, event: events.Click) -> None:
+        x, offset = event.x, 0
+        timeline = [(i, p) for i, p in enumerate(self._pieces) if p.command == "timeline"]
+        for piece in self._pieces:
+            if offset <= x < offset + len(piece.text):
+                if piece.command == "timeline" and timeline:
+                    start = sum(len(p.text) for p in self._pieces[:timeline[0][0]]) + 1
+                    cells = sum(len(p.text) for _, p in timeline) - 2
+                    fraction = min(1.0, max(0.0, (x - start + 0.5) / max(cells, 1)))
+                    self.post_message(self.Clicked("timeline", fraction))
+                elif piece.command is not None:
+                    self.post_message(self.Clicked(piece.command))
+                event.stop()
+                return
+            offset += len(piece.text)
+
+
+def end_text(record: Mapping[str, Any]) -> str:
+    """`killed (idle) at 14:31:40`: the record's end state and reason, at its end, local (§3.8)."""
+    try:
+        end = datetime.datetime.fromisoformat(str(record["end"])).astimezone()
+        at = f" at {end.strftime('%H:%M:%S')}"
+    except (KeyError, ValueError):
+        at = ""
+    return f"{record.get('end_state', '?')} ({str(record.get('end_reason', '?')).replace('_', ' ')}){at}"

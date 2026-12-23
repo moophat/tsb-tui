@@ -79,6 +79,10 @@ def test_every_action_has_a_label_a_description_a_group_and_a_key() -> None:
             # The picker's own buttons: their keys are printed forms its bindings act on, `Esc` as the
             # mock prints it, not letters after the leader.
             assert action.key, f"{action.id} has no key"
+        elif action.scope == A.SCOPE_REPLAY:
+            # The replay view's plain keys while it has the keys (the replay design, P30): Textual key names the view
+            # reads, and the form the Menu prints.
+            assert action.key and action.direct_key, f"{action.id} has no key in the replay view"
         else:
             assert action.key and len(action.key) == 1, f"{action.id} has no key after the leader"
 
@@ -114,6 +118,34 @@ def test_the_menu_lists_every_action_except_itself_and_the_dialog_buttons() -> N
         assert action.id == "menu" or action.scope in (A.SCOPE_WHO, A.SCOPE_SIZE, A.SCOPE_THEME), (
             f"{action.id} is in neither the Menu nor a dialog")
     assert {"who", "size", "auto_size", "detach", "fleet"} <= listed
+
+
+def test_the_replay_views_actions_are_listed_only_while_the_view_is_in_front() -> None:
+    """The replay design, §6.2: a group "This recording" heads the Menu while the replay view is in front, and only
+    then; Recordings… (`^\\ p`, a letter checked free, L4) is always there. The input toggle needs `recording.input`
+    (H1)."""
+    replay = [a for a in A.ACTIONS if a.scope == A.SCOPE_REPLAY]
+    assert replay and all(a.group == A.GROUP_RECORDING and a.in_menu for a in replay)
+    assert A.GROUPS[0] == A.GROUP_RECORDING
+    without = A.Facts(None)
+    with_view = A.Facts(None, replay=A.ReplayFacts(), permissions=frozenset({"recording.input"}))
+    assert not any(A.listed(a, without) for a in replay)
+    assert all(A.listed(a, with_view) for a in replay)
+    no_input = A.Facts(None, replay=A.ReplayFacts())
+    assert not A.listed(A.BY_ID["replay_input"], no_input)
+    assert A.listed(A.BY_ID["recordings"], without) and A.leader_keys()["recordings"] == "p"
+    assert A.REPLAY_KEYS["space"] == "replay_play" and A.REPLAY_KEYS["7"] == "replay_percent"
+
+
+def test_a_permanent_stop_greys_every_jump_and_play() -> None:
+    """H3 and the 19:20 ruling: after a permanent stop nothing more is sent, so play and every jump are greyed with
+    the reason; Back stays."""
+    stopped = A.Facts(None, replay=A.ReplayFacts(permanent="this recording has a frame this TUI cannot read"))
+    for action_id in ("replay_play", "replay_back", "replay_forward", "replay_goto", "replay_step_back"):
+        assert A.blocked(action_id, stopped) == "this recording has a frame this TUI cannot read"
+    assert A.blocked("replay_close", stopped) is None
+    assert A.blocked("replay_step_back", A.Facts(None, replay=A.ReplayFacts(at_start=True))) == "at the first frame"
+    assert A.blocked("replay_step_forward", A.Facts(None, replay=A.ReplayFacts(playing=True))) == "pause first"
 
 
 def test_the_menu_groups_follow_the_designs_order() -> None:

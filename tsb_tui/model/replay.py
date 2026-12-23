@@ -175,7 +175,7 @@ def decode_frames(data: bytes, from_index: int, to_index: int) -> Answer:
 
 
 def _utc(text: bytes) -> datetime.datetime:
-    return datetime.datetime.strptime(text.decode(), "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=datetime.timezone.utc)
+    return datetime.datetime.strptime(text.decode(), "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=datetime.UTC)
 
 
 @dataclass(frozen=True)
@@ -337,12 +337,12 @@ def nearest_speed(value: float) -> float:
 
 def parse_timestamp(value: str) -> datetime.datetime:
     """An RFC 3339 UTC timestamp as TSB writes them (`common#/$defs/timestamp`)."""
-    return datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return datetime.datetime.fromisoformat(value)
 
 
 def to_wire(moment: datetime.datetime) -> str:
     """A moment as TSB takes a timestamp: RFC 3339 UTC with `Z`, microseconds only when it has them."""
-    utc = moment.astimezone(datetime.timezone.utc)
+    utc = moment.astimezone(datetime.UTC)
     text = utc.strftime("%Y-%m-%dT%H:%M:%S")
     if utc.microsecond:
         text += f".{utc.microsecond:06d}"
@@ -350,12 +350,12 @@ def to_wire(moment: datetime.datetime) -> str:
 
 
 def from_stamp_us(stamp_us: int) -> datetime.datetime:
-    return datetime.datetime.fromtimestamp(stamp_us / 1_000_000, tz=datetime.timezone.utc)
+    return datetime.datetime.fromtimestamp(stamp_us / 1_000_000, tz=datetime.UTC)
 
 
 def to_stamp_us(moment: datetime.datetime) -> int:
-    utc = moment.astimezone(datetime.timezone.utc)
-    epoch = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+    utc = moment.astimezone(datetime.UTC)
+    epoch = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
     delta = utc - epoch
     return (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
 

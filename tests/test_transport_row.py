@@ -1,0 +1,103 @@
+"""The transport row against the replay design's mockups (revision 2, §1.4, §1.5, §3.11; M4, M5, N1 to N4)."""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from tsb_tui.model import replay as R
+from tsb_tui.widgets.transport_row import TransportState, plain, transport_pieces
+
+
+@pytest.fixture(autouse=True)
+def saigon(monkeypatch):
+    monkeypatch.setenv("TZ", "Asia/Ho_Chi_Minh")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def us(text: str) -> int:
+    return R.to_stamp_us(R.parse_timestamp(text))
+
+
+START, END = us("2026-12-10T07:02:07Z"), us("2026-12-10T07:31:40Z")  # 14:02:07 to 14:31:40 local, 29:33 long
+
+
+def state(**kwargs) -> TransportState:
+    base = {"playing": True, "at_end": False, "speed": 1.0, "clock_us": us("2026-12-10T07:14:40Z"), "start_us": START,
+            "end_us": END, "position": 4812, "size": (132, 40), "size_known": True, "input_word": "withheld",
+            "withheld_count": 3}
+    base.update(kwargs)
+    return TransportState(**base)
+
+
+def test_the_wide_row_shows_every_part_in_order():
+    row = plain(transport_pieces(state(gap_stamps=(us("2026-12-10T07:14:38Z"),)), 156, window_width=160))
+    assert row.startswith(" ▶ playing ×1   14:14:40   ▕")
+    assert row.endswith("▏   +12:33 of 29:33   at frame 4 812   132×40   input withheld · 3 frames")
+    timeline = row[row.index("▕") + 1:row.index("▏")]
+    assert "╳" in timeline and set(timeline) <= {"█", "░", "╳"} and len(row) <= 156
+
+
+def test_at_80_columns_the_row_compacts_in_the_designs_order():
+    # M5: the word goes, the timeline is at 10 cells, the frame drops, the size stays; N3: no count.
+    row = plain(transport_pieces(state(playing=False), 76, window_width=80))
+    assert row == " ▮▮ ×1   14:14:40   ▕████░░░░░░▏   +12:33/29:33   132×40   input withheld"
+
+
+def test_on_a_phone_with_input_on_the_input_word_drops_first():
+    phone = state(clock_us=us("2026-12-10T07:02:33Z"), size=(80, 24), input_word="on")
+    row = plain(transport_pieces(phone, 61, window_width=65))
+    assert row.startswith(" ▶ ×1   14:02:33   ▕░░░░░░░░░░▏")
+    assert "input on" not in row and "at frame" not in row and "80×24" in row and "+0:26/29:33" in row
+
+
+def test_input_withheld_never_drops_however_narrow():
+    row = plain(transport_pieces(state(), 40, window_width=44))
+    assert row.endswith("input withheld")
+
+
+def test_after_an_index_seek_with_no_output_the_clock_and_head_are_unknown():
+    # M4, N1: `--:--:--`, `--:--`, and a `┄` timeline that keeps its gap marks.
+    row = plain(transport_pieces(state(playing=False, clock_us=None, gap_stamps=(us("2026-12-10T07:14:38Z"),)), 156,
+                                 window_width=160))
+    assert "--:--:--" in row and "+--:-- of 29:33" in row
+    timeline = row[row.index("▕") + 1:row.index("▏")]
+    assert set(timeline) == {"┄", "╳"}
+
+
+def test_the_interim_scan_says_why_it_waits():
+    row = plain(transport_pieces(state(going="14:20:00", scanning=(5248, 6911)), 156, window_width=160))
+    assert row.startswith(" ◐ going to 14:20:00 · reading frames 5 248 to 6 911 to learn the screen's size   ▕")
+
+
+def test_a_long_silence_is_said_while_it_waits():
+    row = plain(transport_pieces(state(speed=4.0, idle=2472.0), 156, window_width=160))
+    assert "14:14:40 · idle 41 m 12 s shortened to 5 s" in row
+
+
+def test_the_end_and_a_recording_without_a_proven_size():
+    end = plain(transport_pieces(state(at_end=True, end_text="killed (idle) at 14:31:40"), 156, window_width=160))
+    assert end.startswith(" ■ end · killed (idle) at 14:31:40   ▕") and end.endswith("Space plays it again")
+    assumed = plain(transport_pieces(state(size=(80, 24), size_known=False, input_word=None), 156, window_width=160))
+    assert assumed.endswith("size not recorded before the first output: shown at 80×24")
+    narrow = plain(transport_pieces(state(size=(80, 24), size_known=False, input_word=None), 76, window_width=80))
+    assert narrow.endswith("80×24 assumed")
+
+
+def test_a_failure_takes_the_place_of_the_timeline_with_its_way_on():
+    stopped = plain(transport_pieces(state(notice="TSB's answer for frames 5 120 to 5 248 broke off before its end "
+                                           "record; nothing from it is shown", notice_stopped=True, notice_retry=True),
+                                     156, window_width=160))
+    assert stopped.startswith(" ■ stopped · TSB's answer for frames 5 120 to 5 248 broke off")
+    assert stopped.endswith("r Retry") and "▕" not in stopped
+    permanent = plain(transport_pieces(state(notice="TSB sent a size marker this TUI cannot read at frame 5 133; "
+                                             "nothing from frames 5 120 to 5 248 is shown", notice_stopped=True,
+                                             notice_back=True), 156, window_width=160))
+    assert permanent.endswith("Esc Back") and "Retry" not in permanent
+    kept = plain(transport_pieces(state(playing=False, notice="TSB is running too many recording operations (rate "
+                                        "limited); what is shown stays · try again shortly"), 156, window_width=160))
+    assert kept.startswith(" ▮▮ paused ×1 · TSB is running too many recording operations")

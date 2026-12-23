@@ -1,0 +1,252 @@
+"""The replay view and the Recordings tab against `tsbc serve`'s replay answers (the replay design, revision 2, §8.1:
+T1 to T10; §8.3: U1, U2). The fixture server serves `fixture-recording` (frames: a size marker, output, a gap, input,
+output, the end) and `fixture-no-initial-size` (the same without the size marker, which answers a seek with 409), plus
+one recording per ended fixture session."""
+
+from __future__ import annotations
+
+import asyncio
+
+from tsbc import _serve
+from workspace_support import fixture_login
+
+from tsb_tui.app import TsbTuiApp
+from tsb_tui.screens.fleet_view import GROUP_RECORDINGS, MORE_ROW, TAB_RECORDINGS
+from tsb_tui.screens.replay_view import GoToDialog, InputConsentDialog
+
+LEADER = "ctrl+backslash"
+
+
+def ended_session(server, url: str) -> str:
+    """A session of the fixture user's that has ended: the fleet lists it under Ended, and TSB serves its recording."""
+    from stub_server import record_output
+    from workspace_support import named_sessions
+
+    sid = named_sessions(url, server, "rtr-core-01")[0]
+    record_output(server, sid, b"it was here\r\n")
+    server.sessions[sid]["state"] = "killed"
+    return sid
+
+
+def recording_requests(server, kind: str = "") -> list[str]:
+    return [path for method, path, _ in server.requests if method == "GET" and path.startswith("/recordings")
+            and kind in path]
+
+
+async def open_tab(app, pilot, wait_until):
+    screen = await fixture_login(app, pilot)
+    await pilot.press(LEADER, "p")
+    await wait_until(pilot, lambda: screen.view_open and screen.fleet_view.tab == TAB_RECORDINGS
+                     and screen.recordings.loaded, "the Recordings tab, loaded")
+    await pilot.pause()
+    return screen
+
+
+async def open_recording(app, pilot, wait_until, recording_id: str):
+    screen = await open_tab(app, pilot, wait_until)
+    view = screen.fleet_view
+    view.selected = (GROUP_RECORDINGS, recording_id)
+    view._relayout()
+    await pilot.press("enter")
+    await wait_until(pilot, lambda: screen.replay_open, "the replay view")
+    return screen
+
+
+def test_the_recordings_tab_lists_and_pages_as_tsb_says(serve, wait_until, screen_text, monkeypatch):
+    """T1: with `limit` 1, one row and `▾ more`; ⏎ on it sends TSB's `next_cursor`, and the next row is another
+    recording. Every request carries `limit`."""
+    monkeypatch.setenv("TSB_TUI_REPLAY_LIST_LIMIT", "1")
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_tab(app, pilot, wait_until)
+            view = screen.fleet_view
+            first = [key for key in view.layout.rows if key[1] != MORE_ROW]
+            assert len(first) == 1 and (GROUP_RECORDINGS, MORE_ROW) in view.layout.rows
+            assert "Recordings 1+" in screen_text(app)
+            view.selected = (GROUP_RECORDINGS, MORE_ROW)
+            view._relayout()
+            await pilot.press("enter")
+            await wait_until(pilot, lambda: len(screen.recordings.records) == 2, "the second page")
+            lists = [p for p in recording_requests(server) if p.startswith("/recordings?")]
+            assert all("limit=1" in p for p in lists)
+            assert f"cursor={first[0][1]}" in lists[-1]
+            ids = [r["id"] for r in screen.recordings.records]
+            assert len(set(ids)) == 2
+    asyncio.run(check())
+
+
+def test_a_query_word_with_no_field_is_refused_before_anything_is_sent(serve, wait_until, screen_text):
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_tab(app, pilot, wait_until)
+            before = len(recording_requests(server))
+            await pilot.press("slash", *"rtr", "enter")
+            await pilot.pause()
+            assert len(recording_requests(server)) == before
+            assert "'rtr': write field:value" in screen_text(app)
+            await pilot.press("slash", *"\b\b\b", "backspace", "backspace", "backspace", *"owner:fixture-peer", "enter")
+            await wait_until(pilot, lambda: len(recording_requests(server)) == before + 1, "the query sent")
+            assert "owner=fixture-peer" in recording_requests(server)[-1]
+    asyncio.run(check())
+
+
+def test_play_runs_to_the_end_with_the_gap_line_and_input_withheld(serve, wait_until, screen_text):
+    """T3, T4, T5, T6 at the view: frames read by range to the end, the gap line drawn, the grid holding output only,
+    no input asked for, and `input withheld` from the end record's flag."""
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_recording(app, pilot, wait_until, "fixture-recording")
+            view = screen.replay_view
+            await wait_until(pilot, lambda: "■ end · killed (owner)" in screen_text(app), "the end, drawn")
+            text = screen_text(app)
+            grid = "\n".join(view.canvas.backend.visible_rows())
+            assert "hello" in grid and "done" in grid and "typed" not in grid and "TSB gap" not in grid
+            assert view.player.input_word() == "withheld" and view.player.withheld_count == 1
+            assert 2 in view.player.history.gaps
+            frames = recording_requests(server, "/frames")
+            assert frames and all("include_input" not in p for p in frames)
+            assert "keys → replay" in text
+    asyncio.run(check())
+
+
+def test_esc_goes_back_to_the_recordings_tab_with_the_list_kept(serve, wait_until):
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_recording(app, pilot, wait_until, "fixture-recording")
+            lists = len([p for p in recording_requests(server) if p.startswith("/recordings?")])
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: screen.view_open and not screen.replay_open, "back to the tab")
+            assert screen.fleet_view.tab == TAB_RECORDINGS
+            assert len([p for p in recording_requests(server) if p.startswith("/recordings?")]) == lists
+    asyncio.run(check())
+
+
+def test_an_ended_sessions_row_replays_its_recording(serve, wait_until):
+    """T2 and P29: ⏎ on an ended session's row asks `getRecording` with that session's id and opens the view."""
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        sid = ended_session(server, url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await fixture_login(app, pilot)
+            await wait_until(pilot, lambda: (screen._record_for(sid) or {}).get("state") == "killed", "the ended row")
+            screen.bring_forward(sid)
+            await wait_until(pilot, lambda: screen.replay_open, "the replay view")
+            assert f"/recordings/{sid}" in recording_requests(server)
+            await wait_until(pilot, lambda: "it was here" in "\n".join(screen.replay_view.canvas.backend.visible_rows()),
+                             "its output")
+    asyncio.run(check())
+
+
+def test_a_seek_reads_on_from_tsbs_index(serve, wait_until, screen_text):
+    """T7: Go to frame 4 asks the screen at index 4, renders its bytes, scans the frames below it for the size (the
+    interim, never with input), and reads on from TSB-Frame-Index."""
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_recording(app, pilot, wait_until, "fixture-recording")
+            view = screen.replay_view
+            view.player.pause()
+            await pilot.press("g")
+            await wait_until(pilot, lambda: isinstance(app.screen, GoToDialog), "Go to…")
+            await pilot.press("tab", *"4", "enter")
+            await wait_until(pilot, lambda: view.player.position == 4 and not view.player.busy, "the seek")
+            assert "/recordings/fixture-recording/screen?index=4" in recording_requests(server)
+            grid = "\n".join(view.canvas.backend.visible_rows())
+            assert "hello" in grid and "done" not in grid
+            await wait_until(pilot, lambda: "input withheld · 1 frame" in screen_text(app), "the indicator, paused")
+            view.player.play()
+            await wait_until(pilot, lambda: view.player.at_end, "the end")
+            assert "from_index=4" in recording_requests(server, "/frames")[-1]
+    asyncio.run(check())
+
+
+def test_a_recording_without_a_proven_size_plays_from_the_start_after_a_409(serve, wait_until, screen_text):
+    """T8: the seek gets 409, the sentence shows, play runs from frame 0 unpaced, and no second seek is sent."""
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_recording(app, pilot, wait_until, "fixture-no-initial-size")
+            view = screen.replay_view
+            view.player.pause()
+            outcome = await view.player.seek("index", 3)
+            assert outcome.ok and outcome.by == "frames" and outcome.asked
+            await pilot.pause()
+            assert "seek is not available for this recording (it has no proven initial size): playing from the start" \
+                in screen_text(app)
+            again = await view.player.seek("index", 1)
+            assert again.ok and not again.asked
+            assert len(recording_requests(server, "/screen")) == 1
+    asyncio.run(check())
+
+
+def test_input_needs_the_permission_and_says_each_read_is_audited(serve, wait_until):
+    """T9: with `recording.input` (fixture-user holds it) the first `i` asks, then `include_input=true` goes and the
+    tape shows the input; T10: without it, `i` does nothing and nothing about input is sent."""
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_recording(app, pilot, wait_until, "fixture-recording")
+            view = screen.replay_view
+            await wait_until(pilot, lambda: view.player.at_end, "the end")
+            await pilot.press("space")  # play it again from the start
+            view.player.pause()
+            await pilot.press("i")
+            await wait_until(pilot, lambda: isinstance(app.screen, InputConsentDialog), "the input dialog")
+            await pilot.press("enter")
+            await wait_until(pilot, lambda: view.player.input_on, "input on")
+            view.player.play()
+            await wait_until(pilot, lambda: view.player.at_end, "the end again")
+            assert any("include_input=true" in p for p in recording_requests(server, "/frames"))
+            assert "typed↵" in str(view.input_tape.render())
+    asyncio.run(check())
+
+
+def test_without_the_permission_there_is_no_input_toggle(serve, wait_until, screen_text):
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(220, 50)) as pilot:
+            screen = await fixture_login(app, pilot, _serve.VIEWER)
+            await pilot.press(LEADER, "p")
+            await wait_until(pilot, lambda: screen.recordings.loaded, "the Recordings tab")
+            screen.open_replay(screen.recordings.record("fixture-recording"), origin="recordings", play=False)
+            view = screen.replay_view
+            assert await view.player.step_forward()  # the range play reads: its end record says input was withheld
+            await wait_until(pilot, lambda: "input withheld" in screen_text(app), "the indicator")
+            await pilot.press("i")
+            await pilot.pause()
+            assert not isinstance(app.screen, InputConsentDialog)
+            text = screen_text(app)
+            assert "input withheld · 1 frame" in text and "i Input" not in text
+            assert not any("include_input" in p for p in recording_requests(server, "/frames"))
+            assert not any(a.id == "replay_input" for a, _, _ in screen.menu_entries())
+    asyncio.run(check())
+
+
+def test_the_view_opens_no_socket_and_answers_no_query(serve, wait_until):
+    """U2: no ticket, no WebSocket; a device-status query inside a recording produces no bytes anywhere."""
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_recording(app, pilot, wait_until, "fixture-recording")
+            view = screen.replay_view
+            replies = []
+            view.canvas.backend.set_reply_callback(replies.append)
+            view.output(b"\x1b[6n\x1b[c")
+            assert replies == []
+            assert not [p for m, p, _ in server.requests if "/ticket" in p or "ws" in p.split("?")[0].split("/")[-1:]]
+    asyncio.run(check())

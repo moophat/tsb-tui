@@ -4,8 +4,18 @@ T8 and S1 to S15 at the engine; the 22:39 rulings G1 and R4)."""
 from __future__ import annotations
 
 import asyncio
+import itertools
 
-from replay_support import GAP_LINE, FakeTSB, encode, player, record, recording, settle, size_line
+from replay_support import (
+    GAP_LINE,
+    FakeTSB,
+    encode,
+    player,
+    record,
+    recording,
+    settle,
+    size_line,
+)
 from tsb_contract_client import ApiError
 
 from tsb_tui.model import replay as R
@@ -39,7 +49,7 @@ def test_play_reads_consecutive_half_open_ranges_and_applies_every_frame_once():
         await settle(p)
         calls = tsb.frame_calls()
         assert calls[0][1] == 0
-        for before, after in zip(calls, calls[1:], strict=False):
+        for before, after in itertools.pairwise(calls):
             assert after[1] == before[2]  # each from_index is the last to_index, withheld frames or not
         assert all(not c[3] for c in calls)  # no input asked for (T5)
         assert bytes(sink.grid) == whole_output(frames)  # as one whole read fed at once
@@ -63,7 +73,7 @@ def test_one_range_is_read_ahead_while_playing_and_never_two_at_once():
                 return await fetch(a, b, include)
             finally:
                 in_flight -= 1
-        p, sink, _ = player(tsb, range_frames=3)
+        p, _, _ = player(tsb, range_frames=3)
         p._fetch_frames = counting
         p.open(play=True)
         await settle(p)

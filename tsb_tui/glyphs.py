@@ -25,7 +25,12 @@ _TO_ASCII = str.maketrans(dict(_PAIRS))
 # maps `◆` to `*` (the rail's Vault mark, the plan's visual rule 2.2); a who-types `◆` (another login types) takes
 # `+`, as on main, so it is told from you-type `●`/`*`. Only that one role differs; every other part follows the line.
 _WHO_OTHER_ASCII = str.maketrans({"◆": "+"})
-_ROLE_ASCII = {"who_other": _WHO_OTHER_ASCII}
+# The replay view's transport row, timeline and input tape (the replay design, P31): its own glyphs, each one cell, and
+# `┄` there is a timeline whose head is not known, so it takes `.` (the chrome's `┄` hairline takes `-`).
+_REPLAY_PAIRS = (("▶", ">"), ("▮", "|"), ("■", "#"), ("█", "#"), ("░", "-"), ("┄", "."), ("╳", "x"), ("▕", "["),
+                 ("▏", "]"), ("▾", "v"), ("↵", "^M"))
+_REPLAY_ASCII = str.maketrans({**dict(_PAIRS), **dict(_REPLAY_PAIRS)})
+_ROLE_ASCII = {"who_other": _WHO_OTHER_ASCII, "replay": _REPLAY_ASCII}
 
 
 class GlyphError(ValueError):

@@ -103,7 +103,7 @@ close_on_pick = "phone"
 open_when_no_session = true
 
 [fleet_view]
-tabs = ["sessions", "targets", "alerts"]
+tabs = ["sessions", "targets", "alerts", "recordings"]
 group_by = "none"
 show_ended = false
 details_from = 160
@@ -247,6 +247,26 @@ switch_on_action = true
 [import]
 # The largest export file the import screen reads, in bytes (16 MiB); a larger file is refused before it is read.
 max_file_bytes = 16777216
+
+[replay]
+# The replay view over finalized recordings (E5 phase 23). The speed a replay opens at: 0.25, 0.5, 1, 2, 4, 8 or 16.
+speed = 1.0
+# The longest silence a replay waits, in seconds, after the speed; 0 turns the cap off.
+idle_cap_s = 5.0
+# How long one of TSB's lines (a gap, a broker choice, output incomplete) holds, in the recording's own seconds.
+line_hold_s = 5.0
+# How far Left and Right jump, in seconds.
+jump_s = 5
+# Jump presses within this many milliseconds add up into one seek.
+coalesce_ms = 300
+# The grid before any size marker (said on screen as assumed).
+assumed_size = "80x24"
+# The largest size a replay draws; a size marker beyond it stops play. The operator may veto the default.
+max_size = "1000x1000"
+# The Recordings tab's page, 1 to 500.
+list_limit = 100
+# Frames per request, 1 to 1000.
+range_frames = 128
 
 [profiles.phone]
 size.auto_request = false
