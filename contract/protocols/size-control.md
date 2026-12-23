@@ -91,7 +91,7 @@ The contract fixes "coalesces, then answers each request in order"; the order of
 
 **Not size-control.** The redraw wiggle — one column narrower and back — is session-attach's (at attach) and stale-screen's (the holder's
 `wiggle` choice). It is a C3 `resize` pair the core issues, never a size request: never answered with `size`, never
-announced, never recorded, never fired while a stale choice is pending (ws-frames `x-attach-order`) [owed].
+announced, recorded as code-10 markers for each applied size, never fired while a stale choice is pending (ws-frames `x-attach-order`) [owed].
 The `attach` frame's `cols`/`rows` is a viewport report, never a request (→ session-attach).
 
 ## Refusals and who is told

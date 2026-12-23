@@ -106,7 +106,7 @@
       "description": "A session's state: one list for the northbound record (C1) and the durable record (C6) — session model §10's four, with immortality §7's unreachable beside them. live: at least one client attached. detached: no client attached; the session lives on. killed: ended by TSB or through it. terminated: ended from outside TSB. unreachable: the worker is alive but the core cannot run C3's handshake with it — at this tag only a v0.1 worker under a v0.2 core (unreachable_reason protocol, immortality §6.4). The core shows what it already has — it neither reads nor records that worker's output — and refuses input to it (decision 5.38). orphan-pending is the worker's state while the core is gone: no core can persist it and no message carries it; its outcome arrives as killed / orphan. Later tags may add values: a consumer treats a state it does not know as not attachable."
     },
     "alert_subjects": {
-      "description": "Which of TSB's components an alert names, by its kind — one rule for the audit event and the alert stream: supervisor_unresponsive names its supervisor; worker_unkillable its worker, and the supervisor that could not kill it; vt_unavailable names no component of its own — the VT worker is not a C3 worker — and lists the sessions whose grid it holds, if any, in session_ids; recording_unavailable names exactly one held session in session_ids.",
+      "description": "Which of TSB's components an alert names, by its kind — one rule for the audit event and the alert stream: supervisor_unresponsive names its supervisor; worker_unkillable its worker, and the supervisor that could not kill it; vt_unavailable names no component of its own — the VT worker is not a C3 worker — and lists the sessions whose grid it holds, if any, in session_ids; recording_unavailable names exactly one held session in session_ids; recording_retention_off and recording_low_disk name no component or sessions.",
       "oneOf": [
         {
           "properties": {
@@ -153,6 +153,19 @@
           "required": [
             "session_ids"
           ]
+        },
+        {
+          "properties": {
+            "kind": {
+              "enum": [
+                "recording_retention_off",
+                "recording_low_disk"
+              ]
+            },
+            "worker_id": false,
+            "supervisor_id": false,
+            "session_ids": false
+          }
         }
       ]
     },
@@ -161,9 +174,11 @@
         "supervisor_unresponsive",
         "worker_unkillable",
         "vt_unavailable",
-        "recording_unavailable"
+        "recording_unavailable",
+        "recording_retention_off",
+        "recording_low_disk"
       ],
-      "description": "An operator alert (session model §11): TSB's own internal state, never host state (Contract §4). supervisor_unresponsive: a supervisor stopped answering its ping, or a request within that request's timeout (supervisor_heartbeat). worker_unkillable: a worker outlived SIGKILL past the kill's reap_timeout (kill_failed). vt_unavailable: the core could not take a grid snapshot because its VT worker is down or missing heartbeats — raised so the operator knows the commit point is not advancing: the recording keeps every frame meanwhile, but a session that must reattach (a core restart, a lone data-socket loss) waits for a snapshot at most snapshot.wait_sec, then loses its grid (stale flow, cause grid_lost; continuity-state.schema.json top; contract-v0.3). recording_unavailable: a session is held after a recording sync failure. A receiver shows a kind it does not know as TSB's own alert, never as host state."
+      "description": "An operator alert (session model §11): TSB's own internal state, never host state (Contract §4). supervisor_unresponsive: a supervisor stopped answering its ping, or a request within that request's timeout (supervisor_heartbeat). worker_unkillable: a worker outlived SIGKILL past the kill's reap_timeout (kill_failed). vt_unavailable: the core could not take a grid snapshot because its VT worker is down or missing heartbeats — raised so the operator knows the commit point is not advancing: the recording keeps every frame meanwhile, but a session that must reattach (a core restart, a lone data-socket loss) waits for a snapshot at most snapshot.wait_sec, then loses its grid (stale flow, cause grid_lost; continuity-state.schema.json top; contract-v0.3). recording_unavailable: a session is held after a recording sync failure. recording_retention_off indicates a disabled retention limit; recording_low_disk indicates the configured low-disk threshold. A receiver shows a kind it does not know as TSB's own alert, never as host state."
     },
     "credential_ref": {
       "oneOf": [

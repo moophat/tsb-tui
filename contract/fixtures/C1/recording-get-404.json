@@ -1,0 +1,29 @@
+{
+  "seam": "C1",
+  "name": "recording-get-404",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "live",
+  "description": "An unknown recording id returns 404, indistinguishable from a deleted or invisible recording.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/recordings/missing"
+        },
+        "expect": {
+          "status": 404
+        }
+      }
+    ]
+  }
+}

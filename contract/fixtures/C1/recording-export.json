@@ -1,0 +1,39 @@
+{
+  "seam": "C1",
+  "name": "recording-export",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "description": "A permitted finalized recording export returns an uncompressed tar; its bundle carries the complete chain and projected audit.",
+  "corpus": "withheld",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/recordings/fixture-recording/export"
+        },
+        "expect": {
+          "status": 200,
+          "binary_body": {
+            "min_bytes": 1024,
+            "recording_export": true
+          }
+        }
+      }
+    ]
+  }
+}

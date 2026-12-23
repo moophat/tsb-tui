@@ -169,6 +169,8 @@ attachment, a **surface** the software (component SF). The processes are named b
 | view-only client | an attached client without the control token; one whose principal is not the owner and holds only `session.join.ro` never gets it | `session-record` `control_holder` |
 | admin | a principal holding `session.terminate`; an end it causes has reason `admin` | — |
 | `broker.health` holder | a principal granted `broker.health`: sees the operator alerts | `policy#/$defs/permission` |
+| recording input holder | a principal granted `recording.input`, adding input and login frames to a recording they may watch | `policy#/$defs/permission`; recording-playback |
+| recording export holder | a principal granted `recording.export`, independently of watch or input permission, for matching targets | `policy#/$defs/permission`; recording-playback |
 | target editor | a principal granted `target.edit`: creates, replaces, deletes and reads definitions in the `tsb` source, subject to its `targets:` filters; `*` is a filter, never a permission | `policy#/$defs/permission`; target-write [C1/target-write-forbidden-without-permission] |
 | account administrator | a principal granted `account.admin`: list, create, disable, enable and set account passwords; every login may change its own password without that permission | `policy#/$defs/permission`; account-administration [C1/account-list-forbidden-403; C1/account-create-forbidden-403; C1/account-disable-forbidden-403; C1/account-enable-forbidden-403; C1/account-password-set-forbidden-403; C1/account-password-change-own] |
 | vault administrator | from the vault release, a principal granted `vault.admin`: stores org credentials and sets their unlock class, grants, rescopes and revokes grants, lists and revokes any principal's devices, wipes a user's vault | `policy#/$defs/permission` |
@@ -226,6 +228,8 @@ permission; the host itself — a pid, a path, a hostname, a process list — ne
   device path is a broker-host path and is never northbound [C1/target-record-shape].
 - **Consumers**: a surface, plugin or API client MUST NOT bridge a consumer to the broker host.
 - **Graded by** `C1/healthz`, `C1/session-record-shape`, `C1/alerts-stream`. The rest: owed.
+
+A recording export projects each path-valued audit field to a bundle-relative member name, or removes it if that member is absent; it never sends a host path. The stored audit is unchanged.
 
 No profile or picture answer or error carries a host path or a file name [C1/profile-no-echo].
 

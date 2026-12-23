@@ -46,6 +46,7 @@ from typing import Any
 from . import _wsframe as wf
 from ._serve_import import ImportMixin
 from ._serve_profile import ProfileMixin, canonical, profile_route
+from ._serve_recording import RecordingMixin
 from ._serve_vault import VaultMixin
 from ._timefmt import rfc3339_ns
 
@@ -404,7 +405,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                     self._reject("the request body is not JSON", self.path)
                     return
                 body = _UNPARSEABLE_BODY
-        if static is not None and method == "GET" and not self.path.startswith(("/auth", "/sessions",
+        if static is not None and method == "GET" and not self.path.startswith(("/auth", "/sessions", "/recordings",
                                                                                "/targets", "/accounts", "/healthz",
                                                                                "/alerts", "/ws/")) \
                 and not profile and self._serve_static(static):
@@ -506,7 +507,7 @@ class StubServer:
         self.httpd.server_close()
 
 
-class ServeApp(ProfileMixin, ImportMixin, VaultMixin, App):
+class ServeApp(RecordingMixin, ProfileMixin, ImportMixin, VaultMixin, App):
     """The served app: the stub core's C1/C2 behaviour, minus the test-only `BUGS` toggles, plus
     scenario preamble dumps chosen by `target_id`."""
 
@@ -807,6 +808,8 @@ class ServeApp(ProfileMixin, ImportMixin, VaultMixin, App):
             # recording.login_input is the effective value: true only while recording is enabled and the knob is on.
             return 200, [], {"username": user, "recording": {"login_input": self.login_recorded},
                              "locks": self.vault_locks(), "permissions": self._permissions(user)}
+        if method == "GET" and (path == "/recordings" or path.startswith("/recordings/")):
+            return self._recording_http(user, path, query or {})
         # Account-management endpoints are an in-memory synthetic implementation for served surfaces.
         if path == "/accounts" and method in ("GET", "POST"):
             return self._accounts(user, method, body)
@@ -1019,7 +1022,8 @@ class ServeApp(ProfileMixin, ImportMixin, VaultMixin, App):
     def _permissions(user: str) -> list[str]:
         if user == USER:
             return ["session.create", "session.join.ro", "session.join.rw", "session.terminate",
-                    "target.discover", "broker.health", "vault.admin", "target.edit", "target.private", "account.admin"]
+                    "target.discover", "broker.health", "vault.admin", "target.edit", "target.private", "account.admin",
+                    "recording.input", "recording.export"]
         if user == PEER:
             return ["session.create", "session.join.rw", "target.discover"]
         return ["session.join.ro", "target.discover"] if user == VIEWER else []

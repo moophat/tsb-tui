@@ -1,0 +1,45 @@
+{
+  "seam": "C1",
+  "name": "output-page-from-recording",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "A page older than the ring reads whole output frames from the live recording and never crosses a gap.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/sessions/fixture-live/output?before_seq=4"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "TSB-Page-First-Seq": "1",
+            "TSB-Page-Last-Seq": "3",
+            "TSB-Page-Gap": "false"
+          },
+          "binary_body": {
+            "contains": [
+              "older"
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

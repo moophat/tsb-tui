@@ -452,6 +452,10 @@
                   "additionalProperties": false,
                   "description": "For a response whose body is application/octet-stream: the body's length and content, rather than a JSON shape.",
                   "properties": {
+                    "recording_export": {
+                      "type": "boolean",
+                      "description": "Validate the export archive members, their digests and the projected audit."
+                    },
                     "empty": {
                       "type": "boolean",
                       "description": "The body must be byte-empty."

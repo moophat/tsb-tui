@@ -1,0 +1,33 @@
+{
+  "seam": "C1",
+  "name": "recording-list-401",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "live",
+  "description": "Listing recordings without a valid login returns 401. This fixture records the required contract behavior for its consumers.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/recordings",
+          "as": "none"
+        },
+        "expect": {
+          "status": 401,
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "unauthenticated"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,114 @@
+{
+  "seam": "C1",
+  "name": "recording-frames-range",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "Frame indices are preserved, withheld input leaves holes, and the range excludes its upper bound.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/recording-range-fixture.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "walk": [
+            {
+              "kind": "frame",
+              "index": 0,
+              "sec": 1,
+              "usec": 0,
+              "code": 8,
+              "length": 31,
+              "data_hex": "0d0a5b5453423a206f776e2070726f6d70745d206c6f67696e2061733a0d0a"
+            },
+            {
+              "kind": "frame",
+              "index": 1,
+              "sec": 1,
+              "usec": 0,
+              "code": 7,
+              "length": 29,
+              "data_hex": "0d0a5b5453423a206c6f67696e20616e737765725d20616c6963650d0a"
+            },
+            {
+              "kind": "frame",
+              "index": 2,
+              "sec": 1,
+              "usec": 0,
+              "code": 0,
+              "length": 3,
+              "data_hex": "6f7574"
+            },
+            {
+              "kind": "frame",
+              "index": 3,
+              "sec": 1,
+              "usec": 0,
+              "code": 1,
+              "length": 5,
+              "data_hex": "696e707574"
+            },
+            {
+              "kind": "frame",
+              "index": 4,
+              "sec": 1,
+              "usec": 0,
+              "code": 0,
+              "length": 4,
+              "data_hex": "6d6f7265"
+            },
+            {
+              "kind": "frame",
+              "index": 5,
+              "sec": 1,
+              "usec": 0,
+              "code": 3,
+              "length": 0,
+              "data_hex": ""
+            }
+          ],
+          "from_index": 0,
+          "to_index": 5,
+          "include_input": false,
+          "input_permitted": false,
+          "response": [
+            {
+              "kind": "frame",
+              "index": 2,
+              "sec": 1,
+              "usec": 0,
+              "code": 0,
+              "length": 3,
+              "data_hex": "6f7574"
+            },
+            {
+              "kind": "frame",
+              "index": 4,
+              "sec": 1,
+              "usec": 0,
+              "code": 0,
+              "length": 4,
+              "data_hex": "6d6f7265"
+            },
+            {
+              "kind": "end",
+              "withheld": true,
+              "empty": false
+            }
+          ],
+          "replay_audited": false
+        }
+      }
+    ]
+  }
+}

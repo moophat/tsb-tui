@@ -168,7 +168,7 @@ endpoints are inventory-list's, built at this release.
 |---|---|---|
 | file-transfer | open an sftp session and move files | E5 |
 | command-exec | run one command as its own recorded session (`session_type` `exec` exists) | E5 |
-| recording-playback | play a recording back to a principal allowed to see it | E5 / v1.0 |
+| recording-playback | list, replay, seek and export finalized recordings under current policy | E5 |
 | ownership-transfer | transfer a session's ownership | epoch not placed |
 
 ## Gaps

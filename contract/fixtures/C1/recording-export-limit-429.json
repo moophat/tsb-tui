@@ -1,0 +1,45 @@
+{
+  "seam": "C1",
+  "name": "recording-export-limit-429",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "When the corresponding concurrency limit is occupied, the request is refused with fixed rate_limited text.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/recordings/fixture-recording/export"
+        },
+        "expect": {
+          "status": 429,
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "rate_limited"
+            },
+            {
+              "pointer": "/error/message",
+              "eq": "too many recordings operations in progress; try again later"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

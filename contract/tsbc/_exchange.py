@@ -12,9 +12,12 @@ Nothing a live run prints contains a credential, a ticket or a byte of terminal 
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import re
 import secrets
+import tarfile
 import time
 import urllib.parse
 from dataclasses import dataclass, field
@@ -904,6 +907,61 @@ class Live:
         """A response whose body is application/octet-stream: length and content, never JSON.
         `contains`/`lacks` are the UTF-8 encodings of their strings, as `bytes` steps send them."""
         body = resp.body
+        if want.get("recording_export"):
+            try:
+                with tarfile.open(fileobj=io.BytesIO(body), mode="r:") as tar:
+                    entries = tar.getmembers()
+                    names = [entry.name for entry in entries]
+                    if len(names) != len(set(names)) or any(not entry.isfile() for entry in entries):
+                        raise ValueError("duplicate or non-file member")
+                    data = {entry.name: tar.extractfile(entry).read() for entry in entries}
+                manifest = json.loads(data["manifest.json"])
+                audit = [json.loads(line) for line in data["audit.jsonl"].splitlines()]
+                projections = json.loads(data["projection.json"])
+                files = [file for pair in manifest["pairs"] for file in pair.values()]
+                expected = {"manifest.json", "audit.jsonl", "projection.json"} | {file["name"] for file in files}
+                if set(names) != expected or any(name.startswith("/") or ".." in name.split("/") for name in names):
+                    raise ValueError("unexpected or unsafe member name")
+                for file in files:
+                    content = data[file["name"]]
+                    if len(content) != file["size"] or hashlib.sha256(content).hexdigest() != file["sha256"]:
+                        raise ValueError("member digest mismatch")
+                finalized = [line for line in audit if line.get("action") == "recording.finalized"]
+                if len(finalized) != 1 or sorted(finalized[0]["files"], key=lambda f: f["name"]) != sorted(files, key=lambda f: f["name"]):
+                    raise ValueError("finalized digest mismatch")
+                projected_keys = [(p["line"], p["field"]) for p in projections]
+                if len(projected_keys) != len(set(projected_keys)):
+                    raise ValueError("duplicate projection")
+                for number, event in enumerate(audit):
+                    for field in ("/recording_path", "/detail/previous_path", "/detail/continuation_path"):
+                        try:
+                            pointer_get(event, field)
+                        except (KeyError, IndexError, ValueError):
+                            continue
+                        if (number, field) not in projected_keys:
+                            raise ValueError("missing path projection")
+                for projection in projections:
+                    line, field, member = projection["line"], projection["field"], projection["member"]
+                    try:
+                        value = pointer_get(audit[line], field)
+                    except (KeyError, IndexError, ValueError):
+                        if member is not None:
+                            raise
+                    else:
+                        if member is None or value != member or member not in data:
+                            raise ValueError("incorrect projection")
+                def contains_host_path(value):
+                    if isinstance(value, str):
+                        return value.startswith("/") or "../" in value
+                    if isinstance(value, dict):
+                        return any(contains_host_path(v) for v in value.values())
+                    if isinstance(value, list):
+                        return any(contains_host_path(v) for v in value)
+                    return False
+                if contains_host_path(manifest) or contains_host_path(audit) or any(contains_host_path(p.get("member")) for p in projections):
+                    raise ValueError("host path in metadata")
+            except (KeyError, IndexError, TypeError, ValueError, tarfile.TarError, json.JSONDecodeError) as exc:
+                raise Failed(f"{label}: invalid recording export: {exc}") from None
         if want.get("empty") and body:
             raise Failed(f"{label}: body must be empty, got {len(body)} bytes")
         low = want.get("min_bytes")

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "C1 frame-range fixture",
+  "description": "A frame walk, request and expected response for a provider test. Indices address the original effective walk and the upper range bound is exclusive.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "walk",
+    "from_index",
+    "to_index",
+    "include_input",
+    "input_permitted",
+    "response",
+    "replay_audited"
+  ],
+  "properties": {
+    "walk": {
+      "type": "array",
+      "items": {
+        "$ref": "recording-frames.schema.json#/$defs/frame"
+      }
+    },
+    "from_index": {
+      "$ref": "common.schema.json#/$defs/u64"
+    },
+    "to_index": {
+      "$ref": "common.schema.json#/$defs/u64"
+    },
+    "include_input": {
+      "type": "boolean"
+    },
+    "input_permitted": {
+      "type": "boolean"
+    },
+    "response": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "recording-frames.schema.json"
+      }
+    },
+    "replay_audited": {
+      "type": "boolean"
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "seam": "C1",
+  "name": "recording-export-projection-shape",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "The published projection member records every replaced audit path and uses null when the field was removed.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/recording-projection.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": [
+          {
+            "line": 0,
+            "field": "/recording_path",
+            "member": "s1.ttyrec"
+          },
+          {
+            "line": 1,
+            "field": "/detail/previous_path",
+            "member": null
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "C1 recording time mapping fixture",
+  "description": "Synthetic effective-walk frame metadata and expected time-mapping results for provider tests. Synthetic non-monotonic output stamps exercise robustness and do not make such recordings valid.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "frames",
+    "queries"
+  ],
+  "properties": {
+    "frames": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "index",
+          "code",
+          "stamp"
+        ],
+        "properties": {
+          "index": {
+            "$ref": "common.schema.json#/$defs/u64"
+          },
+          "code": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "stamp": {
+            "$ref": "common.schema.json#/$defs/u64"
+          }
+        }
+      }
+    },
+    "queries": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "time",
+          "index",
+          "empty"
+        ],
+        "properties": {
+          "time": {
+            "$ref": "common.schema.json#/$defs/u64"
+          },
+          "index": {
+            "$ref": "common.schema.json#/$defs/u64"
+          },
+          "empty": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}
