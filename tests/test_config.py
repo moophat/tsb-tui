@@ -794,3 +794,18 @@ def test_update_interval_minimum(tmp_path):
 def test_slash_is_reserved_for_menu_search() -> None:
     with pytest.raises(config.ConfigError, match=r"/.*reserved"):
         _load(**{"keys.leader_map.detach": "/"})
+
+
+def test_the_replay_knobs_hold_what_the_view_can_honour() -> None:
+    """The replay view's knobs (its design, §9; `replay.max_size` the 22:39 ruling G1): a speed the view has, a range of
+    1 to 1000 frames, a page of 1 to 500, sizes as COLSxROWS from 1 to 65535. Each refusal names its key."""
+    base = {"size.auto_request": "true"}
+    cfg = config.load(config_file=Path("/nonexistent"), environ={}, overrides=base)
+    assert (cfg["replay.max_size"], cfg["replay.assumed_size"], cfg["replay.range_frames"]) == ("1000x1000", "80x24", 128)
+    assert config.replay_size("132x40") == (132, 40)
+    for key, value in (("replay.speed", "3"), ("replay.range_frames", "0"), ("replay.range_frames", "1001"),
+                       ("replay.list_limit", "501"), ("replay.max_size", "1000"), ("replay.assumed_size", "0x24"),
+                       ("replay.max_size", "65536x10"), ("replay.jump_s", "0"), ("replay.idle_cap_s", "-1")):
+        with pytest.raises(config.ConfigError) as exc:
+            config.load(config_file=Path("/nonexistent"), environ={}, overrides={**base, key: value})
+        assert key in str(exc.value), (key, value)
