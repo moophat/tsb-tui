@@ -116,6 +116,7 @@ protocol is one flow; its path crosses the edges named in its steps. Status: `bu
 | [target-import](target-import.md) | preview, commit, abort or resume raw target imports | E3b |
 | [target-write](target-write.md) | create, replace, delete and read editable targets in the core-owned tsb source | E4 |
 | [inventory-list](inventory-list.md) | list and read the targets a principal may see, from the core's index | E3 |
+| [recording-playback](recording-playback.md) | list, replay, seek and export finalized recordings; retention and archive | E5 |
 | [session-list](session-list.md) | list and read the sessions a principal may see | built; grows E2 |
 
 **A session's life**
@@ -179,4 +180,4 @@ protocol is one flow; its path crosses the edges named in its steps. Status: `bu
 [SF-CO](edges/SF-CO.md).
 
 **Not in the contract yet** (named, no document until their tag): file-transfer, command-exec (E5) ·
-recording-playback (v1.0) · ownership-transfer (not placed).
+ownership-transfer (not placed).

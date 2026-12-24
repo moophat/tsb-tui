@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "TSB northbound API (C1)",
-    "version": "v0.36.0",
-    "description": "The Terminal Session Broker's northbound REST surface: TSB's own login (a session cookie), a one-time WebSocket attach ticket, the session lifecycle with each session's countdown, attached-client removal, output paging, and the operator alert stream behind broker.health. Every surface — TSB's own and a stranger's — uses exactly this; there is no privileged path (Contract §2). Responses are closed shapes: a field not declared here does not reach a consumer, and no response reveals anything about the broker host (Contract §4). Consumers ignore fields a later tag adds. Request bodies are application/json, but POST /pictures' body, which is the raw picture (image/png, image/jpeg or image/webp). Every response is application/json too, but GET /alerts' event stream (text/event-stream), GET /sessions/{id}/output's page body (application/octet-stream) and GET /pictures/{id}'s picture (its stored image type). The attach stream itself is GET /ws/attach, framed per schemas/ws-frames.schema.json. A surface lists the targets its principal may see with GET /targets and reads one with GET /targets/{id}, and renders their strings as text. From the vault release (E4) it also carries C7, the vault and device operations (/vault/…, /devices…), and C1's E4 auth and lock operations (/auth/bind, /auth/activity, /auth/lock, /auth/screen-unlock) and the Layer 2a mapping (/profiles/batch); every byte value they carry is padded base64 (device_id base64url), and free text in them (references, labels, device names) is rendered as text. Target writes add createTarget, getTargetDefinition, replaceTarget and deleteTarget for the tsb source. The profile release adds the caller's own profile (GET and PUT /profile) and pictures (/pictures…); a surface renders the blob's keys and values as text."
+    "version": "v0.37.0",
+    "description": "The Terminal Session Broker's northbound REST surface: TSB's own login (a session cookie), a one-time WebSocket attach ticket, the session lifecycle with each session's countdown, attached-client removal, output paging, and the operator alert stream behind broker.health. Every surface — TSB's own and a stranger's — uses exactly this; there is no privileged path (Contract §2). Responses are closed shapes: a field not declared here does not reach a consumer, and no response reveals anything about the broker host (Contract §4). Consumers ignore fields a later tag adds. Request bodies are application/json, but POST /pictures' body, which is the raw picture (image/png, image/jpeg or image/webp). Every response is application/json too, but GET /alerts' event stream (text/event-stream), GET /sessions/{id}/output's page body (application/octet-stream), GET /pictures/{id}'s picture (its stored image type), and the recordings frames, screen and export responses (application/octet-stream). The attach stream itself is GET /ws/attach, framed per schemas/ws-frames.schema.json. A surface lists the targets its principal may see with GET /targets and reads one with GET /targets/{id}, and renders their strings as text. From the vault release (E4) it also carries C7, the vault and device operations (/vault/…, /devices…), and C1's E4 auth and lock operations (/auth/bind, /auth/activity, /auth/lock, /auth/screen-unlock) and the Layer 2a mapping (/profiles/batch); every byte value they carry is padded base64 (device_id base64url), and free text in them (references, labels, device names) is rendered as text. Target writes add createTarget, getTargetDefinition, replaceTarget and deleteTarget for the tsb source. The profile release adds the caller's own profile (GET and PUT /profile) and pictures (/pictures…); a surface renders the blob's keys and values as text."
   },
   "servers": [
     {
@@ -423,6 +423,93 @@
       }
     },
     "schemas": {
+      "RecordingRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "owner",
+          "target_id",
+          "session_type",
+          "start",
+          "end",
+          "end_state",
+          "end_reason",
+          "accounting_state",
+          "proven_initial_size"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "../schemas/common.schema.json#/$defs/id"
+          },
+          "owner": {
+            "$ref": "../schemas/common.schema.json#/$defs/username"
+          },
+          "target_id": {
+            "$ref": "../schemas/common.schema.json#/$defs/id"
+          },
+          "session_type": {
+            "$ref": "../schemas/common.schema.json#/$defs/session_type"
+          },
+          "start": {
+            "$ref": "../schemas/common.schema.json#/$defs/timestamp"
+          },
+          "end": {
+            "$ref": "../schemas/common.schema.json#/$defs/timestamp"
+          },
+          "end_state": {
+            "enum": [
+              "killed",
+              "terminated"
+            ]
+          },
+          "end_reason": {
+            "enum": [
+              "idle",
+              "unattended",
+              "orphan",
+              "owner",
+              "admin",
+              "worker_lost",
+              "target_closed",
+              "connection_lost"
+            ]
+          },
+          "accounting_state": {
+            "enum": [
+              "complete",
+              "unknown_suffix",
+              "unsettled",
+              "outside_scope",
+              "legacy"
+            ]
+          },
+          "proven_initial_size": {
+            "type": "boolean"
+          }
+        },
+        "description": "Closed path-free recording record. Start and end are the connect and disconnect audit timestamps, with their published meanings."
+      },
+      "RecordingList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "recordings"
+        ],
+        "properties": {
+          "recordings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordingRecord"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      },
       "Error": {
         "$ref": "../schemas/error.schema.json"
       },
@@ -516,9 +603,11 @@
                 "vault.admin",
                 "target.edit",
                 "target.private",
-                "account.admin"
+                "account.admin",
+                "recording.input",
+                "recording.export"
               ],
-              "description": "Storage §9: create new sessions; join read-only; join read-write; terminate any session; view target inventory. broker.health (session model §11): see TSB's own health — the operator alerts, GET /alerts — because seeing TSB's internals is itself a permission (External_Study §1.3). It is granted per user like the others; \"superadmin-only\" means only an admin writes policy.yaml, and how roles are defined stays OPEN. A user without it sees only what an alert does to their own sessions. vault.admin (from the vault release, Q6 (a)): administer the vault — store, list and delete org credentials and set their unlock class, create, rescope and revoke grants, list and revoke any principal's devices, and wipe a user's vault. Holding the fleet's credentials is a different power from ending sessions, so session.terminate does not imply it. Granted per user like the others; a core older than this release refuses a file that carries it (V5). target.edit covers create, replace, delete and the definition read in the tsb source; granted by name, never implied by \"*\", which is a target filter. One targets: filter list applies as to every permission. An older core refuses a policy carrying it. target.private grants management of the enabled caller's own targets, private or shared by list, including naming people in their lists, independently of target.edit and target filters. It grants neither session creation nor a credential; the ordinary session filters and session.create still apply. Own-target inventory visibility does not require this permission. An older core refuses a policy carrying it. account.admin (E4b) lists, creates, disables, enables and sets passwords on login accounts, granted per user like vault.admin. No other permission implies it, and no target filter limits these account operations. Every login may change its own password without it. An older core refuses a policy carrying it."
+              "description": "Storage §9: create new sessions; join read-only; join read-write; terminate any session; view target inventory. broker.health (session model §11): see TSB's own health — the operator alerts, GET /alerts — because seeing TSB's internals is itself a permission (External_Study §1.3). It is granted per user like the others; \"superadmin-only\" means only an admin writes policy.yaml, and how roles are defined stays OPEN. A user without it sees only what an alert does to their own sessions. vault.admin (from the vault release, Q6 (a)): administer the vault — store, list and delete org credentials and set their unlock class, create, rescope and revoke grants, list and revoke any principal's devices, and wipe a user's vault. Holding the fleet's credentials is a different power from ending sessions, so session.terminate does not imply it. Granted per user like the others; a core older than this release refuses a file that carries it (V5). target.edit covers create, replace, delete and the definition read in the tsb source; granted by name, never implied by \"*\", which is a target filter. One targets: filter list applies as to every permission. An older core refuses a policy carrying it. target.private grants management of the enabled caller's own targets, private or shared by list, including naming people in their lists, independently of target.edit and target filters. It grants neither session creation nor a credential; the ordinary session filters and session.create still apply. Own-target inventory visibility does not require this permission. An older core refuses a policy carrying it. account.admin (E4b) lists, creates, disables, enables and sets passwords on login accounts, granted per user like vault.admin. No other permission implies it, and no target filter limits these account operations. Every login may change its own password without it. An older core refuses a policy carrying it. recording.input permits input and login frames only on a recording the principal may watch. recording.export is an independent right, subject to the principal’s target filters; it also exposes recorded input and does not require watch or recording.input. The owner has no input exception. An older core refuses either new permission. session.sftp is named in Storage §9 and enters the enum with the files stage."
             },
             "description": "The permission names policy.yaml grants this principal, whatever its target filters. Optional for earlier cores; a core of this release sends it. The login Principal is unchanged."
           }
@@ -3134,9 +3223,11 @@
                 "vault.admin",
                 "target.edit",
                 "target.private",
-                "account.admin"
+                "account.admin",
+                "recording.input",
+                "recording.export"
               ],
-              "description": "Storage §9: create new sessions; join read-only; join read-write; terminate any session; view target inventory. broker.health (session model §11): see TSB's own health — the operator alerts, GET /alerts — because seeing TSB's internals is itself a permission (External_Study §1.3). It is granted per user like the others; \"superadmin-only\" means only an admin writes policy.yaml, and how roles are defined stays OPEN. A user without it sees only what an alert does to their own sessions. vault.admin (from the vault release, Q6 (a)): administer the vault — store, list and delete org credentials and set their unlock class, create, rescope and revoke grants, list and revoke any principal's devices, and wipe a user's vault. Holding the fleet's credentials is a different power from ending sessions, so session.terminate does not imply it. Granted per user like the others; a core older than this release refuses a file that carries it (V5). target.edit covers create, replace, delete and the definition read in the tsb source; granted by name, never implied by \"*\", which is a target filter. One targets: filter list applies as to every permission. An older core refuses a policy carrying it. target.private grants management of the enabled caller's own targets, private or shared by list, including naming people in their lists, independently of target.edit and target filters. It grants neither session creation nor a credential; the ordinary session filters and session.create still apply. Own-target inventory visibility does not require this permission. An older core refuses a policy carrying it. account.admin (E4b) lists, creates, disables, enables and sets passwords on login accounts, granted per user like vault.admin. No other permission implies it, and no target filter limits these account operations. Every login may change its own password without it. An older core refuses a policy carrying it."
+              "description": "Storage §9: create new sessions; join read-only; join read-write; terminate any session; view target inventory. broker.health (session model §11): see TSB's own health — the operator alerts, GET /alerts — because seeing TSB's internals is itself a permission (External_Study §1.3). It is granted per user like the others; \"superadmin-only\" means only an admin writes policy.yaml, and how roles are defined stays OPEN. A user without it sees only what an alert does to their own sessions. vault.admin (from the vault release, Q6 (a)): administer the vault — store, list and delete org credentials and set their unlock class, create, rescope and revoke grants, list and revoke any principal's devices, and wipe a user's vault. Holding the fleet's credentials is a different power from ending sessions, so session.terminate does not imply it. Granted per user like the others; a core older than this release refuses a file that carries it (V5). target.edit covers create, replace, delete and the definition read in the tsb source; granted by name, never implied by \"*\", which is a target filter. One targets: filter list applies as to every permission. An older core refuses a policy carrying it. target.private grants management of the enabled caller's own targets, private or shared by list, including naming people in their lists, independently of target.edit and target filters. It grants neither session creation nor a credential; the ordinary session filters and session.create still apply. Own-target inventory visibility does not require this permission. An older core refuses a policy carrying it. account.admin (E4b) lists, creates, disables, enables and sets passwords on login accounts, granted per user like vault.admin. No other permission implies it, and no target filter limits these account operations. Every login may change its own password without it. An older core refuses a policy carrying it. recording.input permits input and login frames only on a recording the principal may watch. recording.export is an independent right, subject to the principal’s target filters; it also exposes recorded input and does not require watch or recording.input. The owner has no input exception. An older core refuses either new permission. session.sftp is named in Storage §9 and enters the enum with the files stage."
             },
             "description": "The permission names policy.yaml already grants this username, whatever its target filters, as GET /auth/me would report. No block means an empty list; create never grants rights."
           }
@@ -3317,6 +3408,414 @@
     }
   },
   "paths": {
+    "/recordings": {
+      "get": {
+        "operationId": "listRecordings",
+        "summary": "List visible finalized recordings",
+        "parameters": [
+          {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "../schemas/common.schema.json#/$defs/id"
+            },
+            "description": "Filter by target id."
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "../schemas/common.schema.json#/$defs/username"
+            },
+            "description": "Filter by owner."
+          },
+          {
+            "name": "session_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "../schemas/common.schema.json#/$defs/session_type"
+            },
+            "description": "Filter by session type."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "../schemas/common.schema.json#/$defs/timestamp"
+            },
+            "description": "Inclusive start timestamp."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "../schemas/common.schema.json#/$defs/timestamp"
+            },
+            "description": "Exclusive end timestamp."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            },
+            "description": "Maximum number of recordings in a page."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "description": "Opaque continuation cursor."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Visible finalized recordings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "422": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "503": {
+            "description": "recordings_index_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Evaluate visibility against current policy. The from and to filters compare the recording start as instants, inclusive and exclusive respectively. Cursor is opaque and requires limit; order by start then id descending, with the same cursor semantics as session-list rule 9."
+      }
+    },
+    "/recordings/{id}": {
+      "get": {
+        "operationId": "getRecording",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Path-free recording record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingRecord"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "Unknown, invisible, deleted or indeterminate recording: recording_not_found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "recordings_index_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "The recording id is its session id."
+      }
+    },
+    "/recordings/{id}/frames": {
+      "get": {
+        "operationId": "getRecordingFrames",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          },
+          {
+            "name": "from_index",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "../schemas/common.schema.json#/$defs/u64"
+            },
+            "description": "Inclusive starting frame index."
+          },
+          {
+            "name": "to_index",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "../schemas/common.schema.json#/$defs/u64"
+            },
+            "description": "Exclusive ending frame index."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "../schemas/common.schema.json#/$defs/timestamp"
+            },
+            "description": "Inclusive start timestamp."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "../schemas/common.schema.json#/$defs/timestamp"
+            },
+            "description": "Exclusive end timestamp."
+          },
+          {
+            "name": "include_input",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Request input and login frames when permitted."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Binary records ending in a mandatory terminator.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "Unknown, invisible, deleted or indeterminate recording: recording_not_found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "503": {
+            "description": "recordings_index_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Half-open effective-walk range; choose time boundaries or frame indices, never mix them. An omitted lower boundary means the beginning and an omitted upper boundary means the end. Input and login frames are withheld unless requested and permitted. The response uses recording-frames.schema.json x-binary-layout; no terminator means failure."
+      }
+    },
+    "/recordings/{id}/screen": {
+      "get": {
+        "operationId": "getRecordingScreen",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          },
+          {
+            "name": "index",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "../schemas/common.schema.json#/$defs/u64"
+            },
+            "description": "Seek to this frame index."
+          },
+          {
+            "name": "time",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "../schemas/common.schema.json#/$defs/timestamp"
+            },
+            "description": "Seek to the frame mapped from this timestamp."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Attach-prefix bytes; TSB-Frame-Index names the first frame not yet applied.",
+            "headers": {
+              "TSB-Frame-Index": {
+                "required": true,
+                "schema": {
+                  "$ref": "../schemas/common.schema.json#/$defs/u64"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "description": "Unknown, invisible, deleted or indeterminate recording: recording_not_found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "recording_initial_size_unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "recordings_index_unavailable or seek_worker_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Specify exactly one of index and time. Rebuild from the beginning and continue at the named frame index."
+      }
+    },
+    "/recordings/{id}/export": {
+      "get": {
+        "operationId": "exportRecording",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Uncompressed POSIX tar; a missing end-of-archive terminator means failure.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "Watcher lacks matching recording.export permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown, invisible, deleted or indeterminate recording: recording_not_found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "recordings_index_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requires recording.export, independently of watch and recording.input. The bundle contains projected audit lines and the recording metadata."
+      }
+    },
     "/healthz": {
       "get": {
         "operationId": "healthz",

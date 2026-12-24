@@ -56,12 +56,12 @@ Providers:
    the session MUST get 403 `forbidden` (`outputPage`). Fixture: owed.
 
 5\. **Whole frames.** The body MUST be the raw output of whole frames first..last, none split, with last the newest
-   frame the ring holds below `before_seq`. Asked for without `max_bytes`, a page holds at most the page cap.
+   available frame below `before_seq`, from the ring or the live recording. Asked for without `max_bytes`, a page holds at most the page cap.
    `TSB-Page-First-Seq` and `TSB-Page-Last-Seq` MUST name first and last, and MUST be sent only with a body. Every 200
    answer MUST carry `TSB-Page-More`, `TSB-Page-Gap` and `TSB-Page-No-Ground`, each true or false, except the
    no-ground answer, which leaves `TSB-Page-More` out (rule 8). `TSB-Page-More` MUST say whether older output remains:
    false means this core serves nothing older for this session. A client that sends the first seq of one page as the
-   next `before_seq` walks the ring backwards. Fixtures: `C1/output-page`, `C1/output-page-headers` (live, e5).
+   next `before_seq` walks backwards through available history. Fixtures: `C1/output-page`, `C1/output-page-headers` (live, e5).
 
 6\. **Never across a gap.** A page MUST NOT span a gap. When output was lost right before its first byte,
    `TSB-Page-Gap` MUST be true (`outputPage`). Fixture: `C1/output-page-gap` (reference; test owed).
@@ -69,8 +69,7 @@ Providers:
 7\. **Ground start.** A page MUST start at a ground start by the VT's marks. It holds at most `max_bytes`
    unless no ground start lies within. Then it reaches back to the nearest one, bounded by the page cap (`outputPage`;
    `MaxBytes`). A boundary no ground mark covers, other than the one before the session's first frame, MUST NOT be
-   taken as a ground start, so a page never starts there: one after the newest mark, and, after a core restart, one
-   between frames the VT had applied before the restart. The boundary before a session's first frame is a ground
+   taken as a ground start, so a page never starts there: one after the newest mark, or one whose mark was lost on restart, including between previously applied frames. The boundary before a session's first frame is a ground
    start. Fixture: `C1/output-page-ground-start` (reference; test
    owed).
 

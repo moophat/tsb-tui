@@ -1,0 +1,41 @@
+{
+  "seam": "C1",
+  "name": "recording-screen-no-initial-size",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "description": "A finalized recording without a proven initial size refuses seek with 409, including one with later size markers.",
+  "corpus": "withheld",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/recordings/fixture-no-initial-size/screen?index=0"
+        },
+        "expect": {
+          "status": 409,
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "recording_initial_size_unknown"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

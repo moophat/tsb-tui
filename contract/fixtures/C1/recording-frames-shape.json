@@ -1,0 +1,59 @@
+{
+  "seam": "C1",
+  "name": "recording-frames-shape",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U5",
+      "test": "core"
+    }
+  ],
+  "description": "Decoded frames and the mandatory response terminator. This fixture records the required contract behavior for its consumers.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/recording-frames.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "kind": "frame",
+          "index": 2,
+          "sec": 1,
+          "usec": 0,
+          "code": 0,
+          "length": 1,
+          "data_hex": "78"
+        }
+      },
+      {
+        "valid": true,
+        "doc": {
+          "kind": "end",
+          "withheld": true,
+          "empty": false
+        }
+      },
+      {
+        "valid": false,
+        "doc": {
+          "kind": "end",
+          "withheld": true
+        }
+      },
+      {
+        "valid": false,
+        "doc": {
+          "kind": "end",
+          "withheld": true,
+          "empty": false,
+          "extra": 1
+        }
+      }
+    ]
+  }
+}

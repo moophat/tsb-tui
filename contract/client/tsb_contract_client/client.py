@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
+import struct
+import tarfile
 import urllib.parse
 from collections.abc import Iterator
 from typing import Any
@@ -397,6 +400,92 @@ class Client:
             raise ApiError(resp.status, err.get("code"), err.get("message", "unexpected response"))
         headers = {k.lower(): v for k, v in resp.headers if k.lower().startswith("tsb-page-")}
         return resp.body, headers
+
+    def list_recordings(self, *, target: str | None = None, owner: str | None = None,
+                        session_type: str | None = None, start: str | None = None,
+                        end: str | None = None, limit: int | None = None,
+                        cursor: str | None = None) -> dict:
+        """List one page of visible recordings, copying an opaque cursor unchanged."""
+        pairs = [(key, str(value)) for key, value in (
+            ("target", target), ("owner", owner), ("session_type", session_type),
+            ("from", start), ("to", end), ("limit", limit), ("cursor", cursor)) if value is not None]
+        return self._call("GET", "/recordings" + ("?" + urllib.parse.urlencode(pairs) if pairs else ""), expect=200)
+
+    def recording(self, recording_id: str) -> dict:
+        return self._call("GET", f"/recordings/{_segment(recording_id)}", expect=200)
+
+    def _recording_bytes(self, path: str) -> _http.Response:
+        resp = self._http.request("GET", path, accept="application/octet-stream")
+        if resp.status != 200:
+            try:
+                data = resp.json() if resp.body.strip() else {}
+            except ValueError:
+                raise ApiError(resp.status, None, "response body is not JSON") from None
+            err = data.get("error", {}) if isinstance(data, dict) else {}
+            raise ApiError(resp.status, err.get("code"), err.get("message", "unexpected response"))
+        return resp
+
+    def recording_frames(self, recording_id: str, *, from_index: int | None = None,
+                         to_index: int | None = None, start: str | None = None,
+                         end: str | None = None, include_input: bool = False) -> dict:
+        """Read a range, rejecting an incomplete or malformed binary response."""
+        pairs = [(key, str(value)) for key, value in (("from_index", from_index), ("to_index", to_index),
+                                                       ("from", start), ("to", end)) if value is not None]
+        if include_input:
+            pairs.append(("include_input", "true"))
+        path = f"/recordings/{_segment(recording_id)}/frames"
+        if pairs:
+            path += "?" + urllib.parse.urlencode(pairs)
+        data = self._recording_bytes(path).body
+        header = struct.Struct(">BQIIBI")
+        frames, offset = [], 0
+        while offset < len(data):
+            kind = data[offset]
+            if kind == 1:
+                if offset + 2 != len(data) or data[offset + 1] & ~3:
+                    raise ValueError("invalid recording frames terminator")
+                flags = data[offset + 1]
+                return {"frames": frames, "withheld": bool(flags & 1), "empty": bool(flags & 2)}
+            if kind != 0 or len(data) - offset < header.size:
+                raise ValueError("invalid or truncated recording frame")
+            _, index, sec, usec, code, length = header.unpack_from(data, offset)
+            offset += header.size
+            if code > 10 or usec > 999999 or length > len(data) - offset:
+                raise ValueError("invalid or truncated recording frame")
+            frames.append({"index": index, "sec": sec, "usec": usec, "code": code,
+                           "data": data[offset:offset + length]})
+            offset += length
+        raise ValueError("recording frames response has no terminator")
+
+    def recording_screen(self, recording_id: str, *, index: int | None = None,
+                         time: str | None = None) -> tuple[bytes, int]:
+        pairs = [(key, str(value)) for key, value in (("index", index), ("time", time)) if value is not None]
+        path = f"/recordings/{_segment(recording_id)}/screen"
+        if pairs:
+            path += "?" + urllib.parse.urlencode(pairs)
+        resp = self._recording_bytes(path)
+        value = resp.header("TSB-Frame-Index")
+        if value is None or not value.isascii() or not value.isdecimal():
+            raise ValueError("recording screen response has no valid frame index")
+        return resp.body, int(value)
+
+    def export_recording(self, recording_id: str) -> bytes:
+        """Return a complete tar bundle; an unterminated answer is an error."""
+        body = self._recording_bytes(f"/recordings/{_segment(recording_id)}/export").body
+        if len(body) < 1024 or len(body) % 512 or body[-1024:] != bytes(1024):
+            raise ValueError("recording export has no tar end-of-archive blocks")
+        try:
+            with tarfile.open(fileobj=io.BytesIO(body), mode="r:") as archive:
+                for member in archive:
+                    if member.isfile():
+                        stream = archive.extractfile(member)
+                        if stream is None:
+                            raise ValueError("recording export has an unreadable member")
+                        while stream.read(65536):
+                            pass
+        except tarfile.TarError as exc:
+            raise ValueError("recording export is not a complete tar") from exc
+        return body
 
     # -- targets --
 

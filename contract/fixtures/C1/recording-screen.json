@@ -1,0 +1,41 @@
+{
+  "seam": "C1",
+  "name": "recording-screen",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "description": "The prefix is the screen through the frame before the returned continuation index.",
+  "corpus": "withheld",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/recordings/fixture-recording/screen?index=3"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "TSB-Frame-Index": "3"
+          },
+          "binary_body": {
+            "min_bytes": 1
+          }
+        }
+      }
+    ]
+  }
+}

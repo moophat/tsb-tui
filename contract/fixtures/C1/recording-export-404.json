@@ -1,0 +1,41 @@
+{
+  "seam": "C1",
+  "name": "recording-export-404",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "Exporting by a recording id that names no finalized recording is refused with HTTP 404 and the error code recording_not_found.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/recordings/missing/export"
+        },
+        "expect": {
+          "status": 404,
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "recording_not_found"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

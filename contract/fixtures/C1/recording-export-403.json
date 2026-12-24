@@ -1,0 +1,41 @@
+{
+  "seam": "C1",
+  "name": "recording-export-403",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "description": "A watcher who lacks recording.export receives forbidden and no bundle; callers who cannot watch and lack matching export permission receive 404.",
+  "corpus": "withheld",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/recordings/fixture-recording/export"
+        },
+        "expect": {
+          "status": 403,
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "forbidden"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

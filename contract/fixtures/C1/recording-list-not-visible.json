@@ -1,0 +1,58 @@
+{
+  "seam": "C1",
+  "name": "recording-list-not-visible",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "description": "A recording whose owner and target do not grant the principal watch is omitted from the list and returns the same 404 as an unknown id.",
+  "corpus": "withheld",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/recordings"
+        },
+        "expect": {
+          "status": 200,
+          "match": [
+            {
+              "pointer": "/recordings",
+              "none": {
+                "/id": "fixture-private"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/recordings/fixture-private"
+        },
+        "expect": {
+          "status": 404,
+          "match": [
+            {
+              "pointer": "/error/code",
+              "eq": "recording_not_found"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

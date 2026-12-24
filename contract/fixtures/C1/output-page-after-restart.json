@@ -1,0 +1,42 @@
+{
+  "seam": "C1",
+  "name": "output-page-after-restart",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "A stretch whose unsynced ground marks were lost returns no-ground, without claiming end of history.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/sessions/fixture-live/output?before_seq=4"
+        },
+        "expect": {
+          "status": 200,
+          "headers": {
+            "TSB-Page-No-Ground": "true",
+            "TSB-Page-More": null
+          },
+          "binary_body": {
+            "empty": true
+          }
+        }
+      }
+    ]
+  }
+}

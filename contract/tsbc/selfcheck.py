@@ -573,7 +573,10 @@ def compile_published(pattern: str):
 
 OCTET_STREAM = "application/octet-stream"
 # The one operation whose 200 body is octet-stream rather than JSON (C1 decision 3).
-OCTET_STREAM_RESPONSES = frozenset({("GET", "/sessions/{id}/output", "200")})
+OCTET_STREAM_RESPONSES = frozenset({("GET", "/sessions/{id}/output", "200"),
+                                    ("GET", "/recordings/{id}/frames", "200"),
+                                    ("GET", "/recordings/{id}/screen", "200"),
+                                    ("GET", "/recordings/{id}/export", "200")})
 
 
 def admit_octet_stream() -> None:
@@ -619,7 +622,7 @@ def _octet_stream_policy(ctx: Context) -> None:
                 if OCTET_STREAM in body.get("content", {}) and \
                         (method.upper(), template, status) not in OCTET_STREAM_RESPONSES:
                     report.fail(OPENAPI, f"{method.upper()} {template} {status}: application/octet-stream is "
-                                         "admitted only for GET /sessions/{id}/output's 200 response")
+                                         "admitted only for registered binary response operations")
 
 
 def _image_media_policy(ctx: Context) -> None:

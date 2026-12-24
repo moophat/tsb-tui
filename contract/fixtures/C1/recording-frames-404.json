@@ -1,0 +1,35 @@
+{
+  "seam": "C1",
+  "name": "recording-frames-404",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "Recording operation response. This fixture records the required contract behavior for its consumers.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "GET",
+          "path": "/recordings/missing/frames"
+        },
+        "expect": {
+          "status": 404
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "seam": "C1",
+  "name": "recording-frames-gap",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "Frame indices are preserved, withheld input leaves holes, and the range excludes its upper bound.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/recording-range-fixture.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "walk": [
+            {
+              "kind": "frame",
+              "index": 0,
+              "sec": 1767225601,
+              "usec": 0,
+              "code": 0,
+              "length": 6,
+              "data_hex": "6265666f7265"
+            },
+            {
+              "kind": "frame",
+              "index": 1,
+              "sec": 1767225601,
+              "usec": 0,
+              "code": 2,
+              "length": 91,
+              "data_hex": "0d0a5b545342206761703a2031206279746573206c6f73742066726f6d20323032362d30312d30315430303a30303a30302e3030303030305a20746f20323032362d30312d30315430303a30303a30312e3030303030305a5d0d0a"
+            },
+            {
+              "kind": "frame",
+              "index": 2,
+              "sec": 1767225601,
+              "usec": 0,
+              "code": 0,
+              "length": 5,
+              "data_hex": "6166746572"
+            }
+          ],
+          "from_index": 0,
+          "to_index": 3,
+          "include_input": false,
+          "input_permitted": false,
+          "response": [
+            {
+              "kind": "frame",
+              "index": 0,
+              "sec": 1767225601,
+              "usec": 0,
+              "code": 0,
+              "length": 6,
+              "data_hex": "6265666f7265"
+            },
+            {
+              "kind": "frame",
+              "index": 1,
+              "sec": 1767225601,
+              "usec": 0,
+              "code": 2,
+              "length": 91,
+              "data_hex": "0d0a5b545342206761703a2031206279746573206c6f73742066726f6d20323032362d30312d30315430303a30303a30302e3030303030305a20746f20323032362d30312d30315430303a30303a30312e3030303030305a5d0d0a"
+            },
+            {
+              "kind": "frame",
+              "index": 2,
+              "sec": 1767225601,
+              "usec": 0,
+              "code": 0,
+              "length": 5,
+              "data_hex": "6166746572"
+            },
+            {
+              "kind": "end",
+              "withheld": false,
+              "empty": false
+            }
+          ],
+          "replay_audited": false
+        }
+      }
+    ]
+  }
+}

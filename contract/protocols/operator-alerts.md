@@ -38,6 +38,8 @@
 | 14 | — | CO → CO | — | — | the core | A policy change that takes `broker.health` from the principal, or removes the principal, ends the right to the stream. | — | — |
 | 15 | SF-CO | CO → SF | HTTPS | the end of the stream | the core | after step 13 or 23 the core MUST end that login's stream: authorization holds for the stream's life, not only at connect (`C1/alerts-stream` (reference; a core test)) | — | that stream's surface |
 
+At core start, raise `recording_retention_off` while either the configured age or count limit is zero. Clear it at a start where neither is zero. Every surface warns while it is active. Raise the single aggregate `recording_low_disk` alert while either configured recording filesystem is below the free-space threshold; clear it only when every configured filesystem is at or above the threshold. Check it every `heartbeat_interval`. It never deletes anything. Neither kind names a component. Both use the usual audit, stream and startup rebuild rules.
+
 ## Refusals and who is told
 
 **Refusals.** Only step 1 refuses (401, 403). Losing the right mid-stream ends the stream (step 15); the contract

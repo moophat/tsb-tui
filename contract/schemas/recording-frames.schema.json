@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "C1 recording frames response",
+  "description": "Decoded records of a frames response. The byte layout is x-binary-layout. Data records carry effective-walk frame indices; withheld input and login frames leave their indices unused. A response is complete only when the final record is present; a missing final record makes the response fail.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/frame"
+    },
+    {
+      "$ref": "#/$defs/end"
+    }
+  ],
+  "$defs": {
+    "frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "index",
+        "sec",
+        "usec",
+        "code",
+        "length",
+        "data_hex"
+      ],
+      "properties": {
+        "kind": {
+          "const": "frame"
+        },
+        "index": {
+          "$ref": "common.schema.json#/$defs/u64"
+        },
+        "sec": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "usec": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999
+        },
+        "code": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "data_hex": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{2})*$"
+        }
+      },
+      "description": "A recording frame, preserving its code, timestamp and data. Length equals the number of decoded data bytes."
+    },
+    "end": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "withheld",
+        "empty"
+      ],
+      "properties": {
+        "kind": {
+          "const": "end"
+        },
+        "withheld": {
+          "type": "boolean"
+        },
+        "empty": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

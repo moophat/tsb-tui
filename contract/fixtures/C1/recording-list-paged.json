@@ -1,0 +1,131 @@
+{
+  "seam": "C1",
+  "name": "recording-list-paged",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "live",
+  "description": "Two newly finalized visible recordings produce a limit-one page with an opaque continuation; the next page does not repeat the first id.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password",
+      "target_id"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "POST",
+          "path": "/sessions",
+          "body": {
+            "target_id": "${target_id}",
+            "connection": "new",
+            "term": "xterm-256color",
+            "cols": 80,
+            "rows": 24
+          }
+        },
+        "expect": {
+          "status": 201
+        },
+        "save": {
+          "a": "/session/id"
+        }
+      },
+      {
+        "http": {
+          "method": "DELETE",
+          "path": "/sessions/${a}"
+        },
+        "expect": {
+          "status": 204
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/recordings/${a}"
+        },
+        "expect": {
+          "status": 200
+        },
+        "poll": true
+      },
+      {
+        "http": {
+          "method": "POST",
+          "path": "/sessions",
+          "body": {
+            "target_id": "${target_id}",
+            "connection": "new",
+            "term": "xterm-256color",
+            "cols": 80,
+            "rows": 24
+          }
+        },
+        "expect": {
+          "status": 201
+        },
+        "save": {
+          "b": "/session/id"
+        }
+      },
+      {
+        "http": {
+          "method": "DELETE",
+          "path": "/sessions/${b}"
+        },
+        "expect": {
+          "status": 204
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/recordings/${b}"
+        },
+        "expect": {
+          "status": 200
+        },
+        "poll": true
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/recordings?limit=1&target=${target_id}"
+        },
+        "expect": {
+          "status": 200,
+          "match": [
+            {
+              "pointer": "/next_cursor",
+              "present": true
+            }
+          ]
+        },
+        "save": {
+          "cursor": "/next_cursor",
+          "first": "/recordings/0/id"
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/recordings?limit=1&target=${target_id}&cursor=${cursor}"
+        },
+        "expect": {
+          "status": 200,
+          "match": [
+            {
+              "pointer": "/recordings/0/id",
+              "ne": "${first}"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

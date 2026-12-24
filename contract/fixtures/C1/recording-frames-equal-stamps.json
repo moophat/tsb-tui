@@ -1,0 +1,52 @@
+{
+  "seam": "C1",
+  "name": "recording-frames-equal-stamps",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "Time maps to the first qualifying output in file order; the first output maps to index zero.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "schemas/recording-time-fixture.schema.json",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "frames": [
+            {
+              "index": 0,
+              "code": 0,
+              "stamp": 5
+            },
+            {
+              "index": 1,
+              "code": 0,
+              "stamp": 10
+            },
+            {
+              "index": 2,
+              "code": 0,
+              "stamp": 10
+            }
+          ],
+          "queries": [
+            {
+              "time": 10,
+              "index": 1,
+              "empty": false
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

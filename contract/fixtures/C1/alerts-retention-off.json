@@ -1,0 +1,32 @@
+{
+  "seam": "C1",
+  "name": "alerts-retention-off",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "instance",
+  "grade": "reference",
+  "graded_by": [
+    {
+      "unit": "U2",
+      "test": "core"
+    }
+  ],
+  "description": "The active retention-off alert reaches broker.health holders while either retention rule is disabled.",
+  "corpus": "withheld",
+  "case": {
+    "schema": "openapi/tsb.openapi.json#/components/schemas/AlertEvent",
+    "instances": [
+      {
+        "valid": true,
+        "doc": {
+          "alert_id": "a1",
+          "kind": "recording_retention_off",
+          "state": "raised",
+          "at": "2026-12-18T01:00:00Z"
+        }
+      }
+    ]
+  }
+}

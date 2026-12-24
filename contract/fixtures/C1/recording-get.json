@@ -1,0 +1,69 @@
+{
+  "seam": "C1",
+  "name": "recording-get",
+  "mark": {
+    "published": "e4",
+    "required-green": "e5"
+  },
+  "kind": "rest",
+  "grade": "live",
+  "description": "An ended recorded session becomes a path-free recording record with the same id after finalization.",
+  "corpus": "withheld",
+  "case": {
+    "inputs": [
+      "user",
+      "password",
+      "target_id"
+    ],
+    "steps": [
+      {
+        "http": {
+          "method": "POST",
+          "path": "/sessions",
+          "body": {
+            "target_id": "${target_id}",
+            "connection": "new",
+            "term": "xterm-256color",
+            "cols": 80,
+            "rows": 24
+          }
+        },
+        "expect": {
+          "status": 201
+        },
+        "save": {
+          "sid": "/session/id"
+        }
+      },
+      {
+        "http": {
+          "method": "DELETE",
+          "path": "/sessions/${sid}"
+        },
+        "expect": {
+          "status": 204
+        }
+      },
+      {
+        "http": {
+          "method": "GET",
+          "path": "/recordings/${sid}"
+        },
+        "expect": {
+          "status": 200,
+          "match": [
+            {
+              "pointer": "/id",
+              "eq": "${sid}"
+            },
+            {
+              "pointer": "/recording_path",
+              "absent": true
+            }
+          ]
+        },
+        "poll": true
+      }
+    ]
+  }
+}

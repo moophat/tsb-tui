@@ -204,6 +204,7 @@
         "rate_limited",
         "forbidden",
         "session_not_found",
+        "recording_not_found",
         "target_not_found",
         "vendor_template_not_found",
         "import_format_unsupported",
@@ -254,11 +255,26 @@
         "picture_too_large",
         "unsupported_media_type",
         "picture_not_found",
-        "profile_unreadable"
+        "profile_unreadable",
+        "recordings_index_unavailable",
+        "seek_worker_unavailable",
+        "recording_initial_size_unknown"
       ]
     }
   },
   "x-codes": {
+    "recordings_index_unavailable": {
+      "status": 503,
+      "meaning": "The recordings index is unavailable."
+    },
+    "seek_worker_unavailable": {
+      "status": 503,
+      "meaning": "The VT worker dedicated to seek is unavailable."
+    },
+    "recording_initial_size_unknown": {
+      "status": 409,
+      "meaning": "The recording has no proven initial terminal size; replay by range remains available."
+    },
     "profile_version_stale": {
       "status": 409,
       "meaning": "PUT /profile: the request's version is not the stored one. It is null while a blob is stored, or a tag that is no longer current: another write came first, or the file was edited while the core was stopped. Nothing changed. Re-read, apply the change to what was read, and write with the version read."
@@ -317,11 +333,15 @@
     },
     "rate_limited": {
       "status": 429,
-      "meaning": "Too many failed logins; try later. From the vault release it also answers an unlock or a device registration past the principal's passphrase limit (config.yaml vault.unlock_attempts in vault.unlock_window; a correctly signed trusted unlock or regeneration is never refused by it), and a screen-lock re-check past the login's failed-login limit, which it shares with POST /auth/login. From Release B it also answers a prompt-mode create (a device login) past the principal's device logins in progress (config.yaml worker.device_logins_max), with the fixed text \"too many device logins in progress; finish or cancel one\". From E4b also an own password change past the login failed-login limiter."
+      "meaning": "Too many failed logins; try later. From the vault release it also answers an unlock or a device registration past the principal's passphrase limit (config.yaml vault.unlock_attempts in vault.unlock_window; a correctly signed trusted unlock or regeneration is never refused by it), and a screen-lock re-check past the login's failed-login limit, which it shares with POST /auth/login. From Release B it also answers a prompt-mode create (a device login) past the principal's device logins in progress (config.yaml worker.device_logins_max), with the fixed text \"too many device logins in progress; finish or cancel one\". From E4b also an own password change past the login failed-login limiter. A seek or export over its concurrency bound answers rate_limited with fixed text \"too many recordings operations in progress; try again later\"."
     },
     "forbidden": {
       "status": 403,
       "meaning": "The principal can see the object but may not do this to it (Storage §9); or, on POST /auth/login and POST /auth/logout, a browser write from a foreign origin. From the vault release also: the principal lacks the policy.yaml permission vault.admin for a vault administrator's operation. Target writes and the definition read require target.edit; a new definition must match the principal’s targets: filters, and only the tsb source is editable. A browser write from a foreign origin is refused on POST, PUT and DELETE too. From E4b, every account administrator operation requires account.admin, with no write or audit on refusal. Every account write authenticates first, then refuses a foreign Origin before account or request-input reads. The three browser writes PUT /profile, POST /pictures and DELETE /pictures/{id} refuse a foreign Origin after authentication and before request input or stored state."
+    },
+    "recording_not_found": {
+      "status": 404,
+      "meaning": "Unknown, invisible, deleted or indeterminate recording; these cases are indistinguishable."
     },
     "session_not_found": {
       "status": 404,
