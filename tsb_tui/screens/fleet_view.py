@@ -815,6 +815,7 @@ class FleetView(Widget):
         # them; the view never reaches into the screen.
         self.target_records: Callable[[], Mapping[str, Any]] | None = None
         self._model = FleetViewModel((), (), config["sidebar.start_filter"], None, "")
+        self._visit_tabs: tuple[str, ...] = ()  # a tab an explicit action opened for this visit only
         self.tab = TAB_SESSIONS
         self.selected: tuple[str, str] | None = None
         # The targets marked with `space` on the Targets tab: the ones Save a login and Map act on (one batch call).
@@ -867,9 +868,17 @@ class FleetView(Widget):
 
     @property
     def tabs(self) -> tuple[str, ...]:
-        """The tabs shown: Alerts only for a login that has them (DT14)."""
-        return tuple(name for name in self._model.tabs if name in TAB_LABELS
+        """The tabs shown: Alerts only for a login that has them (DT14), and a tab opened for this visit only."""
+        return tuple(name for name in (*self._model.tabs, *self._visit_tabs) if name in TAB_LABELS
                      and (name != TAB_ALERTS or self._model.alert_lines is not None))
+
+    def open_for_visit(self, name: str) -> None:
+        """An explicit action opens its tab even when the saved `fleet_view.tabs` leaves it out: shown after the saved
+        tabs for this visit only, the saved list unchanged (ruled on the #223 review, option (a))."""
+        if name not in self.tabs and name in TAB_LABELS:
+            self._visit_tabs = (*self._visit_tabs, name)
+            self._relayout()
+        self.set_tab(name)
 
     def set_model(self, model: FleetViewModel) -> None:
         # A copy of the model made by `replace` shares the cache dict, so a key that only moves the selection
@@ -1019,7 +1028,8 @@ class FleetView(Widget):
         self._relayout()
 
     def reset(self) -> None:
-        """Opened afresh: the sessions tab, no filter, the first row, the top."""
+        """Opened afresh: the sessions tab, no filter, the first row, the top; a tab opened for the last visit goes."""
+        self._visit_tabs = ()
         self.tab = TAB_SESSIONS
         self.filter_text = ""
         self.editing = False

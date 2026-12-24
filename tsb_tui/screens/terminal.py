@@ -839,7 +839,7 @@ class TerminalScreen(Screen):
     def _view_has_keys(self) -> bool:
         return self.view_open and self.fleet_view is not None and self.fleet_view.has_focus
 
-    def open_fleet_view(self, tab: str | None = None) -> None:
+    def open_fleet_view(self, tab: str | None = None, *, for_visit: bool = False) -> None:
         """Show the full view over the canvas, the rail beside it (mockup F1). Opening it asks no session for
         anything (D44); the sidebar, if it was open, steps back to the rail and returns when the view closes."""
         view = self.fleet_view
@@ -849,7 +849,7 @@ class TerminalScreen(Screen):
             self.close_replay(back=False)  # another full view closes the replay (P2)
         if self.view_open:
             if tab is not None:
-                view.set_tab(tab)
+                view.open_for_visit(tab) if for_visit else view.set_tab(tab)
             view.focus()
             self.refresh_status()
             return
@@ -868,7 +868,7 @@ class TerminalScreen(Screen):
         self._sync_fleet_widgets()  # the model must be set before `set_tab` below: the tabs come from it
         self._refresh_fleet()
         if tab is not None:
-            view.set_tab(tab)
+            view.open_for_visit(tab) if for_visit else view.set_tab(tab)
         view.focus()
         self.refresh_status()
 
@@ -897,8 +897,9 @@ class TerminalScreen(Screen):
         return self.replay_open and self.replay_view is not None and self.replay_view.has_focus
 
     def do_recordings(self) -> None:
-        """`^\\ P`: the Recordings tab of the full view (P1; `P`, not `p`, which the Targets tab's Map… holds)."""
-        self.open_fleet_view(tab=TAB_RECORDINGS)
+        """`^\\ P`: the Recordings tab of the full view (P1; `P`, not `p`, which the Targets tab's Map… holds), even when
+        the saved `fleet_view.tabs` leaves it out: then it is shown for this visit."""
+        self.open_fleet_view(tab=TAB_RECORDINGS, for_visit=True)
 
     def _loaded_targets(self) -> dict[str, Mapping[str, Any]]:
         """The targets the TUI has loaded: those held before the full view emptied the model, overlaid by what the model
@@ -995,7 +996,7 @@ class TerminalScreen(Screen):
         origin, self._replay_origin = self._replay_origin, None
         if back and origin == "recordings":
             self._recordings_keep = True
-            self.open_fleet_view(tab=TAB_RECORDINGS)
+            self.open_fleet_view(tab=TAB_RECORDINGS, for_visit=True)  # back where it was opened (P2), shown or not
             if self.fleet_view is not None:
                 self.fleet_view.recording_query = self.recordings.query_text
                 self.fleet_view.selected = (GROUP_RECORDINGS, opened)

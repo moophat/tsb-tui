@@ -550,3 +550,25 @@ def test_only_the_newest_permission_refresh_of_a_login_is_applied(serve, wait_un
             await older
             assert app.permissions == frozenset() and screen.replay_view.permissions == frozenset()
     asyncio.run(check())
+
+
+def test_recordings_opens_for_this_visit_when_the_saved_tabs_leave_it_out(serve, wait_until):
+    """Ruled on the #223 review (option (a)): an explicit action is never a silent no-op. With a saved
+    `fleet_view.tabs` that omits Recordings, `^\\ P` opens the tab anyway, for this visit only: the next opening of
+    the full view shows the saved tabs, and the saved list is not rewritten."""
+    from tsb_tui.config import load
+
+    async def check():
+        _, url = serve()
+        cfg = load(overrides=["fleet_view.tabs=sessions,targets,alerts"])
+        app = TsbTuiApp(url, cfg=cfg)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_tab(app, pilot, wait_until)
+            assert TAB_RECORDINGS in screen.fleet_view.tabs
+            screen.close_fleet_view()
+            await pilot.pause()
+            screen.open_fleet_view()
+            await pilot.pause()
+            assert TAB_RECORDINGS not in screen.fleet_view.tabs and screen.fleet_view.tab != TAB_RECORDINGS
+            assert list(app.cfg["fleet_view.tabs"]) == ["sessions", "targets", "alerts"]
+    asyncio.run(check())
