@@ -482,6 +482,9 @@ class TerminalScreen(Screen):
         # The Targets tab's inventory, its query's refusal, whether a next page is on its way, and the timer that
         # reads it again while the tab is shown.
         self.targets = TargetsModel()
+        # The targets loaded before the full view last emptied the model: the Recordings tab, `target:` and the
+        # replay's title name targets from them, overlaid by what has loaded since (P21, M2; ruled 12-24).
+        self._known_targets: dict[str, Mapping[str, Any]] = {}
         self._targets_query_error = ""
         self._target_select: str | None = None
         # The page request in flight: its generation and cursor. Only its own reply may clear it or append.
@@ -852,6 +855,8 @@ class TerminalScreen(Screen):
         self._sidebar_before_view = (self.sidebar_open, self._sidebar_has_keys())
         if self.sidebar_open:
             self.close_sidebar()
+        if self.targets.fetched:
+            self._known_targets = dict(self.targets.records)  # what the model held, before it is emptied
         self.targets.reset()
         self._targets_query_error = ""
         self._targets_page = None
@@ -893,9 +898,14 @@ class TerminalScreen(Screen):
         """`^\\ P`: the Recordings tab of the full view (P1; `P`, not `p`, which the Targets tab's Map… holds)."""
         self.open_fleet_view(tab=TAB_RECORDINGS)
 
+    def _loaded_targets(self) -> dict[str, Mapping[str, Any]]:
+        """The targets the TUI has loaded: those held before the full view emptied the model, overlaid by what the model
+        holds now. No request is sent for them (P21, M2)."""
+        return {**self._known_targets, **self.targets.records}
+
     def _target_names(self) -> dict[str, str]:
-        """The target names the TUI's targets model already knows; no request is sent for them (P21)."""
-        return {tid: str(record.get("name") or tid) for tid, record in self.targets.records.items()}
+        """The target names the TUI already knows; no request is sent for them (P21)."""
+        return {tid: str(record.get("name") or tid) for tid, record in self._loaded_targets().items()}
 
     def replay_session(self, session_id: str, *, origin: str | None) -> None:
         """`⏎ Replay` on an ended row (P29): a session's id is its recording's id, so ask TSB for that record first."""
@@ -1046,7 +1056,7 @@ class TerminalScreen(Screen):
         else:
             text = listing.query_text if text is None else text
             try:
-                query = REC.parse_query(text, self.targets.records, me=self.app.username, mine=self._recordings_mine)
+                query = REC.parse_query(text, self._loaded_targets(), me=self.app.username, mine=self._recordings_mine)
             except REC.QueryError as exc:
                 listing.query_error = str(exc)  # refused before anything is sent (P21, M2)
                 self._mark_fleet_dirty()

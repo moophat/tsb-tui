@@ -357,3 +357,30 @@ def test_after_a_refusal_r_sends_nothing(serve, wait_until, screen_text, monkeyp
             await pilot.pause()
             assert len(sent) == 1 and "r retry" not in screen_text(app)
     asyncio.run(check())
+
+
+def test_target_names_loaded_before_the_full_view_opened_still_name_the_recordings(serve, wait_until, screen_text):
+    """P21 and M2, as ruled 12-24: the full view empties the shared targets model when it opens; the Recordings tab,
+    `target:` and the replay's title keep the names loaded before, and send nothing for them."""
+    async def check():
+        server, url = serve()
+        server.targets["g-40"] = {**_serve.TARGETS["normal"], "id": "g-40", "name": "rtr-core-01"}
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await fixture_login(app, pilot)
+            await wait_until(pilot, lambda: "g-40" in screen.targets.records, "the targets, loaded at login")
+            await pilot.press(LEADER, "P")
+            await wait_until(pilot, lambda: screen.view_open and screen.recordings.loaded, "the Recordings tab")
+            assert not screen.targets.records  # the full view emptied the shared model, as it does
+            targets_read = len([1 for method, path, _ in server.requests if path.startswith("/targets")])
+            rows, record = screen._recording_model()["recordings"], screen.recordings.record("fixture-recording")
+            assert {row.target for row in rows} == {"fixture target"} and "fixture target" in screen_text(app)
+            screen._fetch_recordings("target:rtr-core-01")
+            await wait_until(pilot, lambda: any("target=g-40" in path for path in recording_requests(server)),
+                             "the name, sent as its id")
+            screen.open_replay(record, origin="recordings")
+            await wait_until(pilot, lambda: screen.replay_open, "the replay view")
+            await pilot.pause()
+            assert "fixture target" in str(screen.query_one("#canvases").border_title or "")
+            assert len([1 for method, path, _ in server.requests if path.startswith("/targets")]) == targets_read
+    asyncio.run(check())
