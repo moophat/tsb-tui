@@ -1,0 +1,227 @@
+"""The transport row against the replay design's mockups (revision 2, §1.4, §1.5, §3.11; M4, M5, N1 to N4)."""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from tsb_tui.model import replay as R
+from tsb_tui.widgets.transport_row import TransportState, plain, transport_pieces
+
+
+@pytest.fixture(autouse=True)
+def saigon(monkeypatch):
+    monkeypatch.setenv("TZ", "Asia/Ho_Chi_Minh")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def us(text: str) -> int:
+    return R.to_stamp_us(R.parse_timestamp(text))
+
+
+START, END = us("2026-12-10T07:02:07Z"), us("2026-12-10T07:31:40Z")  # 14:02:07 to 14:31:40 local, 29:33 long
+
+
+def state(**kwargs) -> TransportState:
+    base = {"playing": True, "at_end": False, "speed": 1.0, "clock_us": us("2026-12-10T07:14:40Z"), "start_us": START,
+            "end_us": END, "position": 4812, "size": (132, 40), "size_known": True, "input_word": "withheld",
+            "withheld_count": 3}
+    base.update(kwargs)
+    return TransportState(**base)
+
+
+def test_the_wide_row_shows_every_part_in_order():
+    row = plain(transport_pieces(state(gap_stamps=(us("2026-12-10T07:14:38Z"),)), 156, window_width=160))
+    assert row.startswith(" ▶ playing ×1   14:14:40   ▕")
+    assert row.endswith("▏   +12:33 of 29:33   at frame 4 812   132×40   input withheld · 3 frames")
+    timeline = row[row.index("▕") + 1:row.index("▏")]
+    assert "╳" in timeline and set(timeline) <= {"█", "░", "╳"} and len(row) <= 156
+
+
+def test_at_80_columns_the_row_compacts_in_the_designs_order():
+    # M5: the word goes, the timeline is at 10 cells, the frame drops, the size stays; N3: no count.
+    row = plain(transport_pieces(state(playing=False), 76, window_width=80))
+    assert row == " ▮▮ ×1   14:14:40   ▕████░░░░░░▏   +12:33/29:33   132×40   input withheld"
+
+
+def test_on_a_phone_with_input_on_the_input_word_drops_first():
+    phone = state(clock_us=us("2026-12-10T07:02:33Z"), size=(80, 24), input_word="on")
+    row = plain(transport_pieces(phone, 61, window_width=65))
+    assert row.startswith(" ▶ ×1   14:02:33   ▕░░░░░░░░░░▏")
+    assert "input on" not in row and "at frame" not in row and "80×24" in row and "+0:26/29:33" in row
+
+
+def test_input_withheld_never_drops_however_narrow():
+    row = plain(transport_pieces(state(), 40, window_width=44))
+    assert row.endswith("input withheld")
+
+
+def test_after_an_index_seek_with_no_output_the_clock_and_head_are_unknown():
+    # M4, N1: `--:--:--`, `--:--`, and a `┄` timeline that keeps its gap marks.
+    row = plain(transport_pieces(state(playing=False, clock_us=None, gap_stamps=(us("2026-12-10T07:14:38Z"),)), 156,
+                                 window_width=160))
+    assert "--:--:--" in row and "+--:-- of 29:33" in row
+    timeline = row[row.index("▕") + 1:row.index("▏")]
+    assert set(timeline) == {"┄", "╳"}
+
+
+def test_the_interim_scan_says_why_it_waits():
+    row = plain(transport_pieces(state(going="14:20:00", scanning=(5248, 6911)), 156, window_width=160))
+    assert row.startswith(" ◐ going to 14:20:00 · reading frames 5 248 to 6 911 to learn the screen's size   ▕")
+
+
+def test_a_long_silence_is_said_while_it_waits():
+    row = plain(transport_pieces(state(speed=4.0, idle=2472.0), 156, window_width=160))
+    assert "14:14:40 · idle 41 m 12 s shortened to 5 s" in row
+
+
+def test_the_end_and_a_recording_without_a_proven_size():
+    end = plain(transport_pieces(state(at_end=True, end_text="killed (idle) at 14:31:40"), 156, window_width=160))
+    assert end.startswith(" ■ end · killed (idle) at 14:31:40   ▕") and end.endswith("Space plays it again")
+    assumed = plain(transport_pieces(state(size=(80, 24), size_known=False, input_word=None), 156, window_width=160))
+    assert assumed.endswith("size not recorded before the first output: shown at 80×24")
+    narrow = plain(transport_pieces(state(size=(80, 24), size_known=False, input_word=None), 76, window_width=80))
+    assert narrow.endswith("80×24 assumed")
+
+
+def test_a_failure_takes_the_place_of_the_timeline_with_its_way_on():
+    stopped = plain(transport_pieces(state(notice="TSB's answer for frames 5 120 to 5 248 broke off before its end "
+                                           "record; nothing from it is shown", notice_stopped=True, notice_retry=True),
+                                     156, window_width=160))
+    assert stopped.startswith(" ■ stopped · TSB's answer for frames 5 120 to 5 248 broke off")
+    assert stopped.endswith("r Retry") and "▕" not in stopped
+    permanent = plain(transport_pieces(state(notice="TSB sent a size marker this TUI cannot read at frame 5 133; "
+                                             "nothing from frames 5 120 to 5 248 is shown", notice_stopped=True,
+                                             notice_back=True), 156, window_width=160))
+    assert permanent.endswith("Esc Back") and "Retry" not in permanent
+    kept = plain(transport_pieces(state(playing=False, notice="TSB is running too many recording operations (rate "
+                                        "limited); what is shown stays · try again shortly"), 156, window_width=160))
+    assert kept.startswith(" ▮▮ paused ×1 · TSB is running too many recording operations")
+
+
+def test_the_speed_takes_its_own_click_and_the_play_state_another():
+    """§6.3: a click on `▶` or `▮▮` plays or pauses; a click on the speed (`×1`) steps it (P10)."""
+    for kwargs in ({}, {"playing": False}, {"notice": "TSB is running too many recording operations", "speed": 4.0}):
+        for width, window in ((156, 160), (76, 80)):
+            pieces = transport_pieces(state(**kwargs), width, window_width=window)
+            speeds = [piece for piece in pieces if piece.text.strip().startswith("×")]
+            states = [piece for piece in pieces if piece.text.lstrip().startswith(("▶", "▮▮"))]
+            assert [piece.command for piece in speeds] == ["speed"], (kwargs, window)
+            assert [piece.command for piece in states] == ["toggle"] and "×" not in states[0].text, (kwargs, window)
+
+
+def test_at_the_end_the_timeline_is_full_and_the_elapsed_time_is_the_length():
+    """The designer's D4, ruled: at the end state the timeline fills to the end, as §3.11's end row draws it; the
+    elapsed time follows the head (§3.5), so it reads the length. A gap read keeps its mark."""
+    gap = us("2026-12-10T07:14:38Z")
+    end = transport_pieces(state(at_end=True, end_text="killed (idle) at 14:31:40", clock_us=START, gap_stamps=(gap,)),
+                           156, window_width=160)
+    row = plain(end)
+    timeline = row[row.index("▕") + 1:row.index("▏")]
+    assert set(timeline) == {"█", "╳"} and timeline.count("╳") == 1
+    assert "+29:33 of 29:33" in row
+    narrow = plain(transport_pieces(state(at_end=True, clock_us=START), 76, window_width=80))
+    assert "▕██████████▏" in narrow and "+29:33/29:33" in narrow
+
+
+def test_the_row_draws_each_timeline_part_in_its_theme_role(tmp_path):
+    """P31 (the designer's D2): `╳` in `warn`, the part not yet played in `border`, the part played in `steel`; the
+    rest of the row in `text`. The roles must reach the drawn text, not stop at the pieces."""
+    from rich.console import Console
+
+    from tsb_tui.config import load
+    from tsb_tui.theme import role_colours
+    from tsb_tui.widgets.transport_row import TransportRow
+
+    cfg = load(config_file=tmp_path / "missing", environ={}, overrides=[])
+    roles = role_colours(cfg)
+    row = TransportRow(cfg)
+    row.show(transport_pieces(state(gap_stamps=(us("2026-12-10T07:20:00Z"),)), 156, window_width=160))
+    colours = {}
+    for segment in row.render().render(Console(width=200, color_system="truecolor")):
+        for char in segment.text:
+            colours.setdefault(char, set()).add(segment.style.color.triplet.hex if segment.style.color else None)
+    assert colours["╳"] == {roles["warn"]}
+    assert colours["░"] == {roles["border"]}
+    assert colours["█"] == {roles["steel"]}
+    assert colours["▶"] == {roles["text"]}
+
+
+# -- the designer's second check (rulings of 15:45): narrow failure sentences, the idle note, colours --
+
+FAILURE_503 = "TSB cannot read recordings now (its index is unavailable); what is shown stays"
+
+
+def notice_state(**kwargs):
+    base = {"playing": False, "notice": FAILURE_503, "notice_retry": True}
+    base.update(kwargs)
+    return state(**base)
+
+
+@pytest.mark.parametrize("width,window", [(76, 80), (61, 65), (40, 44)])
+def test_a_failure_sentence_too_long_for_the_row_is_cut_at_a_word_and_keeps_its_action(width, window):
+    """Ruling (a): cut at a word boundary, end with `…`, never mid-word; the way on stays on the row."""
+    row = plain(transport_pieces(notice_state(), width, window_width=window))
+    assert len(row) <= width, row
+    assert row.endswith("…   r Retry"), row
+    sentence = row[row.index(" · ") + 3:row.index("…")]
+    assert FAILURE_503.startswith(sentence) and FAILURE_503[len(sentence)] == " ", sentence  # whole words only
+    stopped = plain(transport_pieces(notice_state(notice_stopped=True, notice_retry=False, notice_back=True,
+                                                  notice="this recording is no longer available to you (deleted, "
+                                                  "or no longer visible)"), width, window_width=window))
+    assert stopped.endswith("…   Esc Back") and len(stopped) <= width, stopped
+
+
+def test_a_failure_sentence_that_fits_is_never_cut():
+    row = plain(transport_pieces(notice_state(), 156, window_width=160))
+    assert row.endswith(FAILURE_503 + "   r Retry") and "…" not in row
+
+
+def test_failure_and_refusal_sentences_are_danger_except_the_409_fallback():
+    """Ruling (c): P31's `danger` for every failure or refusal sentence, the 503 included; the 409 sentence, which
+    says what play does next, stays `text`."""
+    def sentence_role(**kwargs):
+        pieces = transport_pieces(notice_state(**kwargs), 156, window_width=160)
+        (role,) = {p.role for p in pieces if p.text and kwargs.get("notice", FAILURE_503).startswith(p.text.rstrip("…"))
+                   and len(p.text) > 10}
+        return role
+    assert sentence_role() == "danger"
+    assert sentence_role(notice_stopped=True) == "danger"
+    assert sentence_role(notice="TSB is running too many recording operations (rate limited); what is shown stays",
+                         notice_retry=False) == "danger"
+    assert sentence_role(notice="seek is not available for this recording (it has no proven initial size): playing "
+                         "from the start", notice_retry=False, notice_fallback=True, playing=True) == "text"
+
+
+def test_on_a_narrow_row_the_idle_note_takes_its_short_form_and_the_timeline_stays():
+    """Ruling (b): at 80 columns or fewer the note reads `idle 6 s → 5 s`; the timeline only shrinks."""
+    for width, window in ((76, 80), (61, 65)):
+        row = plain(transport_pieces(state(idle=6.5, input_word=None), width, window_width=window))
+        assert "· idle 6 s → 5 s" in row and "shortened" not in row, row
+        assert "▕" in row and "▏" in row and len(row[row.index("▕"):row.index("▏") + 1]) == 12, row
+        assert len(row) <= width, row
+    wide = plain(transport_pieces(state(idle=2472.0), 156, window_width=160))
+    assert "· idle 41 m 12 s shortened to 5 s" in wide
+
+
+def test_when_even_the_short_idle_note_does_not_fit_it_drops_and_the_timeline_stays():
+    row = plain(transport_pieces(state(idle=2472.0, input_word="withheld"), 50, window_width=54))
+    assert "idle" not in row and "▕" in row and "input withheld" in row, row
+    assert len(row) <= 50, row
+
+
+def test_in_the_ascii_set_the_idle_notes_arrow_is_laid_out_as_it_is_drawn():
+    """The ASCII set draws the short note's `→` as `->`, two cells: the row is laid out with `->`, so it fits its
+    width as drawn and a click lands on the cell shown."""
+    from tsb_tui import glyphs
+
+    for width in range(50, 81):
+        row = plain(transport_pieces(state(idle=6.5, input_word=None), width, window_width=width + 4,
+                                     glyph_set=glyphs.ASCII))
+        shown = glyphs.render_role(row, glyphs.ASCII, "replay")
+        assert len(shown) <= width, (width, shown)
+        assert "→" not in row and len(shown) == len(row), (width, row)  # what is clicked is what is drawn

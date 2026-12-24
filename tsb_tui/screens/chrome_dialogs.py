@@ -81,7 +81,7 @@ SCROLL_KEYS = (
     ("Esc", "clear the selection, then back to the live screen; any other key is dropped; no typed key, paste, mouse or focus report reaches the session meanwhile"),
 )
 DIALOG_SCOPES = {A.SCOPE_WHO: "In Who's here", A.SCOPE_SIZE: "In Size",
-                  A.SCOPE_THEME: "In Theme picker"}
+                  A.SCOPE_THEME: "In Theme picker", A.SCOPE_REPLAY: "In the replay view"}
 
 
 class _Dialog(ModalScreen[Any]):
@@ -325,10 +325,10 @@ def keys_lines(cfg: Any, facts: A.Facts | None = None) -> list[str]:
                 leader if action.id == "menu" else "—")
             lines.append(f"  {key:<8} {action.label:<24} {action.description}")
     for scope, name in DIALOG_SCOPES.items():
-        entries = [a for a in A.ACTIONS if a.scope == scope and a.key]
+        entries = [a for a in A.ACTIONS if a.scope == scope and a.key and A.permitted(a, facts or A.Facts(None))]
         if entries:
             lines.append(f"{name} (while it is open)")
-            lines += [f"  {a.key:<8} {a.label:<24} {a.description}" for a in entries]
+            lines += [f"  {a.direct_key or a.key:<8} {a.label:<24} {a.description}" for a in entries]
     for title, entries in (("In the side panel", SIDEBAR_KEYS), ("In the full view", FLEET_VIEW_KEYS),
                            ("In Pan", PAN_KEYS), ("In the scroll view", SCROLL_KEYS)):
         lines.append(title)

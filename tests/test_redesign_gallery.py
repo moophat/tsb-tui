@@ -181,6 +181,12 @@ def _assert_declared_state(app, entry: dict) -> None:
             assert screen.fleet_view.tab == "alerts", (
                 f"Entry {entry_id}: state 'fleet-alerts' expected alerts tab, got {screen.fleet_view.tab!r}"
             )
+        elif state == "recordings":
+            assert screen.view_open and screen.fleet_view.tab == "recordings", (
+                f"Entry {entry_id}: state 'recordings' expected the Recordings tab of the full view")
+            assert screen.recordings.loaded, f"Entry {entry_id}: the recordings were not loaded"
+        elif state == "replay":
+            assert screen.replay_open and not screen.view_open, f"Entry {entry_id}: state 'replay' expected the replay view"
         else:
             raise AssertionError(f"Entry {entry_id}: unexpected state {state!r} for TerminalScreen")
     elif screen_class == "TextScreen":
@@ -211,6 +217,9 @@ def _assert_declared_state(app, entry: dict) -> None:
         assert state == "viewer"
     elif screen_class == "SearchPrompt":
         assert state == "prompt-bar"
+    elif screen_class in ("GoToDialog", "InputConsentDialog", "NotShellNotice"):
+        assert state == "prompt", f"Entry {entry_id}: unexpected state {state!r} for {screen_class}"
+        assert screen._terminal.replay_view is not None
     elif screen_class == "TargetImportScreen":
         assert screen.view == state, f"Entry {entry_id}: expected the {state!r} view, got {screen.view!r}"
 
@@ -332,6 +341,14 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
                 return status, headers, answer
 
             _serve_app.import_http = import_http
+        if entry_id == "replay-not-shell":
+            # The second row is a recording of another session type (P22): its notice opens before it plays.
+            from tsbc._serve_recording import RecordingMixin
+
+            def other_type(item):
+                record = RecordingMixin._recording_record(item)
+                return {**record, "session_type": "exec"} if record["id"] == "fixture-no-initial-size" else record
+            _serve_app._recording_record = other_type
         if entry_id == "confirm-remove-peer":
             _serve_app.after_attach = [
                 {"t": "clients", "v": 1, "clients": [
@@ -384,7 +401,9 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
         app.animation_level = "none"
         seen_ts = datetime.fromisoformat(_serve.SEEN).timestamp()
         monkeypatch.setattr(app, "wall_clock", lambda: seen_ts + 38 * 86400 + 43200)
-        if entry_id == "text-screen-about":
+        if entry_id in ("text-screen-about", "text-screen-settings"):
+            # The library's path is the checkout's (TSB_TUI_TERM_LIBRARY): the pictures pin it, so they read the same
+            # wherever the repository is checked out.
             app.cfg.set_runtime("term.library", "vendor/libghostty-vt/libghostty-vt.so")
         monkeypatch.setattr("tsb_tui.app.library_path", lambda cfg: Path("vendor/libghostty-vt/libghostty-vt.so"))
         # About names the installed package's version: a checkout that was never pip-installed says "not installed
@@ -525,6 +544,11 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
 
             # Assert state on screen object
             _assert_declared_state(app, entry)
+            if screen_class == "TextScreen":
+                # A picture never depends on where the repository is checked out: a path that wraps differently
+                # moves the scrollbar thumb (text-screen-settings at 80x24 failed on CI's /work checkout, #223).
+                body = str(app.screen.query_one("#text-body").render())
+                assert str(Path.cwd()) not in body, f"Entry {entry_id} shows the checkout's path"
 
             # Assert content: every text the entry declares must appear on screen
             rendered = screen_text(app)

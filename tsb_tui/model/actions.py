@@ -27,14 +27,17 @@ SCOPE_SESSION = "session"
 SCOPE_WHO = "who"
 SCOPE_SIZE = "size"
 SCOPE_THEME = "theme"
-SCOPES = (SCOPE_SESSION, SCOPE_WHO, SCOPE_SIZE, SCOPE_THEME)
+SCOPE_REPLAY = "replay"
+SCOPES = (SCOPE_SESSION, SCOPE_WHO, SCOPE_SIZE, SCOPE_THEME, SCOPE_REPLAY)
 
 GROUP_SESSION = "This session"
 GROUP_FLEET = "Targets and sessions"
 GROUP_VIEW = "View"
 GROUP_SETTINGS = "Settings and help"
+# The replay view's actions head the Menu while the view is in front (the replay design, §6.2), and only then.
+GROUP_RECORDING = "This recording"
 # The Menu's groups, in the order the design lists them (§2.4).
-GROUPS = (GROUP_SESSION, GROUP_FLEET, GROUP_VIEW, GROUP_SETTINGS)
+GROUPS = (GROUP_RECORDING, GROUP_SESSION, GROUP_FLEET, GROUP_VIEW, GROUP_SETTINGS)
 
 # Detach runs on this key from the canvas and from the lists, without the leader (the Menu keeps a Detach item).
 DETACH_KEY = "ctrl+right_square_bracket"
@@ -72,6 +75,21 @@ class Facts:
     alternate_screen: bool = False  # the session in front is on its alternate screen (no scrollback there)
     permissions: frozenset[str] = frozenset()
     target_type: str | None = None  # the type of the session in front's target, as the inventory knows it
+    replay: ReplayFacts | None = None  # the replay view in front, or None
+
+
+@dataclass(frozen=True)
+class ReplayFacts:
+    """What the replay view's actions read (the replay design, §6.1, §6.2)."""
+
+    playing: bool = False
+    at_end: bool = False
+    permanent: str | None = None  # why nothing more may be sent (H3), or None
+    seek_refused: bool = False  # TSB answered 409: jumps rebuild from frames
+    retry: bool = False  # a failure `r` can send again
+    panned: bool = False  # the grid is larger than the canvas
+    input_on: bool = False
+    at_start: bool = True  # the next frame not yet applied is frame 0
 
 
 Blocked = Callable[[Facts], "str | None"]
@@ -239,6 +257,55 @@ def _take_back_blocked(facts: Facts) -> str | None:
     return _take_blocked(facts)
 
 
+def _replay_jump(facts: Facts) -> str | None:
+    replay = facts.replay
+    if replay is None:
+        return "no recording is open"
+    return replay.permanent
+
+
+def _replay_step_back(facts: Facts) -> str | None:
+    if (why := _replay_jump(facts)) is not None:
+        return why
+    return "at the first frame" if facts.replay.at_start else None
+
+
+def _replay_step_forward(facts: Facts) -> str | None:
+    if (why := _replay_jump(facts)) is not None:
+        return why
+    if facts.replay.playing:
+        return "pause first"
+    return "at the end" if facts.replay.at_end else None
+
+
+def _replay_percent(facts: Facts) -> str | None:
+    if (why := _replay_jump(facts)) is not None:
+        return why
+    return "press 0 to 9 in the view: 0 is the start, 9 is 90 %"
+
+
+def _replay_play(facts: Facts) -> str | None:
+    if facts.replay is None:
+        return "no recording is open"
+    return facts.replay.permanent
+
+
+def _replay_retry(facts: Facts) -> str | None:
+    if facts.replay is None:
+        return "no recording is open"
+    return None if facts.replay.retry else "nothing to retry"
+
+
+def _replay_pan(facts: Facts) -> str | None:
+    if facts.replay is None:
+        return "no recording is open"
+    return None if facts.replay.panned else "the whole recording is in view"
+
+
+def _replay_open(facts: Facts) -> str | None:
+    return None if facts.replay is not None else "no recording is open"
+
+
 def _ask_size_blocked(facts: Facts) -> str | None:
     if (why := _attached(facts)) is not None:
         return why
@@ -287,6 +354,8 @@ ACTIONS: tuple[Action, ...] = (
            SCOPE_SESSION, None, _another_open),
     Action("target_import", "Import targets…", "from a Tabby, SecureCRT, MobaXterm or YAML export: preview, then write",
            "I", GROUP_FLEET, SCOPE_SESSION, None, _always, permission=TARGET_WRITE_RIGHTS),
+    Action("recordings", "Recordings…", "finalized recordings you may watch: list and replay", "P", GROUP_FLEET,
+           SCOPE_SESSION, None, _always),
     Action("target_import_resume", "Resume import…", "finish an import by its ID", None, GROUP_FLEET,
            SCOPE_SESSION, None, _always, permission=TARGET_WRITE_RIGHTS),
     Action("event_log", "Event log", "what this session's frames told this client, newest last", "h",
@@ -332,6 +401,38 @@ ACTIONS: tuple[Action, ...] = (
            "Save", _always, in_menu=False),
     Action("theme_cancel", "Cancel", "put back what was in use", "Esc", GROUP_SESSION, SCOPE_THEME,
            "put back", _always, in_menu=False),
+    # The replay view's keys (the replay design, §6.1): plain keys while the view has them, nothing sent to any session.
+    # `key` is the Textual key name the view reads; `direct_key` is how the Menu prints it.
+    Action("replay_play", "Play / Pause", "play or pause; at the end, play it again from the start", "space",
+           GROUP_RECORDING, SCOPE_REPLAY, "Pause", _replay_play, direct_key="Space", in_menu=False),
+    Action("replay_slower", "Slower", "the next slower speed, down to ×¼", "<", GROUP_RECORDING, SCOPE_REPLAY,
+           "Speed", _replay_open, direct_key="<", in_menu=False),
+    Action("replay_faster", "Faster", "the next faster speed, up to ×16", ">", GROUP_RECORDING, SCOPE_REPLAY,
+           "Speed", _replay_open, direct_key=">", in_menu=False),
+    Action("replay_back", "Back 5 s", "TSB rebuilds the screen 5 seconds earlier", "left", GROUP_RECORDING,
+           SCOPE_REPLAY, "5 s", _replay_jump, direct_key="←", in_menu=False),
+    Action("replay_forward", "Forward 5 s", "TSB rebuilds the screen 5 seconds later", "right", GROUP_RECORDING,
+           SCOPE_REPLAY, "5 s", _replay_jump, direct_key="→", in_menu=False),
+    Action("replay_back_tenth", "Back a tenth", "a tenth of the recording's length earlier", "shift+left",
+           GROUP_RECORDING, SCOPE_REPLAY, "a tenth", _replay_jump, direct_key="Shift+← PgUp", in_menu=False),
+    Action("replay_forward_tenth", "Forward a tenth", "a tenth of the recording's length later", "shift+right",
+           GROUP_RECORDING, SCOPE_REPLAY, "a tenth", _replay_jump, direct_key="Shift+→ PgDn", in_menu=False),
+    Action("replay_percent", "Jump to 0–90 %", "0 to 9: the start, 10 % … 90 % of the recording", "0",
+           GROUP_RECORDING, SCOPE_REPLAY, None, _replay_percent, direct_key="0-9", in_menu=False),
+    Action("replay_step_back", "Step back", "the screen before the last output frame", ",", GROUP_RECORDING,
+           SCOPE_REPLAY, None, _replay_step_back, direct_key=",", in_menu=False),
+    Action("replay_step_forward", "Step forward", "the next output frame, while paused", ".", GROUP_RECORDING,
+           SCOPE_REPLAY, None, _replay_step_forward, direct_key=".", in_menu=False),
+    Action("replay_goto", "Go to…", "a time or a frame of this recording", "g", GROUP_RECORDING, SCOPE_REPLAY,
+           "Go to…", _replay_jump, direct_key="g", in_menu=False),
+    Action("replay_input", "Show typed input…", "what was typed and the login answers; each read is audited", "i",
+           GROUP_RECORDING, SCOPE_REPLAY, "Input", _replay_open, permission="recording.input", direct_key="i", in_menu=False),
+    Action("replay_pan", "Pan", "move the window over a recording bigger than the view", "v", GROUP_RECORDING,
+           SCOPE_REPLAY, None, _replay_pan, direct_key="v", in_menu=False),
+    Action("replay_retry", "Retry", "send again what TSB did not answer", "r", GROUP_RECORDING, SCOPE_REPLAY,
+           "Retry", _replay_retry, direct_key="r", in_menu=False),
+    Action("replay_close", "Back", "leave the replay, back where it was opened", "escape", GROUP_RECORDING,
+           SCOPE_REPLAY, "Back", _replay_open, direct_key="Esc", in_menu=False),
     # Size's button (F11); its auto toggle is the session action `auto_size`.
     Action("ask_size", "Ask for my size", "asks the target to take my window's size; it may answer "
            "differently", "r", GROUP_SESSION, SCOPE_SIZE, "Ask", _ask_size_blocked, in_menu=False),
@@ -414,6 +515,22 @@ def blocked(action_id: str, facts: Facts) -> str | None:
 def menu_actions() -> tuple[Action, ...]:
     """What the Menu lists, in the design's groups."""
     return tuple(sorted((a for a in ACTIONS if a.in_menu), key=lambda a: GROUPS.index(a.group)))
+
+
+def replay_menu(facts: Facts) -> tuple[Action, ...]:
+    """The replay view's own keys, as the group that heads the Menu while the view is in front (§6.2): each the login
+    may run (the input toggle needs `recording.input`, H1)."""
+    if facts.replay is None:
+        return ()
+    return tuple(a for a in ACTIONS if a.scope == SCOPE_REPLAY and permitted(a, facts))
+
+
+REPLAY_KEYS: dict[str, str] = {a.key: a.id for a in ACTIONS if a.scope == SCOPE_REPLAY and a.key is not None}
+# The keys the table's rows stand for besides their own: `-` `+` for speed, PgUp and PgDn for a tenth, every digit.
+REPLAY_KEYS.update({"minus": "replay_slower", "plus": "replay_faster", "less_than_sign": "replay_slower",
+                    "greater_than_sign": "replay_faster", "pageup": "replay_back_tenth",
+                    "pagedown": "replay_forward_tenth", "comma": "replay_step_back", "full_stop": "replay_step_forward"})
+REPLAY_KEYS.update({str(digit): "replay_percent" for digit in range(10)})
 
 
 def permitted(action: Action, facts: Facts) -> bool:

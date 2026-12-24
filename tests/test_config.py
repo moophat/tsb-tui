@@ -261,7 +261,9 @@ def test_the_owned_keys_are_the_keys_of_phases_one_to_nine() -> None:
         "keys.leader_map.prev", "keys.leader_map.scroll", "keys.leader_map.size", "keys.leader_map.switch",
         "keys.leader_map.take_back", "keys.leader_map.theme", "keys.leader_map.who",
         "keys.leader_map.credentials", "keys.leader_map.devices", "keys.leader_map.lock_now",
-        "keys.leader_map.target_import", "import.max_file_bytes",
+        "keys.leader_map.target_import", "import.max_file_bytes", "keys.leader_map.recordings",
+        "replay.speed", "replay.idle_cap_s", "replay.line_hold_s", "replay.jump_s", "replay.coalesce_ms",
+        "replay.assumed_size", "replay.max_size", "replay.list_limit", "replay.range_frames",
         "menu.open_on_leader_after_ms", "menu.search",
         "prompts.capture_unblocking", "prompts.input_guard_ms",
         "rail.chip_mark", "rail.chips", "rail.needs_you", "rail.needs_you_scope", "rail.phone", "rail.side",
@@ -792,3 +794,32 @@ def test_update_interval_minimum(tmp_path):
 def test_slash_is_reserved_for_menu_search() -> None:
     with pytest.raises(config.ConfigError, match=r"/.*reserved"):
         _load(**{"keys.leader_map.detach": "/"})
+
+
+def test_the_replay_knobs_hold_what_the_view_can_honour() -> None:
+    """The replay view's knobs (its design, §9; `replay.max_size` the 22:39 ruling G1): a speed the view has, a range of
+    1 to 1000 frames, a page of 1 to 500, sizes as COLSxROWS from 1 to 65535. Each refusal names its key."""
+    base = {"size.auto_request": "true"}
+    cfg = config.load(config_file=Path("/nonexistent"), environ={}, overrides=base)
+    assert (cfg["replay.max_size"], cfg["replay.assumed_size"], cfg["replay.range_frames"]) == ("1000x1000", "80x24", 128)
+    assert config.replay_size("132x40") == (132, 40)
+    for key, value in (("replay.speed", "3"), ("replay.range_frames", "0"), ("replay.range_frames", "1001"),
+                       ("replay.list_limit", "501"), ("replay.max_size", "1000"), ("replay.assumed_size", "0x24"),
+                       ("replay.max_size", "65536x10"), ("replay.jump_s", "0"), ("replay.idle_cap_s", "-1")):
+        with pytest.raises(config.ConfigError) as exc:
+            config.load(config_file=Path("/nonexistent"), environ={}, overrides={**base, key: value})
+        assert key in str(exc.value), (key, value)
+
+
+def test_the_replay_timings_refuse_a_value_that_is_not_finite() -> None:
+    """`replay.line_hold_s` and `replay.idle_cap_s` become microseconds and waits: nan and inf pass a bound check but
+    break the view at its first TSB line or silence, so the load refuses them, naming the key. Zero stays valid for the
+    idle cap (off)."""
+    base = {"size.auto_request": "true"}
+    for key in ("replay.line_hold_s", "replay.idle_cap_s"):
+        for value in ("nan", "inf", "-inf"):
+            with pytest.raises(config.ConfigError) as exc:
+                config.load(config_file=Path("/nonexistent"), environ={}, overrides={**base, key: value})
+            assert key in str(exc.value), (key, value)
+    cfg = config.load(config_file=Path("/nonexistent"), environ={}, overrides={**base, "replay.idle_cap_s": "0"})
+    assert cfg["replay.idle_cap_s"] == 0

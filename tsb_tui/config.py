@@ -11,6 +11,7 @@ owns is read by code outside this module. `CURRENT_PHASE` is bumped by each phas
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import sys
@@ -71,7 +72,7 @@ _HEX_PATTERN = re.compile(r"#[0-9a-fA-F]{6}")
 
 # The values the full Fleet view's and the mouse's and the view's knobs may hold (phase 8). `targets` is a tab of
 # E3: it is accepted in `fleet_view.tabs` (the knob file lists it) and shown once it exists.
-FLEET_TABS = ("sessions", "targets", "alerts")
+FLEET_TABS = ("sessions", "targets", "alerts", "recordings")
 GROUP_BYS = ("none", "target")
 CANVAS_CLICKS = ("session_if_asked",)
 # The Inspector is left out of E2 (nothing defines its content): the default loads, any other value is refused.
@@ -211,6 +212,15 @@ KNOB_TYPES: dict[str, type] = {
     "drive.output_events": str,
     "drive.switch_on_action": bool,
     "import.max_file_bytes": int,
+    "replay.speed": float,
+    "replay.idle_cap_s": float,
+    "replay.line_hold_s": float,
+    "replay.jump_s": int,
+    "replay.coalesce_ms": int,
+    "replay.assumed_size": str,
+    "replay.max_size": str,
+    "replay.list_limit": int,
+    "replay.range_frames": int,
 }
 # `[keys.leader_map]`: one letter per action that takes a key after the leader (design §2.4).
 KNOB_TYPES.update({f"keys.leader_map.{action_id}": str for action_id in LEADER_MAP_IDS})
@@ -337,6 +347,16 @@ KNOB_OWNERS: dict[str, int] = {
     "drive.output_events": 9,
     "drive.switch_on_action": 9,
     "import.max_file_bytes": 10,
+    # The replay view (E5 phase 23): read by the view, its engine and drive's `replay` op.
+    "replay.speed": 10,
+    "replay.idle_cap_s": 10,
+    "replay.line_hold_s": 10,
+    "replay.jump_s": 10,
+    "replay.coalesce_ms": 10,
+    "replay.assumed_size": 10,
+    "replay.max_size": 10,
+    "replay.list_limit": 10,
+    "replay.range_frames": 10,
 }
 KNOB_OWNERS.update({f"keys.leader_map.{action_id}": 5 for action_id in LEADER_MAP_IDS})
 # The letters of the actions phase 7 adds to the table (Switch to…, next and previous open session).
@@ -892,6 +912,45 @@ def _check_fleet_knobs(values: Mapping[str, Any]) -> None:
         raise ConfigError(f"import.max_file_bytes = {values['import.max_file_bytes']}: expected at least 1")
     if values["fleet_view.refresh_s"] < 0:
         raise ConfigError(f"fleet_view.refresh_s = {values['fleet_view.refresh_s']}: expected 0 (manual) or more")
+    _check_replay_knobs(values)
+
+
+REPLAY_SPEEDS = (0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0)
+
+
+def replay_size(text: str) -> tuple[int, int]:
+    """A `COLSxROWS` replay size (`replay.assumed_size`, `replay.max_size`), each from 1 to 65535; ValueError otherwise."""
+    cols, sep, rows = text.partition("x")
+    if not sep or not cols.isdecimal() or not rows.isdecimal() or not cols.isascii() or not rows.isascii():
+        raise ValueError(text)
+    size = int(cols), int(rows)
+    if not all(1 <= value <= 65535 for value in size):
+        raise ValueError(text)
+    return size
+
+
+def _check_replay_knobs(values: Mapping[str, Any]) -> None:
+    """The replay view's knobs (its design, §9; `replay.max_size` the 22:39 ruling G1)."""
+    if values["replay.speed"] not in REPLAY_SPEEDS:
+        raise ConfigError(f"replay.speed = {values['replay.speed']!r}: expected one of 0.25, 0.5, 1, 2, 4, 8, 16")
+    for key in ("replay.line_hold_s", "replay.idle_cap_s"):
+        if not math.isfinite(values[key]):  # nan passes the bounds below; either breaks the view's waits
+            raise ConfigError(f"{key} = {values[key]!r}: expected a finite number")
+    for key in ("replay.idle_cap_s", "replay.coalesce_ms"):
+        if values[key] < 0:
+            raise ConfigError(f"{key} = {values[key]!r}: expected 0 (off) or more")
+    for key in ("replay.line_hold_s", "replay.jump_s"):
+        if values[key] <= 0:
+            raise ConfigError(f"{key} = {values[key]!r}: expected more than 0")
+    for key in ("replay.assumed_size", "replay.max_size"):
+        try:
+            replay_size(values[key])
+        except ValueError:
+            raise ConfigError(f"{key} = {values[key]!r}: expected COLSxROWS, each from 1 to 65535") from None
+    if not 1 <= values["replay.list_limit"] <= 500:
+        raise ConfigError(f"replay.list_limit = {values['replay.list_limit']}: expected an integer from 1 to 500")
+    if not 1 <= values["replay.range_frames"] <= 1000:
+        raise ConfigError(f"replay.range_frames = {values['replay.range_frames']}: expected an integer from 1 to 1000")
 
 
 def _check_broker_knobs(values: Mapping[str, Any]) -> None:

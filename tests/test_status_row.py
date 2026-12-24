@@ -470,3 +470,77 @@ def test_at_120_columns_the_answer_and_take_back_hints_come_ahead_of_detach_end_
     assert hints == ["take_back", "detach", "scroll", "keys", "menu"], hints
     assert not {"end"} & set(hints), hints
     assert "^\\ t Take back" in _text(owned, 120)
+
+
+# -- the replay view's row (the replay design, revision 2, P4; the designer's note D1) --
+
+
+REPLAY_HINTS = (Hint("Space", "Pause", "replay:replay_play"), Hint("←→", "5 s", "replay:replay_forward"),
+                Hint("< >", "Speed", "replay:replay_faster"), Hint("g", "Go to…", "replay:replay_goto"),
+                Hint("Esc", "Back", "replay:replay_close"))
+REPLAY_NOTE = "fixture target · s.fixtur · fixture-user · 18 Dec 00:00 · killed (owner)"
+
+
+def test_the_replay_row_ends_with_the_menu_hint_at_both_sizes():
+    """P4: the replay row's hints end with the Menu hint, which goes last as the row narrows (D43). Its form is the
+    TUI's protected one, `F1 Menu` (redesign P1, as every other row shows it)."""
+    target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE)
+    for width in (160, 80):
+        assert _hints(None, width, target=target)[-1] == "menu", width
+        assert _text(None, width, target=target).endswith("F1 Menu"), width
+    compact = KeysTarget("replay", (Hint("Space", "Play", "replay:replay_play"), Hint("v", "Pan", "replay:replay_pan")),
+                         "cols 1-72 of 80 ▸")
+    assert _text(None, 80, target=compact).endswith("v Pan   F1 Menu")
+
+
+def test_the_replay_rows_menu_hint_outlasts_every_other_hint():
+    target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE)
+    for width in (60, 40, 24):
+        seen = _hints(None, width, target=target)
+        assert seen and seen[-1] == "menu", (width, seen)
+        assert len(_text(None, width, target=target)) == width
+
+
+def test_the_replay_row_shows_no_session_hint_beside_the_menu():
+    """A replay has no typist: the row takes the Menu hint from the session's hints, and nothing else of theirs."""
+    target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE)
+    attached = state_of(me=(ME, ME_USER), owner=ME_USER, holder=(ME, ME_USER), clients=THREE)
+    assert set(_hints(attached, 160, target=target)) - {h.action for h in REPLAY_HINTS} == {"menu"}
+
+
+FAILURE_HINTS = (Hint("Space", "Play", "replay:replay_play"), Hint("r", "Retry", "replay:replay_retry"),
+                 Hint("←→", "5 s", "replay:replay_forward"), Hint("< >", "Speed", "replay:replay_faster"),
+                 Hint("g", "Go to…", "replay:replay_goto"), Hint("Esc", "Back", "replay:replay_close"))
+
+
+@pytest.mark.parametrize("width", [160, 120, 80, 65, 50])
+def test_space_and_the_failures_way_on_stay_on_the_replay_row(width):
+    """§6.1: Space always shows; ruling (a): the failure's action shows at every width. Less important hints go
+    first."""
+    target = KeysTarget("replay", FAILURE_HINTS, REPLAY_NOTE + " · cols 1-72 of 80 ▸")
+    seen = _hints(None, width, target=target)
+    assert {"replay:replay_play", "replay:replay_retry", "menu"} <= set(seen), (width, seen)
+    assert len(_text(None, width, target=target)) == width
+
+
+@pytest.mark.parametrize("width", [160, 80])
+def test_the_replay_row_is_the_replays_even_when_the_session_behind_it_ended_or_reattaches(width):
+    """The replay view in front takes the row: the session behind it, ended or reattaching, does not replace the
+    replay's hints and its Menu hint with its own (`New session here`, `Esc stops`, which Esc would not do here)."""
+    from tsb_tui.widgets.status_row import EndedStatus, ReattachStatus
+
+    target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE)
+    ended = EndedStatus("✕ ended · rtr-core-01 · killed", False, (Hint("n", "New session here", "new_session_here"),))
+    for behind in ({"ended": ended}, {"reattach": ReattachStatus(2, 3.0, "the connection dropped")}):
+        row = _text(None, width, target=target, **behind)
+        assert row.endswith("F1 Menu") and "Space Pause" in row, (behind, row)
+        assert "New session here" not in row and "stops" not in row and "reattaching" not in row, (behind, row)
+
+
+@pytest.mark.parametrize("width", [24, 22, 20])
+def test_on_a_very_narrow_stop_the_replays_words_go_before_esc_back_and_the_menu(width):
+    """Ruling (a) of 12-24 15:45: a stop keeps Esc Back at every width, and the Menu goes last. Below 24 columns the
+    row's words give way first: the row is exactly its width and both hints stay."""
+    target = KeysTarget("replay", (Hint("Esc", "Back", "replay:replay_close"),), REPLAY_NOTE)
+    row = _text(None, width, target=target)
+    assert len(row) == width and row.endswith("Esc Back   F1 Menu"), (width, row)

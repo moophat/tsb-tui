@@ -503,6 +503,7 @@ def _fit(left: Left, hints: list[tuple[str, list[Piece]]], drop_order: list[str]
             left[-1] = Piece(last.text[:room - 1] + "…", last.role, last.action)
             break
         if len(left) == 1:
+            left = []  # not even a cut word fits beside the hints that stay: the words go, the row keeps its width
             break
         left.pop()
     return left, hints
@@ -513,7 +514,10 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     (`glyphs.set`): each chrome glyph is replaced by its ASCII stand-in when the operator's terminal needs that.
     One glyph is one cell either way. The row is always one line."""
     compact = is_compact(inputs.chrome, width)
-    special = _special(inputs)
+    # The replay view in front takes the row: the session behind it, ended or reattaching, is not what it shows, and
+    # Esc there goes back, so the session's own over or reattach row would name keys the view does not take.
+    replay_in_front = inputs.target is not None and inputs.target.name == "replay" and not inputs.input_notice
+    special = None if replay_in_front else _special(inputs)
     left = special[0] if special is not None else _left(inputs, compact, keys_only)
     if inputs.input_notice:
         left = [Piece(inputs.input_notice, "warn")]
@@ -538,6 +542,10 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     # Detach carries the key that leaves a session (Ctrl+]): it is protected at every width, and under 80 columns it
     # leaves after Scroll and `? keys`, before Take back and the Menu (below).
     protected = {"take_back", "scroll", "detach"} if target is None and special is None else set()
+    # The replay view's row ends with the Menu hint, the last to go (the replay design's P4, D43). A replay has no
+    # typist, so it takes no other hint of the session's. Space shows always (§6.1), and a failure's way on, `r Retry`,
+    # at every width (ruling (a) of 12-24 15:45): the other hints go before them.
+    replay_row = special is None and not inputs.input_notice and target is not None and target.name == "replay"
     if protected_row:
         protected |= {"menu", "keys", "take_back", "scroll", "detach"}
         present = {action_of(h) for h in hints}
@@ -545,6 +553,9 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
                              if h[0] in {"menu", "keys", "detach"} and h[0] not in present)]
     else:
         hints = [h for h in hints if action_of(h) not in {"menu", "keys"}]
+        if replay_row:
+            protected = {"menu", "replay_play", "replay_retry"}
+            hints = [*hints, *(h for h in _session_hints(inputs) if h[0] == "menu")]
     ordinary = [name for name, parts in hints if action_of((name, parts)) not in protected
                 and not (not protected_row and (special is not None or target is not None)
                          and parts[0].text == "Esc")]
@@ -557,8 +568,9 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     left, hints = _fit(original_left, hints, drop_order, width)
     if protected and width < 80:
         # Only after ordinary hints and facts have yielded may protected hints leave: Scroll, `? keys`, Detach, Take
-        # back, and the Menu last.
-        for action in ("scroll", "keys", "detach", "take_back", "menu"):
+        # back, and the Menu last. On the replay row that happens only below the phone's 65 columns: Space, then Esc
+        # Back, then `r Retry`, and the Menu last.
+        for action in ("scroll", "keys", "detach", "take_back", "replay_play", "replay_close", "replay_retry", "menu"):
             used = _width(left) + sum(_width(p) for _, p in hints) + len(GAP) * max(len(hints) - 1, 0)
             if used + (MIN_GAP if hints and left else 0) <= width:
                 break

@@ -83,7 +83,22 @@ CMD_DETAILS = "details"  # `i` on a target row: the details view of that record 
 TAB_SESSIONS = "sessions"
 TAB_TARGETS = "targets"
 TAB_ALERTS = "alerts"
-TAB_LABELS = {TAB_SESSIONS: "Sessions", TAB_TARGETS: "Targets", TAB_ALERTS: "Alerts"}
+TAB_RECORDINGS = "recordings"
+TAB_LABELS = {TAB_SESSIONS: "Sessions", TAB_TARGETS: "Targets", TAB_ALERTS: "Alerts", TAB_RECORDINGS: "Recordings"}
+GROUP_RECORDINGS = "recordings"
+MORE_ROW = "▾more"  # the `▾ more` row's key in the Recordings tab: it is no recording's id
+CMD_REPLAY = "replay"  # ⏎ on a recording: open it in the replay view
+CMD_RECORDINGS_QUERY = "recordings_query"  # Enter in the Recordings tab's query: send it to TSB
+CMD_RECORDINGS_MORE = "recordings_more"  # ⏎ or a click on `▾ more`: the next page
+CMD_RECORDINGS_MODE = "recordings_mode"  # `m`: mine or all
+# The Recordings table (P21): START, LENGTH, TARGET, ID, TYPE, OWNER, ENDED, RECORD and SEEK. As the view narrows the
+# columns leave in this order, first to last; START, TARGET and RECORD stay.
+RECORDING_COLUMNS = ("start", "length", "target", "id", "type", "owner", "ended", "record", "seek")
+RECORDING_HEADERS = {"start": "START", "length": "LENGTH", "target": "TARGET", "id": "ID", "type": "TYPE",
+                     "owner": "OWNER", "ended": "ENDED", "record": "RECORD", "seek": "SEEK"}
+RECORDING_DROP_ORDER = ("type", "length", "owner", "ended", "id", "seek")
+RECORDING_WIDTHS = {"start": 13, "length": 8, "target": 16, "id": 12, "type": 7, "owner": 10, "ended": 22,
+                    "record": 20, "seek": 9}
 GROUP_NEEDS = "needs_you"
 GROUP_TABLE = "sessions"
 GROUP_ALERTS = "alert"
@@ -199,6 +214,15 @@ class FleetViewModel:
     targets_note: str = ""  # why there is no list: the inventory is unavailable
     query_error: str = ""  # the broker's (or the TUI's) refusal of the query, shown in the query line
     target_details_for: Callable[[str], tuple[str, ...]] | None = None  # the two lines under the table
+    # The Recordings tab (the replay design, P21): TSB's rows, the count with `+` while more exist, the `▾ more` row,
+    # the failed load's sentence, and the line under the table.
+    recordings: tuple[Any, ...] = ()
+    recordings_count: str | None = None
+    recordings_more: bool = False
+    recordings_note: str = ""
+    recordings_retry: bool = False  # the failed load may be sent again with `r` (§3.11)
+    recordings_mine: bool = False
+    recording_details_for: Callable[[str], str] | None = None
     # The table's rows on demand, for a long list: when set, it is the table and `rows` is not read.
     lazy_rows: RowSource | None = None
     # What the layout works out once for this model (the filtered table and its column sizes), so a keystroke that
@@ -473,12 +497,15 @@ def fleet_view_lines(model: FleetViewModel, *, width: int, height: int, tab: str
     table = _table(model, filter_text, show_ended)
     counts: dict[str, int | str | None] = {
         TAB_SESSIONS: len(table.items), TAB_TARGETS: model.targets_count,
-        TAB_ALERTS: None if model.alert_lines is None else len(model.alert_lines)}
+        TAB_ALERTS: None if model.alert_lines is None else len(model.alert_lines),
+        TAB_RECORDINGS: model.recordings_count}
     tab_parts = _tab_parts(model, tab, counts)
     if tab == TAB_SESSIONS:
         controls = _controls(model, filter_text, editing, show_ended)
     elif tab == TAB_TARGETS:
         controls = _query_controls(model, query_text, editing)
+    elif tab == TAB_RECORDINGS:
+        controls = _recording_controls(model, query_text, editing)
     else:
         controls = [Part(" ", "blank")]
     underline = [Part(("━" if part.role == "tab_on" else "─") * len(part.text), part.role,
@@ -489,7 +516,7 @@ def fleet_view_lines(model: FleetViewModel, *, width: int, height: int, tab: str
     if sum(len(p.text) for p in tab_parts + controls) > width:
         head.append(_joined([Part(" ", "blank")], controls, width))
 
-    pane = details and width >= DETAILS_WIDTH * 2 and tab != TAB_TARGETS
+    pane = details and width >= DETAILS_WIDTH * 2 and tab not in (TAB_TARGETS, TAB_RECORDINGS)
     table_w = width - DETAILS_WIDTH if pane else width
     # A session's line is built only when it falls in the window shown: the layout lists every row (the selection and
     # the scroll need their order and place) but a keystroke must not pay for the lines of rows scrolled out of view.
@@ -540,6 +567,8 @@ def fleet_view_lines(model: FleetViewModel, *, width: int, height: int, tab: str
             index = str(place + 1) if place is not None else "–"
             body[title_at] = _text(f" {title_parts('Targets', index, first, of_part, loading, filter_text.strip(), table_w)}"
                                    + (f" · {len(marked)} marked" if marked else ""), "group", table_w)
+    elif tab == TAB_RECORDINGS:
+        _recording_body(model, body, rows, row_at, selected, table_w)
     elif tab == TAB_ALERTS and model.alert_lines is not None:
         body.append(_text(" Active alerts · " + str(len(model.alert_lines)), "group", table_w))
         for text in model.alert_lines or ("No active alerts.",):
@@ -605,6 +634,9 @@ def fleet_view_lines(model: FleetViewModel, *, width: int, height: int, tab: str
         # F14's two lines under the table: the selected target's facts, and the sessions this login sees there.
         foot = _target_foot(model, selected, table_w)
         room -= len(foot)
+    elif tab == TAB_RECORDINGS and room >= 8:
+        foot = _recording_foot(model, selected, table_w)
+        room -= len(foot)
     chosen = selected if selected in row_at else None
     if chosen is not None:
         line = row_at[chosen]
@@ -619,8 +651,94 @@ def fleet_view_lines(model: FleetViewModel, *, width: int, height: int, tab: str
 
     if pane:
         window = _with_details(window, model, chosen, table_w, room)
-    shown = len(model.targets) if tab == TAB_TARGETS else len(table.items)
+    shown = (len(model.targets) if tab == TAB_TARGETS else len(model.recordings) if tab == TAB_RECORDINGS
+             else len(table.items))
     return FleetLayout((*head, *window, *foot), tuple(rows), top, shown)
+
+
+def _recording_controls(model: FleetViewModel, query_text: str, editing: bool) -> list[Part]:
+    """The Recordings tab's query line: the words TSB filters by (P21), then `m Mine│all`."""
+    shown = f"/ {query_text}▏" if editing else (f"/ {query_text}" if query_text else "/ query")
+    return [Part(shown, "filter" if query_text or editing else "muted", CMD_FILTER,
+                 tip="/ query TSB: target:  owner:  type:  since:  until:"),
+            Part("    ", "blank"),
+            Part("mine", "toggle_on" if model.recordings_mine else "toggle", CMD_RECORDINGS_MODE, "mine",
+                 "mine: the recordings you own · m"),
+            Part("│", "hairline", CMD_RECORDINGS_MODE),
+            Part("all", "toggle" if model.recordings_mine else "toggle_on", CMD_RECORDINGS_MODE, "all",
+                 "all: every recording you may watch · m"),
+            Part(" ", "blank")]
+
+
+def _recording_columns(width: int) -> list[tuple[str, int]]:
+    columns = list(RECORDING_COLUMNS)
+    drop = list(RECORDING_DROP_ORDER)
+
+    def used(names: list[str]) -> int:
+        return 3 + sum(RECORDING_WIDTHS[name] for name in names) + GAP * (len(names) - 1)
+    while used(columns) > width and drop:
+        columns.remove(drop.pop(0))
+    return [(name, RECORDING_WIDTHS[name]) for name in columns]
+
+
+def _recording_body(model: FleetViewModel, body: list, rows: list, row_at: dict, selected: tuple[str, str] | None,
+                    width: int) -> None:
+    count = model.recordings_count
+    body.append(_text(f" Recordings · {count if count is not None else '–'}", "group", width))
+    if not model.recordings:
+        if model.recordings_note:
+            body.append(_text("   " + model.recordings_note, "warn", width))
+        else:
+            body.append(_text("   No recordings to show." if count is not None else "   Asking TSB for the recordings…",
+                              "muted", width))
+        return
+    columns = _recording_columns(width)
+    header = [Part(" ", "blank"), Part("  ", "blank")]
+    for col_i, (name, size) in enumerate(columns):
+        if col_i:
+            header.append(Part(" " * GAP, "blank"))
+        header.append(Part(_fit(RECORDING_HEADERS[name], size), "header"))
+    header.append(Part(" " * max(width - sum(len(p.text) for p in header), 0), "blank"))
+    body.append(Line(tuple(header)))
+    for entry in model.recordings:
+        key = (GROUP_RECORDINGS, entry.recording_id)
+        row_at[key] = len(body)
+        rows.append(key)
+        body.append(partial(_recording_row, entry, columns, selected=selected == key, width=width))
+    if model.recordings_more:
+        key = (GROUP_RECORDINGS, MORE_ROW)
+        row_at[key] = len(body)
+        rows.append(key)
+        chosen = selected == key
+        body.append(Line((Part(SELECTED if chosen else " ", "mark" if chosen else "blank"), Part("  ", "blank"),
+                          Part(_fit("▾ more · ⏎ on this row loads the next page", max(width - 3, 0)), "muted",
+                               CMD_RECORDINGS_MORE)), MORE_ROW, GROUP_RECORDINGS))
+    if model.recordings_note:  # a page after the first failed, or a new query, with rows already on show
+        retry = " · r retry" if model.recordings_retry else ""
+        body.append(_text("   " + model.recordings_note + retry, "muted", width))
+
+
+def _recording_row(entry: Any, columns: list[tuple[str, int]], *, selected: bool, width: int) -> Line:
+    cells = {"start": entry.start, "length": entry.length, "target": entry.target, "id": entry.id_label,
+             "type": entry.type, "owner": entry.owner, "ended": entry.ended, "record": entry.record, "seek": entry.seek}
+    parts = [Part(SELECTED if selected else " ", "mark" if selected else "blank"), Part("  ", "blank")]
+    for col_i, (name, size) in enumerate(columns):
+        if col_i:
+            parts.append(Part(" " * GAP, "blank"))
+        role = entry.record_role if name == "record" else ("muted" if name in ("id", "seek") else "text")
+        parts.append(Part(_fit(cells[name], size), role))
+    parts.append(Part(" " * max(width - sum(len(p.text) for p in parts), 0), "blank"))
+    return Line(tuple(parts), entry.recording_id, GROUP_RECORDINGS)
+
+
+def _recording_foot(model: FleetViewModel, selected: tuple[str, str] | None, width: int) -> list[Line]:
+    line = ""
+    if (selected is not None and selected[0] == GROUP_RECORDINGS and selected[1] != MORE_ROW
+            and model.recording_details_for is not None):
+        line = model.recording_details_for(selected[1])
+    first = f"─ {line} " if line else ""
+    return [_text("", "blank", width), Line((Part(_fit(first.ljust(width, "─") if first else "", width), "muted"),)),
+            _text("", "blank", width)]
 
 
 def _target_foot(model: FleetViewModel, selected: tuple[str, str] | None, width: int) -> list[Line]:
@@ -697,11 +815,13 @@ class FleetView(Widget):
         # them; the view never reaches into the screen.
         self.target_records: Callable[[], Mapping[str, Any]] | None = None
         self._model = FleetViewModel((), (), config["sidebar.start_filter"], None, "")
+        self._visit_tabs: tuple[str, ...] = ()  # a tab an explicit action opened for this visit only
         self.tab = TAB_SESSIONS
         self.selected: tuple[str, str] | None = None
         # The targets marked with `space` on the Targets tab: the ones Save a login and Map act on (one batch call).
         self.marked: set[str] = set()
         self.filter_text = ""
+        self.recording_query = ""  # the Recordings tab's query as typed; sent to TSB on Enter
         self.editing = False
         self.show_ended = bool(config["fleet_view.show_ended"])
         self.window_width = 0
@@ -748,9 +868,17 @@ class FleetView(Widget):
 
     @property
     def tabs(self) -> tuple[str, ...]:
-        """The tabs shown: Alerts only for a login that has them (DT14)."""
-        return tuple(name for name in self._model.tabs if name in TAB_LABELS
+        """The tabs shown: Alerts only for a login that has them (DT14), and a tab opened for this visit only."""
+        return tuple(name for name in (*self._model.tabs, *self._visit_tabs) if name in TAB_LABELS
                      and (name != TAB_ALERTS or self._model.alert_lines is not None))
+
+    def open_for_visit(self, name: str) -> None:
+        """An explicit action opens its tab even when the saved `fleet_view.tabs` leaves it out: shown after the saved
+        tabs for this visit only, the saved list unchanged (ruled on the #223 review, option (a))."""
+        if name not in self.tabs and name in TAB_LABELS:
+            self._visit_tabs = (*self._visit_tabs, name)
+            self._relayout()
+        self.set_tab(name)
 
     def set_model(self, model: FleetViewModel) -> None:
         # A copy of the model made by `replace` shares the cache dict, so a key that only moves the selection
@@ -785,14 +913,16 @@ class FleetView(Widget):
             visible, width=width, height=height, tab=self.tab, selected=self.selected,
             filter_text=self.filter_text, editing=self.editing, show_ended=self.show_ended,
             group_by=self._group_by, details=self.window_width >= self._details_from, top=self.scroll_top,
-            query_text=self.filter_text, marked=frozenset(self.marked))
+            query_text=self.recording_query if self.tab == TAB_RECORDINGS else self.filter_text,
+            marked=frozenset(self.marked))
 
     def _relayout(self) -> None:
         layout = self._build()
         rows = list(layout.rows)
         # rule 6 (2026-11-22): the place counts the active tab's table. On the Sessions tab that is GROUP_TABLE;
         # on the Targets tab every row is a target row (rule 1), so the table is GROUP_TARGETS.
-        table_group = GROUP_TARGETS if self.tab == TAB_TARGETS else GROUP_TABLE
+        table_group = (GROUP_TARGETS if self.tab == TAB_TARGETS else GROUP_RECORDINGS if self.tab == TAB_RECORDINGS
+                       else GROUP_TABLE)
         prev_selected = self.selected  # rule 6 (2026-11-22): the layout is built with the old selection; if rule 6
         # moves it, the title's index and the row's mark must be rebuilt against the surviving selection.
         if self.selected is None:
@@ -898,7 +1028,8 @@ class FleetView(Widget):
         self._relayout()
 
     def reset(self) -> None:
-        """Opened afresh: the sessions tab, no filter, the first row, the top."""
+        """Opened afresh: the sessions tab, no filter, the first row, the top; a tab opened for the last visit goes."""
+        self._visit_tabs = ()
         self.tab = TAB_SESSIONS
         self.filter_text = ""
         self.editing = False
@@ -988,6 +1119,8 @@ class FleetView(Widget):
         if line.session_id is not None and line.group is not None:
             self.selected = (line.group, line.session_id)
             self._relayout()
+            if line.group == GROUP_RECORDINGS:
+                return  # a click on a recording selects it; the `⏎ Replay` hint opens it (§6.3)
             if line.group != GROUP_TARGETS:  # a click on a target selects it; `⏎ New session here` opens one
                 self.post_message(self.Command(CMD_PICK, line.session_id))
             else:
@@ -1051,7 +1184,7 @@ class FleetView(Widget):
                 self._relayout()
             else:
                 self.post_message(self.Command(CMD_CLOSE))
-        elif key == "slash" and self.tab in (TAB_SESSIONS, TAB_TARGETS):
+        elif key == "slash" and self.tab in (TAB_SESSIONS, TAB_TARGETS, TAB_RECORDINGS):
             self.start_filter()
         elif key == "m" and self.tab == TAB_SESSIONS:
             self.post_message(self.Command(CMD_MODE))
@@ -1068,6 +1201,15 @@ class FleetView(Widget):
             self.post_message(self.Command(CMD_SAVE_LOGIN))
         elif key == "p" and self.tab == TAB_TARGETS:
             self.post_message(self.Command(CMD_MAP))
+        elif self.tab == TAB_RECORDINGS and key in ("enter", "m", "r"):
+            if key == "m":
+                self.post_message(self.Command(CMD_RECORDINGS_MODE))
+            elif key == "r" and self._model.recordings_note and self._model.recordings_retry:
+                self.post_message(self.Command(CMD_RETRY, "recordings"))
+            elif key == "enter" and self.selected_session == MORE_ROW:
+                self.post_message(self.Command(CMD_RECORDINGS_MORE))
+            elif key == "enter" and self.selected_session is not None:
+                self.post_message(self.Command(CMD_REPLAY, self.selected_session))
         elif key == "r" and self.tab == TAB_TARGETS and self._model.targets_note:
             # `r` on the unavailable last line runs a foreground read (rule 2, 2026-11-23).
             self.post_message(self.Command(CMD_RETRY, "targets"))
@@ -1094,6 +1236,19 @@ class FleetView(Widget):
         # The Targets filter is local (rule 1, 2026-11-21): typing, Enter and Esc work as the sessions filter's;
         # Enter opens the selected row, as outside the filter does (rule 5).
         key = event.key
+        if self.tab == TAB_RECORDINGS:
+            # The Recordings query goes to TSB (P21): typed here, sent on Enter, left as it was on Esc.
+            if key == "escape":
+                self.editing = False
+            elif key == "enter":
+                self.editing = False
+                self.post_message(self.Command(CMD_RECORDINGS_QUERY, self.recording_query))
+            elif key == "backspace":
+                self.recording_query = self.recording_query[:-1]
+            elif event.is_printable and event.character:
+                self.recording_query += event.character
+            self._relayout()
+            return
         if key == "escape":
             self.filter_text = ""
             self.editing = False

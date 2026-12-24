@@ -59,6 +59,7 @@ from .. import glyphs
 from .._transport import ConnectionClosed, HandshakeError, HttpError, ProtocolError
 from ..drive.prompt_pattern import ParseError, compile_pattern
 from ..model import actions as A
+from ..model import recordings as REC
 from ..model.attachment import AttachmentPump, AttachmentState, PumpHooks, close_outcome
 from ..model.countdown import format_duration, parse_timestamp
 from ..model.events import TAP_RECORD, TAP_SLOT_CLOSED, EventLog
@@ -162,6 +163,10 @@ from .fleet_view import (
     CMD_MARK,
     CMD_MORE_TARGETS,
     CMD_OPEN_TARGET,
+    CMD_RECORDINGS_MODE,
+    CMD_RECORDINGS_MORE,
+    CMD_RECORDINGS_QUERY,
+    CMD_REPLAY,
     CMD_SAVE_LOGIN,
     CMD_TAB,
     CMD_TAB_CHANGED,
@@ -170,8 +175,11 @@ from .fleet_view import (
     CMD_TARGET_IMPORT,
     CMD_TARGET_NEW,
     GROUP_NEEDS,
+    GROUP_RECORDINGS,
     GROUP_TARGETS,
+    MORE_ROW,
     TAB_ALERTS,
+    TAB_RECORDINGS,
     TAB_SESSIONS,
     TAB_TARGETS,
     FleetRow,
@@ -192,6 +200,14 @@ from .prompts import (
     alert_raised,
     alert_text,
     ended_view,
+)
+from .replay_view import (
+    NOT_FINALIZED,
+    REPLAY_HINT,
+    GoToDialog,
+    InputConsentDialog,
+    NotShellNotice,
+    ReplayView,
 )
 from .size_dialog import SizeDialog
 from .whos_here import WhosHereScreen
@@ -421,6 +437,14 @@ class TerminalScreen(Screen):
         self.rail: Rail | None = None
         self.sidebar: Sidebar | None = None
         self.fleet_view: FleetView | None = None
+        # The replay view (E5 phase 23): one recording at a time, a full view beside the rail; and the Recordings tab's
+        # pages, kept while a replay opened from them is in front, so Esc comes back to the same list.
+        self.replay_view: ReplayView | None = None
+        self.recordings = REC.RecordingsList()
+        self._recordings_mine = False
+        self._recordings_keep = False
+        self._replay_origin: str | None = None
+        self._replay_lookup: object | None = None  # the ended row's record lookup still awaited, if any
         # What the sidebar was doing when the full view opened, so `Esc` returns to it: (it was open, it had the keys).
         self._sidebar_before_view: tuple[bool, bool] = (False, False)
         self._pan_mode = False  # `^\ v`: the arrow keys move the window over the grid
@@ -459,6 +483,9 @@ class TerminalScreen(Screen):
         # The Targets tab's inventory, its query's refusal, whether a next page is on its way, and the timer that
         # reads it again while the tab is shown.
         self.targets = TargetsModel()
+        # The targets loaded before the full view last emptied the model: the Recordings tab, `target:` and the
+        # replay's title name targets from them, overlaid by what has loaded since (P21, M2; ruled 12-24).
+        self._known_targets: dict[str, Mapping[str, Any]] = {}
         self._targets_query_error = ""
         self._target_select: str | None = None
         # The page request in flight: its generation and cursor. Only its own reply may clear it or append.
@@ -535,6 +562,8 @@ class TerminalScreen(Screen):
             self.sidebar.apply_theme(cfg)
         if self.fleet_view is not None:
             self.fleet_view.apply_theme(cfg)
+        if self.replay_view is not None:
+            self.replay_view.apply_theme(cfg)
         if self.status is not None:
             self.status.apply_theme(cfg)
 
@@ -546,6 +575,7 @@ class TerminalScreen(Screen):
         self.sidebar = Sidebar(cfg, leader=cfg["keys.leader"])
         self.fleet_view = FleetView(cfg, leader=cfg["keys.leader"])
         self.fleet_view.target_records = lambda: self.targets.records
+        self.replay_view = ReplayView(cfg, leader=cfg["keys.leader"])
         self._stale_panel = StalePanel(self)
         self._stale_layer = StaleLayer(self._stale_panel)
         self._stale_banner = StaleBanner(cfg)
@@ -558,7 +588,7 @@ class TerminalScreen(Screen):
                                        markup=False)
         self._no_session_card.display = False
         self._no_session_card.styles.content_align = ("center", "middle")
-        canvases = SessionFrame(self.fleet_view, self._stale_layer, self._stale_banner, self._quiet_box,
+        canvases = SessionFrame(self.fleet_view, self.replay_view, self._stale_layer, self._stale_banner, self._quiet_box,
                                 self._alert_stack, self._no_session_card, id="canvases")
         canvases.styles.border = ("solid", role_colours(cfg)["border_on_surface"])
         with Horizontal(id="body"):
@@ -611,6 +641,8 @@ class TerminalScreen(Screen):
         if self._auto_timer is not None:
             self._auto_timer.stop()
         self._stop_targets_timer()
+        if self.replay_view is not None:
+            self.replay_view.close()
         self._cancel_leader()
         if self._stop_alert_watch is not None:
             self._stop_alert_watch()
@@ -766,6 +798,8 @@ class TerminalScreen(Screen):
             return self.sidebar.pane
         if self._view_has_keys():
             return "full view"
+        if self._replay_has_keys():
+            return "replay"
         return "canvas"
 
     def _chain_stops(self) -> list[str]:
@@ -805,21 +839,25 @@ class TerminalScreen(Screen):
     def _view_has_keys(self) -> bool:
         return self.view_open and self.fleet_view is not None and self.fleet_view.has_focus
 
-    def open_fleet_view(self, tab: str | None = None) -> None:
+    def open_fleet_view(self, tab: str | None = None, *, for_visit: bool = False) -> None:
         """Show the full view over the canvas, the rail beside it (mockup F1). Opening it asks no session for
         anything (D44); the sidebar, if it was open, steps back to the rail and returns when the view closes."""
         view = self.fleet_view
         if view is None or self.rail is None:
             return
+        if self.replay_open:
+            self.close_replay(back=False)  # another full view closes the replay (P2)
         if self.view_open:
             if tab is not None:
-                view.set_tab(tab)
+                view.open_for_visit(tab) if for_visit else view.set_tab(tab)
             view.focus()
             self.refresh_status()
             return
         self._sidebar_before_view = (self.sidebar_open, self._sidebar_has_keys())
         if self.sidebar_open:
             self.close_sidebar()
+        if self.targets.fetched:
+            self._known_targets = dict(self.targets.records)  # what the model held, before it is emptied
         self.targets.reset()
         self._targets_query_error = ""
         self._targets_page = None
@@ -830,12 +868,13 @@ class TerminalScreen(Screen):
         self._sync_fleet_widgets()  # the model must be set before `set_tab` below: the tabs come from it
         self._refresh_fleet()
         if tab is not None:
-            view.set_tab(tab)
+            view.open_for_visit(tab) if for_visit else view.set_tab(tab)
         view.focus()
         self.refresh_status()
 
     def close_fleet_view(self, *, restore_sidebar: bool = True) -> None:
         """`Esc`: back to the session it came from, and to the sidebar if that is where it was opened."""
+        self._replay_lookup = None
         view = self.fleet_view
         if view is None or not view.display:
             return
@@ -847,6 +886,216 @@ class TerminalScreen(Screen):
         if restore_sidebar and was_open:
             self.open_sidebar(focus=had_keys, refresh=False)
         self.refresh_status()
+
+    # -- the replay view and the Recordings tab (E5 phase 23; the replay design, revision 2) --
+
+    @property
+    def replay_open(self) -> bool:
+        return self.replay_view is not None and self.replay_view.is_open
+
+    def _replay_has_keys(self) -> bool:
+        return self.replay_open and self.replay_view is not None and self.replay_view.has_focus
+
+    def do_recordings(self) -> None:
+        """`^\\ P`: the Recordings tab of the full view (P1; `P`, not `p`, which the Targets tab's Map… holds), even when
+        the saved `fleet_view.tabs` leaves it out: then it is shown for this visit."""
+        self.open_fleet_view(tab=TAB_RECORDINGS, for_visit=True)
+
+    def _loaded_targets(self) -> dict[str, Mapping[str, Any]]:
+        """The targets the TUI has loaded: those held before the full view emptied the model, overlaid by what the model
+        holds now. No request is sent for them (P21, M2)."""
+        return {**self._known_targets, **self.targets.records}
+
+    def _target_names(self) -> dict[str, str]:
+        """The target names the TUI already knows; no request is sent for them (P21)."""
+        return {tid: str(record.get("name") or tid) for tid, record in self._loaded_targets().items()}
+
+    def replay_session(self, session_id: str, *, origin: str | None) -> None:
+        """`⏎ Replay` on an ended row (P29): a session's id is its recording's id, so ask TSB for that record first."""
+        client, generation = self.app.client, self.app._login_gen
+        lookup = self._replay_lookup = object()
+
+        def done(record: dict) -> None:
+            # Opened only while still awaited: a session brought forward or the full view closed meanwhile drops it.
+            if lookup is self._replay_lookup and generation == self.app._login_gen and not self._unmounted:
+                self._replay_lookup = None
+                self.open_replay(record, origin=origin)
+
+        def failed(exc: BaseException) -> None:
+            if isinstance(exc, ApiError) and exc.code == "recording_not_found":
+                self.app.toast(NOT_FINALIZED.format(id=display_id(session_id, [session_id])), title="Replay",
+                               severity="warning")
+            elif isinstance(exc, ApiError) and exc.status == 401:
+                self.app.notify_api_error(exc, client=client, generation=generation)
+            else:
+                sentence, _ = REC.list_failure(exc)
+                self.app.toast(sentence, title="Replay", severity="error")
+
+        self.app.call_api(client.recording, session_id, on_done=done, on_error=failed)
+
+    def open_replay(self, record: Mapping[str, Any], *, origin: str | None, play: bool = True,
+                    confirmed: bool = False) -> None:
+        """Open `record` in the replay view. A recording of another session type is played only past a notice (P22)."""
+        if self.replay_view is None:
+            return
+        session_type = str(record.get("session_type") or "")
+        if session_type != "shell" and not confirmed:
+            def answered(go: bool | None) -> None:
+                if go:
+                    self.open_replay(record, origin=origin, play=play, confirmed=True)
+            rid = str(record.get("id"))
+            label = display_id(rid, [rid], self.app.cfg["sessions.id_min_hex"])
+            self.app.push_screen(NotShellNotice(self, label, session_type), answered)
+            return
+        if self.view_open:
+            self._recordings_keep = origin == "recordings"
+            self.close_fleet_view(restore_sidebar=False)
+        self._replay_origin = origin
+        client, generation = self.app.client, self.app._login_gen
+        view = self.replay_view
+        try:
+            view.open(record, client=client, generation=generation, permissions=self.app.permissions,
+                      target_name=self._target_names().get(str(record.get("target_id")), ""), origin=origin, play=play)
+        except ValueError as exc:
+            self.app.toast(str(exc), title="Replay", severity="error")
+            return
+        self.run_worker(self._refresh_replay_permissions(client, generation), exclusive=False)
+        self.refresh_status()
+
+    async def _refresh_replay_permissions(self, client: Any, generation: int) -> None:
+        """OQ-7 (a): opening the view re-reads `GET /auth/me`; the input toggle follows that answer. Only the newest
+        read of a login is applied, as the Accounts screen's are (`app._perm_seq`)."""
+        seq = self.app._perm_seq.get(generation, 0) + 1
+        self.app._perm_seq[generation] = seq
+        try:
+            me = await asyncio.to_thread(client.me)
+        except ApiError as exc:
+            if exc.status == 401 and self.app._perm_seq.get(generation) == seq:
+                self.app.notify_api_error(exc, client=client, generation=generation)
+            return
+        except (HttpError, OSError):
+            return
+        if generation != self.app._login_gen or client is not self.app.client:
+            return
+        if self.app._perm_seq.get(generation) != seq:
+            return  # a newer read for this login was sent: its answer has the say
+        self.app.permissions = frozenset(me.get("permissions") or ())
+        if self.replay_view is not None and self.replay_view.is_open:
+            self.replay_view.permissions = self.app.permissions
+            self.replay_view.changed()
+
+    def close_replay(self, *, back: bool = True) -> None:
+        """Leave the replay (P2). With `back`, go back where it was opened: the Recordings tab, the full view, or the
+        session in front."""
+        view = self.replay_view
+        if view is None or not view.is_open:
+            return
+        opened = str((view.record or {}).get("id") or "")
+        view.close()
+        self.set_focus(None)
+        origin, self._replay_origin = self._replay_origin, None
+        if back and origin == "recordings":
+            self._recordings_keep = True
+            self.open_fleet_view(tab=TAB_RECORDINGS, for_visit=True)  # back where it was opened (P2), shown or not
+            if self.fleet_view is not None:
+                self.fleet_view.recording_query = self.recordings.query_text
+                self.fleet_view.selected = (GROUP_RECORDINGS, opened)
+                self._mark_fleet_dirty()
+        elif back and origin == "fleet":
+            self.open_fleet_view()
+        self.refresh_status()
+
+    def on_replay_view_command(self, message: ReplayView.Command) -> None:
+        message.stop()
+        view = self.replay_view
+        if view is None or view.record is None:
+            return
+        if message.name == "close":
+            self.close_replay()
+        elif message.name == "goto":
+            def chosen(point: tuple[str, int] | None) -> None:
+                if point is not None and view.player is not None:
+                    view.player.request_seek(*point)
+                    view.changed()
+            self.app.push_screen(GoToDialog(self, view.record), chosen)
+        elif message.name == "input_dialog":
+            label = f"{view.target_name or view.record.get('target_id')} · {view.record.get('id')}"
+
+            def answered(show: bool | None) -> None:
+                if show:
+                    view.input_on()
+            self.app.push_screen(InputConsentDialog(self, label), answered)
+
+    def _recording_model(self) -> dict[str, Any]:
+        """The Recordings tab's part of the full view's model."""
+        names = self._target_names()
+        rows = REC.entries(self.recordings.records, names, min_hex=self.app.cfg["sessions.id_min_hex"])
+        labels = {entry.recording_id: entry.id_label for entry in rows}
+
+        def details(recording_id: str) -> str:
+            record = self.recordings.record(recording_id)
+            if record is None:
+                return ""
+            return REC.details_line(record, names.get(str(record.get("target_id")), ""), labels.get(recording_id, ""))
+        return {"recordings": tuple(rows), "recordings_count": self.recordings.count_label,
+                "recordings_more": self.recordings.next_cursor is not None, "recordings_note": self.recordings.note,
+                "recordings_retry": self.recordings.retry,
+                "recordings_mine": self._recordings_mine, "recording_details_for": details}
+
+    def _recordings_tab_changed(self) -> None:
+        """The Recordings tab opened: TSB is asked for the list (it does not poll: a finalized recording does not
+        change), unless the view came back to it from a replay opened there."""
+        view = self.fleet_view
+        if view is None or not view.display or view.tab != TAB_RECORDINGS:
+            self._recordings_keep = False
+            return
+        if self._recordings_keep and self.recordings.loaded:
+            self._recordings_keep = False
+            self._mark_fleet_dirty()
+            return
+        self._recordings_keep = False
+        self._fetch_recordings(view.recording_query)
+
+    def _fetch_recordings(self, text: str | None = None, *, more: bool = False, retry: bool = False) -> None:
+        listing = self.recordings
+        if retry and listing.last_request is not None:
+            query, cursor = listing.last_request
+        elif more:
+            if listing.next_cursor is None or listing.loading:
+                return
+            query, cursor = listing.query, listing.next_cursor
+        else:
+            text = listing.query_text if text is None else text
+            try:
+                query = REC.parse_query(text, self._loaded_targets(), me=self.app.username, mine=self._recordings_mine)
+            except REC.QueryError as exc:
+                listing.query_error = str(exc)  # refused before anything is sent (P21, M2)
+                self._mark_fleet_dirty()
+                self.refresh_status()
+                return
+            listing.query_text, listing.query_error, cursor = text, "", None
+        generation = listing.begin(query, cursor)
+        client = self.app.client
+        call = functools.partial(client.list_recordings, **query.filters(), limit=self.app.cfg["replay.list_limit"],
+                                 cursor=cursor)
+
+        def done(page: dict) -> None:
+            if listing.apply(generation, query, cursor, page):
+                self._mark_fleet_dirty()
+                self.refresh_status()
+
+        def failed(exc: BaseException) -> None:
+            if isinstance(exc, ApiError) and exc.status == 401:
+                self.app.notify_api_error(exc, client=client)
+                return
+            sentence, can_retry = REC.list_failure(exc)
+            if listing.failed(generation, sentence, retry=can_retry):
+                self.app.toast(sentence, title="Recordings", severity="warning")
+                self._mark_fleet_dirty()
+                self.refresh_status()
+
+        self.app.call_api(call, on_done=done, on_error=failed)
+        self._mark_fleet_dirty()
 
     def _after_pick(self) -> None:
         """A pick gives the session the keys while preserving the sidebar."""
@@ -1243,7 +1492,8 @@ class TerminalScreen(Screen):
             target_edit=self._may_write_targets(),
             targets_count=self.targets.count_label(),
             targets_note=TARGETS_UNAVAILABLE if self.targets.unavailable else "",
-            query_error=self._targets_query_error, target_details_for=self._target_details)
+            query_error=self._targets_query_error, target_details_for=self._target_details,
+            **self._recording_model())
 
     # -- the Targets tab (F14): the inventory the core lists, queried through the broker --
 
@@ -1539,8 +1789,22 @@ class TerminalScreen(Screen):
         if name == CMD_CLOSE:
             self.close_fleet_view()
         elif name == CMD_PICK and sid is not None:
-            self.bring_forward(sid)
-            self.close_fleet_view()
+            record = self._record_for(sid)
+            replays = self.slot_for(sid) is None and record is not None and record.get("state") in ENDED_STATES
+            self.bring_forward(sid, origin="fleet")
+            if not replays:
+                self.close_fleet_view()  # an ended row asks TSB first: the replay takes the view's place, a 404 keeps it
+        elif name == CMD_REPLAY and sid is not None and sid != MORE_ROW:
+            record = self.recordings.record(sid)
+            if record is not None:
+                self.open_replay(record, origin="recordings")
+        elif name == CMD_RECORDINGS_QUERY:
+            self._fetch_recordings(arg or "")
+        elif name == CMD_RECORDINGS_MORE:
+            self._fetch_recordings(more=True)
+        elif name == CMD_RECORDINGS_MODE:
+            self._recordings_mine = (arg == "mine") if arg in ("mine", "all") else not self._recordings_mine
+            self._fetch_recordings(view.recording_query)
         elif name == CMD_TAKE_BACK and sid is not None:
             self.close_fleet_view()
             self.take_back_session(sid)
@@ -1574,6 +1838,7 @@ class TerminalScreen(Screen):
             self._fetch_targets(more=True)
         elif name == CMD_TAB_CHANGED:
             self._targets_tab_changed()
+            self._recordings_tab_changed()
         elif name == CMD_MODE:
             self.fleet.filter_mode = arg if arg in ("mine", "all") else (
                 "all" if self.fleet.filter_mode == "mine" else "mine")
@@ -1585,6 +1850,8 @@ class TerminalScreen(Screen):
                 self._fetch_targets()
             elif arg == "targets-more":
                 self._fetch_targets(more=True)
+            elif arg == "recordings":
+                self._fetch_recordings(retry=True)
 
     def target_saved(self, record: dict | None) -> None:
         if record is not None:
@@ -1877,11 +2144,14 @@ class TerminalScreen(Screen):
     def show_front(self, slot: SessionSlot) -> None:
         """Bring `slot` to the front: paint it from its own grid at once, say whose keys these are. Nothing is
         sent to any session (D44; terminal-size §4: nothing the TUI opens or closes asks)."""
+        self._replay_lookup = None
         previous = self._front
         if slot is not previous:
             self.close_scroll_view()  # the viewport goes back to the bottom while the session is still the one in front
         if self.view_open:
             self.close_fleet_view()  # a session came to the front: the operator wants to see it
+        if self.replay_open:
+            self.close_replay(back=False)  # a rail chip closes the replay (P2)
         if slot is previous:
             self._mark_fleet_dirty()
             return
@@ -1932,16 +2202,16 @@ class TerminalScreen(Screen):
             return
         self.bring_forward(chip.session_id)
 
-    def bring_forward(self, session_id: str) -> None:
-        """A chip or a sidebar row: the session comes to the front, attaching first when it is not open here."""
+    def bring_forward(self, session_id: str, *, origin: str | None = None) -> None:
+        """A chip or a sidebar row: the session comes to the front, attaching first when it is not open here. An ended
+        session's row replays its recording (P29)."""
         slot = self.slot_for(session_id)
         if slot is not None:
             self.show_front(slot)
             return
         record = self._record_for(session_id)
         if record is not None and record.get("state") in ENDED_STATES:
-            self.app.notify("This session has ended. Start a new one with + New session.",
-                            severity="warning", markup=False)
+            self.replay_session(session_id, origin=origin)
             return
         if record is None:
             self.app.notify(f"session {session_id} is not in the fleet any more", severity="warning",
@@ -3119,6 +3389,9 @@ class TerminalScreen(Screen):
         await self.send_input(SOURCE_KEY, data)
 
     async def on_paste(self, event: events.Paste) -> None:
+        if self.replay_open:
+            event.stop()  # the replay view sends nothing on a session (§7): a paste while it is open is dropped
+            return
         if self.pump is None or self.canvas is None or not event.text:
             return
         event.stop()
@@ -3188,9 +3461,11 @@ class TerminalScreen(Screen):
     def facts(self, selected: str | None = None) -> A.Facts:
         state = self.pump.state if self.pump is not None else None
         row = self.targets.row(state.session.get("target_id")) if state is not None else None
+        replay = self.replay_view.facts() if self.replay_open and self.replay_view is not None else None
         return A.Facts(state, selected, open_sessions=len(self.slots), under_drive=self.app.under_drive,
                        alternate_screen=self.canvas is not None and self.backend.active_screen() == G.SCREEN_ALTERNATE,
-                       target_type=row.type if row is not None else None, permissions=self.app.permissions)
+                       target_type=row.type if row is not None else None, permissions=self.app.permissions,
+                       replay=replay)
 
     async def run_action_id(self, action_id: str) -> None:
         """Run one session action, or say why it is not available now. Every action of the table
@@ -3200,6 +3475,10 @@ class TerminalScreen(Screen):
         if why is not None:
             self.app.notify(f"{action.label}: {why}.", title="not available", severity="warning",
                             markup=False)
+            return
+        if action.scope == A.SCOPE_REPLAY:
+            if self.replay_view is not None and self.replay_open:
+                self.replay_view.run(action_id)  # the view's own keys, from the Menu or a hint (§6.2)
             return
         handler = getattr(self, f"do_{action_id}")
         outcome = handler()
@@ -3866,8 +4145,24 @@ class TerminalScreen(Screen):
                 self.fleet_view.focus()
             elif name == CMD_MARK:
                 self.fleet_view.toggle_mark()
+            elif name.startswith(CMD_RETRY + ":"):
+                self._fleet_view_command(CMD_RETRY, name.split(":", 1)[1])
             else:
                 self._fleet_view_command(name)
+            return
+        if message.action.startswith(REPLAY_HINT):
+            name = message.action.removeprefix(REPLAY_HINT)
+            view = self.replay_view
+            if view is None or not view.is_open:
+                return
+            moves = {"pan_left": (-1, 0), "pan_right": (1, 0), "pan_up": (0, -1), "pan_down": (0, 1)}
+            if name in moves:
+                view.pan_by(*moves[name])
+            elif name == "pan_done":
+                view.pan_mode = False
+                view.changed()
+            else:
+                await self.run_action_id(name)
             return
         if message.action.startswith(SCROLL_HINT):
             move = message.action.removeprefix(SCROLL_HINT)
@@ -3901,7 +4196,16 @@ class TerminalScreen(Screen):
         keys = A.leader_keys(self.app.cfg.leader_overrides())
         # An action with a key of its own shows it (Detach is Ctrl+]; its leader letter still works, unadvertised).
         return [(action, action.direct_key or (f"{leader} {keys[action.id]}" if action.id in keys else ""),
-                 A.blocked(action.id, facts)) for action in A.menu_actions() if A.permitted(action, facts)]
+                 A.blocked(action.id, facts)) for action in (*A.replay_menu(facts), *A.menu_actions())
+                if A.permitted(action, facts)]
+
+    def menu_group(self, action: A.Action) -> str:
+        """The group a Menu line names: the replay's is `This recording · rtr-core-01 · s.7f3a2c` (§6.2)."""
+        view = self.replay_view
+        if action.group == A.GROUP_RECORDING and view is not None and view.record is not None:
+            return " · ".join(part for part in (A.GROUP_RECORDING, view.target_name or str(view.record.get(
+                "target_id", "")), view.id_label) if part)
+        return action.group
 
     def set_menu_open(self, is_open: bool) -> None:
         self._menu_open = is_open
@@ -3932,6 +4236,8 @@ class TerminalScreen(Screen):
             return self._pan_keys_target()
         if self._view_has_keys():
             return self._fleet_view_keys_target()
+        if self._replay_has_keys() and self.replay_view is not None:
+            return self.replay_view.keys_target()
         if self._sidebar_has_keys():
             return self._sidebar_keys_target()
         if self._rail_has_keys():
@@ -3964,6 +4270,16 @@ class TerminalScreen(Screen):
         """The full view's row actions as hints, each a click (mockup F1): the status row is where they live."""
         click = FLEET_VIEW_HINT
         view = self.fleet_view
+        if view is not None and view.tab == TAB_RECORDINGS:
+            listing = self.recordings
+            enter = (Hint("⏎", "More", click + CMD_RECORDINGS_MORE) if view.selected_session == MORE_ROW
+                     else Hint("⏎", "Replay", click + CMD_REPLAY))  # what ⏎ does on the selected row
+            hints = [enter, Hint("/", "Query", click + CMD_FILTER),
+                     Hint("m", "Mine│all", click + CMD_RECORDINGS_MODE)]
+            if listing.note and listing.retry:
+                hints.append(Hint("r", "Retry", click + CMD_RETRY + ":recordings"))
+            hints += [Hint("Tab", "Next tab", click + CMD_TAB), Hint("Esc", "Back", click + CMD_CLOSE)]
+            return KeysTarget("recordings", tuple(hints), listing.query_error or listing.note)
         if view is not None and view.tab == TAB_ALERTS:
             return KeysTarget("full view", (Hint("n", "New session", click + CMD_NEW),
                                              Hint("Tab", "Next tab", click + CMD_TAB),
@@ -4108,16 +4424,22 @@ class TerminalScreen(Screen):
             except NoMatches:  # the terminal is being torn down (logout's screen-swap): nothing to paint
                 return
             focused = (not self._sidebar_has_keys() and not self._view_has_keys() and not self._rail_has_keys()
-                       and not self.dialogs)
+                       and not self._replay_has_keys() and not self.dialogs)
             frame.styles.border = ("heavy" if focused else "solid", role_colours(self.app.cfg)["border_on_surface"])
             number = self.slots.index(self._front) + 1 if self._front in self.slots else 0
-            frame.border_title = self._styled_title(frame_title(inputs, number, max(frame.outer_size.width - 6, 0)))
+            title = frame_title(inputs, number, max(frame.outer_size.width - 6, 0))
+            if self.replay_open and self.replay_view is not None:
+                view = self.replay_view
+                title = " · ".join(part for part in ("Replay", view.target_name or str((view.record or {}).get(
+                    "target_id", "")), view.id_label) if part)[:max(frame.outer_size.width - 6, 0)]
+            frame.border_title = self._styled_title(title)
             front = self._front
             notice = (front.keyboard_notice if front is not None and front.ended is None
                       and self.app.wall_clock() < front.keyboard_notice_until else "")
             frame.border_subtitle = self._styled_notice(notice, max(frame.outer_size.width - 6, 0))
             frame.styles.border_subtitle_align = "left"
-            self._no_session_card.display = self._front is None and not self.view_open and not self.dialogs
+            self._no_session_card.display = (self._front is None and not self.view_open and not self.replay_open
+                                             and not self.dialogs)
 
 
 
