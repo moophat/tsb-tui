@@ -303,3 +303,57 @@ def test_enter_on_an_ended_row_of_the_full_view_keeps_the_list_until_tsb_answers
             await wait_until(pilot, lambda: screen.replay_open, "the replay view")
             assert not screen.view_open  # the replay takes the full view's place (P2)
     asyncio.run(check())
+
+
+def test_a_failed_more_page_offers_r_and_r_sends_that_page_again(serve, wait_until, screen_text, monkeypatch):
+    """§1.6 and §3.11: a failed load says so with `r Retry`, which sends the same request again, the `▾ more` page too."""
+    monkeypatch.setenv("TSB_TUI_REPLAY_LIST_LIMIT", "1")
+
+    async def check():
+        _, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_tab(app, pilot, wait_until)
+            view = screen.fleet_view
+            served, sent = app.client.list_recordings, []
+
+            def unavailable(**kwargs):
+                sent.append(kwargs)
+                raise ApiError(503, "recordings_index_unavailable", "the index is unavailable")
+
+            monkeypatch.setattr(app.client, "list_recordings", unavailable)
+            view.selected = (GROUP_RECORDINGS, MORE_ROW)
+            view._relayout()
+            await pilot.press("enter")
+            await wait_until(pilot, lambda: screen.recordings.note, "the failed page")
+            await wait_until(pilot, lambda: "r retry" in screen_text(app), "the retry line under the rows")
+            monkeypatch.setattr(app.client, "list_recordings", lambda **kwargs: (sent.append(kwargs), served(**kwargs))[1])
+            await pilot.press("r")
+            await wait_until(pilot, lambda: len(screen.recordings.records) == 2, "the page, sent again")
+            assert sent[1]["cursor"] == sent[0]["cursor"] is not None
+    asyncio.run(check())
+
+
+def test_after_a_refusal_r_sends_nothing(serve, wait_until, screen_text, monkeypatch):
+    """A 422 is a defect in this TUI, not a passing state: no `r Retry`, and `r` sends nothing (§3.11)."""
+    async def check():
+        _, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await fixture_login(app, pilot)
+            sent = []
+
+            def refused(**kwargs):
+                sent.append(kwargs)
+                raise ApiError(422, "invalid_request", "malformed")
+
+            monkeypatch.setattr(app.client, "list_recordings", refused)
+            await pilot.press(LEADER, "P")  # the tab's first load, and TSB refuses it
+            await wait_until(pilot, lambda: screen.recordings.note, "the refusal")
+            assert "malformed" in screen_text(app)
+            assert not screen.recordings.retry
+            await pilot.press("r")
+            await pilot.pause()
+            await pilot.pause()
+            assert len(sent) == 1 and "r retry" not in screen_text(app)
+    asyncio.run(check())

@@ -220,6 +220,7 @@ class FleetViewModel:
     recordings_count: str | None = None
     recordings_more: bool = False
     recordings_note: str = ""
+    recordings_retry: bool = False  # the failed load may be sent again with `r` (§3.11)
     recordings_mine: bool = False
     recording_details_for: Callable[[str], str] | None = None
     # The table's rows on demand, for a long list: when set, it is the table and `rows` is not read.
@@ -712,8 +713,9 @@ def _recording_body(model: FleetViewModel, body: list, rows: list, row_at: dict,
         body.append(Line((Part(SELECTED if chosen else " ", "mark" if chosen else "blank"), Part("  ", "blank"),
                           Part(_fit("▾ more · ⏎ on this row loads the next page", max(width - 3, 0)), "muted",
                                CMD_RECORDINGS_MORE)), MORE_ROW, GROUP_RECORDINGS))
-    if model.recordings_note:
-        body.append(_text("   " + model.recordings_note + " · r retry", "muted", width))
+    if model.recordings_note:  # a page after the first failed, or a new query, with rows already on show
+        retry = " · r retry" if model.recordings_retry else ""
+        body.append(_text("   " + model.recordings_note + retry, "muted", width))
 
 
 def _recording_row(entry: Any, columns: list[tuple[str, int]], *, selected: bool, width: int) -> Line:
@@ -1192,7 +1194,7 @@ class FleetView(Widget):
         elif self.tab == TAB_RECORDINGS and key in ("enter", "m", "r"):
             if key == "m":
                 self.post_message(self.Command(CMD_RECORDINGS_MODE))
-            elif key == "r" and self._model.recordings_note:
+            elif key == "r" and self._model.recordings_note and self._model.recordings_retry:
                 self.post_message(self.Command(CMD_RETRY, "recordings"))
             elif key == "enter" and self.selected_session == MORE_ROW:
                 self.post_message(self.Command(CMD_RECORDINGS_MORE))

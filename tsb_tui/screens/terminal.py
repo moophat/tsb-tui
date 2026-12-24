@@ -1016,9 +1016,9 @@ class TerminalScreen(Screen):
             if record is None:
                 return ""
             return REC.details_line(record, names.get(str(record.get("target_id")), ""), labels.get(recording_id, ""))
-        note = self.recordings.note if not self.recordings.records else ""
         return {"recordings": tuple(rows), "recordings_count": self.recordings.count_label,
-                "recordings_more": self.recordings.next_cursor is not None, "recordings_note": note,
+                "recordings_more": self.recordings.next_cursor is not None, "recordings_note": self.recordings.note,
+                "recordings_retry": self.recordings.retry,
                 "recordings_mine": self._recordings_mine, "recording_details_for": details}
 
     def _recordings_tab_changed(self) -> None:
