@@ -28,6 +28,16 @@ def row(view) -> str:
     return view.transport.text
 
 
+def shows(view, sentence: str) -> bool:
+    """The transport row shows `sentence` whole, or, where the row is too narrow, cut at a word and ended with `…`
+    (the 12-24 15:45 ruling (a)); the whole sentence stays in the toast and the event log."""
+    text = row(view)
+    if sentence in text:
+        return True
+    cuts = [k for k in range(len(sentence) - 1, 0, -1) if sentence[k] == " "]
+    return any(sentence[:k].rstrip(" ·;:,") + "…" in text for k in cuts)
+
+
 async def opened(app, pilot, wait_until, stub, *, play: bool):
     screen = await fixture_login(app, pilot)
     screen.open_replay(stub.record, origin=None, play=play)
@@ -185,8 +195,8 @@ def test_s7_s8_an_unknown_error_code_and_a_fronts_answer(serve, wait_until, scre
                 _, view = await opened(app, pilot, wait_until, stub, play=False)
                 stub.script("frames", answer)
                 view.player.play()
-                await wait_until(pilot, lambda s=sentence, v=view: s in row(v), sentence)
-                assert way in row(view)
+                await wait_until(pilot, lambda s=sentence, v=view: shows(v, s), sentence)
+                assert way in row(view) and sentence.endswith(view.player.notice.text)  # the whole sentence is kept
     asyncio.run(check())
 
 
@@ -200,8 +210,9 @@ def test_s9_s10_a_malformed_marker_stops_for_good_and_a_marker_past_the_bound_st
             _, view = await opened(app, pilot, wait_until, stub, play=False)
             stub.script("frames", (200, frames_body([SIZE, R.Frame(1, 1, 0, R.SIZE, b"\r\n[TSB: size 80x0]\r\n")])))
             view.player.play()
-            await wait_until(pilot, lambda: "TSB sent a size marker this TUI cannot read at frame 1; nothing from "
-                             "frames 0 to 128 is shown" in row(view), "the permanent sentence")
+            permanent = "TSB sent a size marker this TUI cannot read at frame 1; nothing from frames 0 to 128 is shown"
+            await wait_until(pilot, lambda: shows(view, permanent), "the permanent sentence")
+            assert view.player.notice.text == permanent
             sent = recording_calls(stub)
             assert not view.player.request_seek("index", 3)
             assert recording_calls(stub) == sent
