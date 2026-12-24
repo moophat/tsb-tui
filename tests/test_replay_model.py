@@ -216,3 +216,14 @@ def test_the_clock_after_an_index_seek_is_the_last_output_applied_before_it():
     outputs = [(1, 100), (4, 400), (9, 900)]
     assert R.last_output_before(outputs, 9) == 400
     assert R.last_output_before(outputs, 1) is None
+
+
+def test_go_to_a_relative_time_far_past_the_end_goes_to_the_end() -> None:
+    """§3.9: a time outside the recording goes to its end. A relative time too large for a date still does, and is not
+    an error the dialog cannot show."""
+    from tsb_tui.screens.replay_view import parse_goto
+
+    record = {"start": "2027-01-15T08:00:00Z", "end": "2027-01-15T08:00:04Z"}
+    end_us = R.to_stamp_us(R.parse_timestamp(record["end"]))
+    assert parse_goto("+999999999999:00", "", record) == ("time", end_us)
+    assert parse_goto("+0:02", "", record) == ("time", end_us - 2_000_000)

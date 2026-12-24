@@ -809,3 +809,17 @@ def test_the_replay_knobs_hold_what_the_view_can_honour() -> None:
         with pytest.raises(config.ConfigError) as exc:
             config.load(config_file=Path("/nonexistent"), environ={}, overrides={**base, key: value})
         assert key in str(exc.value), (key, value)
+
+
+def test_the_replay_timings_refuse_a_value_that_is_not_finite() -> None:
+    """`replay.line_hold_s` and `replay.idle_cap_s` become microseconds and waits: nan and inf pass a bound check but
+    break the view at its first TSB line or silence, so the load refuses them, naming the key. Zero stays valid for the
+    idle cap (off)."""
+    base = {"size.auto_request": "true"}
+    for key in ("replay.line_hold_s", "replay.idle_cap_s"):
+        for value in ("nan", "inf", "-inf"):
+            with pytest.raises(config.ConfigError) as exc:
+                config.load(config_file=Path("/nonexistent"), environ={}, overrides={**base, key: value})
+            assert key in str(exc.value), (key, value)
+    cfg = config.load(config_file=Path("/nonexistent"), environ={}, overrides={**base, "replay.idle_cap_s": "0"})
+    assert cfg["replay.idle_cap_s"] == 0

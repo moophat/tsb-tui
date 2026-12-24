@@ -11,6 +11,7 @@ owns is read by code outside this module. `CURRENT_PHASE` is bumped by each phas
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import sys
@@ -932,6 +933,9 @@ def _check_replay_knobs(values: Mapping[str, Any]) -> None:
     """The replay view's knobs (its design, §9; `replay.max_size` the 22:39 ruling G1)."""
     if values["replay.speed"] not in REPLAY_SPEEDS:
         raise ConfigError(f"replay.speed = {values['replay.speed']!r}: expected one of 0.25, 0.5, 1, 2, 4, 8, 16")
+    for key in ("replay.line_hold_s", "replay.idle_cap_s"):
+        if not math.isfinite(values[key]):  # nan passes the bounds below; either breaks the view's waits
+            raise ConfigError(f"{key} = {values[key]!r}: expected a finite number")
     for key in ("replay.idle_cap_s", "replay.coalesce_ms"):
         if values[key] < 0:
             raise ConfigError(f"{key} = {values[key]!r}: expected 0 (off) or more")

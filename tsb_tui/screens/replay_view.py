@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
+import math
 import re
 from collections.abc import Mapping
 from typing import Any, ClassVar
@@ -672,6 +673,8 @@ def parse_goto(time_text: str, frame_text: str, record: Mapping[str, Any]) -> tu
             raise ValueError("from the start: +M:SS or +H:MM:SS")
         numbers = [int(p) for p in parts]
         seconds = numbers[0] * 60 + numbers[1] if len(numbers) == 2 else numbers[0] * 3600 + numbers[1] * 60 + numbers[2]
+        # Past the end goes to the end (below); bounded first, so a time too large for a date is not an error.
+        seconds = min(seconds, math.ceil((end - start).total_seconds()) + 1)
         moment = start + datetime.timedelta(seconds=seconds)
     else:
         moment = None
