@@ -35,7 +35,7 @@ def recording_requests(server, kind: str = "") -> list[str]:
 
 async def open_tab(app, pilot, wait_until):
     screen = await fixture_login(app, pilot)
-    await pilot.press(LEADER, "p")
+    await pilot.press(LEADER, "P")
     await wait_until(pilot, lambda: screen.view_open and screen.fleet_view.tab == TAB_RECORDINGS
                      and screen.recordings.loaded, "the Recordings tab, loaded")
     await pilot.pause()
@@ -220,7 +220,7 @@ def test_without_the_permission_there_is_no_input_toggle(serve, wait_until, scre
         app = TsbTuiApp(url)
         async with app.run_test(size=(220, 50)) as pilot:
             screen = await fixture_login(app, pilot, _serve.VIEWER)
-            await pilot.press(LEADER, "p")
+            await pilot.press(LEADER, "P")
             await wait_until(pilot, lambda: screen.recordings.loaded, "the Recordings tab")
             screen.open_replay(screen.recordings.record("fixture-recording"), origin="recordings", play=False)
             view = screen.replay_view

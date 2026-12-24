@@ -851,7 +851,7 @@ Nothing on screen does nothing. Revisit export with OPEN-8's ruling and the file
 
 | Key | Action | Menu label | Shown in the status row |
 |---|---|---|---|
-| `^\ p` | open the Recordings tab | Recordings… | — |
+| `^\ P` | open the Recordings tab. Ruled 2026-12-24 09:48 on the build's STOP: `P`, not `p`, which is the full view Targets tab's Map…; a list key and a leader letter never mean two things (`test_no_letter_means_two_things_between_the_lists_and_the_leader`; L4 checked only the action table) | Recordings… | — |
 | Space | play or pause; at the end, play again | Play / Pause | always |
 | `<` `>` (`-` `+`) | slower, faster | Slower / Faster | from 120 columns |
 | `←` `→` | back or forward 5 s | Back 5 s / Forward 5 s | from 120 columns |

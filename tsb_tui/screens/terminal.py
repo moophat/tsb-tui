@@ -890,7 +890,7 @@ class TerminalScreen(Screen):
         return self.replay_open and self.replay_view is not None and self.replay_view.has_focus
 
     def do_recordings(self) -> None:
-        """`^\\ p`: the Recordings tab of the full view (P1)."""
+        """`^\\ P`: the Recordings tab of the full view (P1; `P`, not `p`, which the Targets tab's Map… holds)."""
         self.open_fleet_view(tab=TAB_RECORDINGS)
 
     def _target_names(self) -> dict[str, str]:

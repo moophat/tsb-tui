@@ -1245,7 +1245,7 @@
         "password",
         "enter",
         "ctrl+backslash",
-        "p"
+        "P"
       ],
       "expect": {
         "texts": [
@@ -1267,7 +1267,7 @@
         "password",
         "enter",
         "ctrl+backslash",
-        "p",
+        "P",
         "enter"
       ],
       "expect": {
@@ -1290,7 +1290,7 @@
         "password",
         "enter",
         "ctrl+backslash",
-        "p",
+        "P",
         "enter",
         "g"
       ],
@@ -1314,7 +1314,7 @@
         "password",
         "enter",
         "ctrl+backslash",
-        "p",
+        "P",
         "enter",
         "i"
       ],
@@ -1338,7 +1338,7 @@
         "password",
         "enter",
         "ctrl+backslash",
-        "p",
+        "P",
         "down",
         "enter"
       ],

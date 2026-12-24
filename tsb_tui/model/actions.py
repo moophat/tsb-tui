@@ -354,7 +354,7 @@ ACTIONS: tuple[Action, ...] = (
            SCOPE_SESSION, None, _another_open),
     Action("target_import", "Import targets…", "from a Tabby, SecureCRT, MobaXterm or YAML export: preview, then write",
            "I", GROUP_FLEET, SCOPE_SESSION, None, _always, permission=TARGET_WRITE_RIGHTS),
-    Action("recordings", "Recordings…", "finalized recordings you may watch: list and replay", "p", GROUP_FLEET,
+    Action("recordings", "Recordings…", "finalized recordings you may watch: list and replay", "P", GROUP_FLEET,
            SCOPE_SESSION, None, _always),
     Action("target_import_resume", "Resume import…", "finish an import by its ID", None, GROUP_FLEET,
            SCOPE_SESSION, None, _always, permission=TARGET_WRITE_RIGHTS),
