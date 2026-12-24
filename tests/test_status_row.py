@@ -506,3 +506,18 @@ def test_the_replay_row_shows_no_session_hint_beside_the_menu():
     target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE)
     attached = state_of(me=(ME, ME_USER), owner=ME_USER, holder=(ME, ME_USER), clients=THREE)
     assert set(_hints(attached, 160, target=target)) - {h.action for h in REPLAY_HINTS} == {"menu"}
+
+
+FAILURE_HINTS = (Hint("Space", "Play", "replay:replay_play"), Hint("r", "Retry", "replay:replay_retry"),
+                 Hint("←→", "5 s", "replay:replay_forward"), Hint("< >", "Speed", "replay:replay_faster"),
+                 Hint("g", "Go to…", "replay:replay_goto"), Hint("Esc", "Back", "replay:replay_close"))
+
+
+@pytest.mark.parametrize("width", [160, 120, 80, 65, 50])
+def test_space_and_the_failures_way_on_stay_on_the_replay_row(width):
+    """§6.1: Space always shows; ruling (a): the failure's action shows at every width. Less important hints go
+    first."""
+    target = KeysTarget("replay", FAILURE_HINTS, REPLAY_NOTE + " · cols 1-72 of 80 ▸")
+    seen = _hints(None, width, target=target)
+    assert {"replay:replay_play", "replay:replay_retry", "menu"} <= set(seen), (width, seen)
+    assert len(_text(None, width, target=target)) == width

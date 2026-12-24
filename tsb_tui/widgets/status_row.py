@@ -539,7 +539,8 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     # leaves after Scroll and `? keys`, before Take back and the Menu (below).
     protected = {"take_back", "scroll", "detach"} if target is None and special is None else set()
     # The replay view's row ends with the Menu hint, the last to go (the replay design's P4, D43). A replay has no
-    # typist, so it takes no other hint of the session's.
+    # typist, so it takes no other hint of the session's. Space shows always (§6.1), and a failure's way on, `r Retry`,
+    # at every width (ruling (a) of 12-24 15:45): the other hints go before them.
     replay_row = special is None and not inputs.input_notice and target is not None and target.name == "replay"
     if protected_row:
         protected |= {"menu", "keys", "take_back", "scroll", "detach"}
@@ -549,7 +550,7 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     else:
         hints = [h for h in hints if action_of(h) not in {"menu", "keys"}]
         if replay_row:
-            protected = {"menu"}
+            protected = {"menu", "replay_play", "replay_retry"}
             hints = [*hints, *(h for h in _session_hints(inputs) if h[0] == "menu")]
     ordinary = [name for name, parts in hints if action_of((name, parts)) not in protected
                 and not (not protected_row and (special is not None or target is not None)
@@ -563,8 +564,9 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     left, hints = _fit(original_left, hints, drop_order, width)
     if protected and width < 80:
         # Only after ordinary hints and facts have yielded may protected hints leave: Scroll, `? keys`, Detach, Take
-        # back, and the Menu last.
-        for action in ("scroll", "keys", "detach", "take_back", "menu"):
+        # back, and the Menu last. On the replay row that happens only below the phone's 65 columns: Space, then Esc
+        # Back, then `r Retry`, and the Menu last.
+        for action in ("scroll", "keys", "detach", "take_back", "replay_play", "replay_close", "replay_retry", "menu"):
             used = _width(left) + sum(_width(p) for _, p in hints) + len(GAP) * max(len(hints) - 1, 0)
             if used + (MIN_GAP if hints and left else 0) <= width:
                 break
