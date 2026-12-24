@@ -380,7 +380,8 @@ def test_a_size_beyond_replay_max_size_stops_play():
         p.open(play=True)
         await settle(p)
         assert sink.size == (200, 60) and bytes(sink.grid) == b"wide"  # larger than the canvas: pans, plays on
-        assert p.notice.text == "this recording's size (1001×40) is beyond what this TUI draws"
+        assert p.notice.text == ("this recording's size (1001×40) is beyond what this TUI draws · Seek or Go to… to "
+                                 "continue")
         assert p.notice.stopped and not p.playing
     run(check())
 
@@ -705,4 +706,27 @@ def test_a_401_during_a_seek_neither_resumes_play_nor_reports_success():
             outcome = await p.seek("index", 3)
             assert not outcome.ok, (op, outcome)
             assert not p.playing and len(sink.unauthorized_errors) == 1, op  # the app's login path has it
+    run(check())
+
+
+def test_after_a_size_beyond_the_bound_space_and_a_step_wait_for_a_seek():
+    """P28 as ruled on the #223 review (option (a)): past the stop, Space and `.` read nothing and draw nothing until a
+    seek lands, and the stop says so. A seek that lands lets play go on from there."""
+    async def check():
+        tsb = FakeTSB(recording((R.SIZE, size_line(80, 24)), (R.OUT, b"a"), (R.SIZE, size_line(1001, 40)),
+                                (R.OUT, b"b"), (R.END_KILLED, b"")))
+        p, sink, _ = player(tsb, range_frames=2)
+        p.open(play=True)
+        await settle(p)
+        assert not p.playing and p.notice.error == "size_beyond", p.notice
+        assert p.notice.text.endswith(" · Seek or Go to… to continue")
+        sent = len(tsb.calls)
+        p.play()
+        assert not p.playing
+        assert not await p.step_forward()
+        await settle(p)
+        assert len(tsb.calls) == sent and b"b" not in bytes(sink.grid) and p.notice.error == "size_beyond"
+        assert (await p.seek("index", 1)).ok
+        p.play()
+        assert p.playing
     run(check())

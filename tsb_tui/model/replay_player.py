@@ -205,8 +205,14 @@ class ReplayPlayer:
         if play:
             self.play()
 
+    @property
+    def size_stopped(self) -> bool:
+        """Stopped at a size marker beyond what the TUI draws (P28): nothing plays or steps past it until a seek lands
+        (ruled on the #223 review, option (a)); a seek that lands clears the stop."""
+        return self.notice is not None and self.notice.error == "size_beyond"
+
     def play(self) -> None:
-        if self.failure is not None or self.busy:
+        if self.failure is not None or self.busy or self.size_stopped:
             return
         if self.at_end:
             self._restart()  # at the end, Space plays it again from frame 0 (P19)
@@ -471,8 +477,8 @@ class ReplayPlayer:
         self.playing = False
         self._stop_loop()
         self._buffer.clear()
-        self.notice = Notice(f"this recording's size ({cols}×{rows}) is beyond what this TUI draws", "size_beyond",
-                             stopped=True, back=True)
+        self.notice = Notice(f"this recording's size ({cols}×{rows}) is beyond what this TUI draws · Seek or Go to… to "
+                             "continue", "size_beyond", stopped=True, back=True)
         self.sink.changed()
         return False
 
@@ -481,7 +487,7 @@ class ReplayPlayer:
     async def step_forward(self) -> bool:
         """`.` while paused: apply the next output frame and every frame before it, reading only what play would read.
         Quick presses step one after another; play pressed, or a seek sent, while a step reads takes over from it."""
-        if self.playing or self.failure is not None or self.busy:
+        if self.playing or self.failure is not None or self.busy or self.size_stopped:
             return False
         self._acted()
         epoch = self._epoch  # the press's own: a seek or a close while it waits behind another step drops it too
