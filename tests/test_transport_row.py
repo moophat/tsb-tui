@@ -212,3 +212,16 @@ def test_when_even_the_short_idle_note_does_not_fit_it_drops_and_the_timeline_st
     row = plain(transport_pieces(state(idle=2472.0, input_word="withheld"), 50, window_width=54))
     assert "idle" not in row and "▕" in row and "input withheld" in row, row
     assert len(row) <= 50, row
+
+
+def test_in_the_ascii_set_the_idle_notes_arrow_is_laid_out_as_it_is_drawn():
+    """The ASCII set draws the short note's `→` as `->`, two cells: the row is laid out with `->`, so it fits its
+    width as drawn and a click lands on the cell shown."""
+    from tsb_tui import glyphs
+
+    for width in range(50, 81):
+        row = plain(transport_pieces(state(idle=6.5, input_word=None), width, window_width=width + 4,
+                                     glyph_set=glyphs.ASCII))
+        shown = glyphs.render_role(row, glyphs.ASCII, "replay")
+        assert len(shown) <= width, (width, shown)
+        assert "→" not in row and len(shown) == len(row), (width, row)  # what is clicked is what is drawn

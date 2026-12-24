@@ -317,7 +317,8 @@ class ReplayView(Widget):
         if state is None:
             return
         width = max(self.transport.size.width or self.size.width, 20)
-        self.transport.show(transport_pieces(state, width, window_width=self.app.size.width))
+        self.transport.show(transport_pieces(state, width, window_width=self.app.size.width,
+                                             glyph_set=glyphs.check(self.app.cfg["glyphs.set"])))
 
     def on_resize(self, event: events.Resize) -> None:
         if self.player is not None:

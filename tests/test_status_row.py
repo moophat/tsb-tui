@@ -521,3 +521,26 @@ def test_space_and_the_failures_way_on_stay_on_the_replay_row(width):
     seen = _hints(None, width, target=target)
     assert {"replay:replay_play", "replay:replay_retry", "menu"} <= set(seen), (width, seen)
     assert len(_text(None, width, target=target)) == width
+
+
+@pytest.mark.parametrize("width", [160, 80])
+def test_the_replay_row_is_the_replays_even_when_the_session_behind_it_ended_or_reattaches(width):
+    """The replay view in front takes the row: the session behind it, ended or reattaching, does not replace the
+    replay's hints and its Menu hint with its own (`New session here`, `Esc stops`, which Esc would not do here)."""
+    from tsb_tui.widgets.status_row import EndedStatus, ReattachStatus
+
+    target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE)
+    ended = EndedStatus("✕ ended · rtr-core-01 · killed", False, (Hint("n", "New session here", "new_session_here"),))
+    for behind in ({"ended": ended}, {"reattach": ReattachStatus(2, 3.0, "the connection dropped")}):
+        row = _text(None, width, target=target, **behind)
+        assert row.endswith("F1 Menu") and "Space Pause" in row, (behind, row)
+        assert "New session here" not in row and "stops" not in row and "reattaching" not in row, (behind, row)
+
+
+@pytest.mark.parametrize("width", [24, 22, 20])
+def test_on_a_very_narrow_stop_the_replays_words_go_before_esc_back_and_the_menu(width):
+    """Ruling (a) of 12-24 15:45: a stop keeps Esc Back at every width, and the Menu goes last. Below 24 columns the
+    row's words give way first: the row is exactly its width and both hints stay."""
+    target = KeysTarget("replay", (Hint("Esc", "Back", "replay:replay_close"),), REPLAY_NOTE)
+    row = _text(None, width, target=target)
+    assert len(row) == width and row.endswith("Esc Back   F1 Menu"), (width, row)

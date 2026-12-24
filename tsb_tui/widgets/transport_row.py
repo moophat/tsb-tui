@@ -156,8 +156,11 @@ def _width(pieces: Sequence[Piece]) -> int:
     return sum(len(piece.text) for piece in pieces)
 
 
-def transport_pieces(state: TransportState, width: int, *, window_width: int | None = None) -> list[Piece]:
-    """The row for a canvas `width` cells wide; `window_width` (the operator's window) decides the compact forms."""
+def transport_pieces(state: TransportState, width: int, *, window_width: int | None = None,
+                     glyph_set: str = glyphs.UNICODE) -> list[Piece]:
+    """The row for a canvas `width` cells wide; `window_width` (the operator's window) decides the compact forms.
+    `glyph_set` is the one the row is drawn in: a glyph that draws wider in it is laid out as drawn, so the row's fit and
+    its clicks count the cells shown."""
     window = width if window_width is None else window_width
     narrow = window <= NARROW
     lead = [Piece(" ")]
@@ -185,8 +188,9 @@ def transport_pieces(state: TransportState, width: int, *, window_width: int | N
     notes = [""]
     if state.idle is not None and state.playing:
         silence = silence_text(state.idle)
+        arrow = "->" if glyph_set == glyphs.ASCII else "→"  # the ASCII set's `->` is two cells
         notes = ([] if narrow else [f" · idle {silence} shortened to {state.idle_cap_s:g} s"]) + [
-            f" · idle {silence} → {state.idle_cap_s:g} s", ""]
+            f" · idle {silence} {arrow} {state.idle_cap_s:g} s", ""]
     for note in notes:
         row = lead + _timed(state, width, window, narrow, clock_text(state.clock_us) + note)
         if _width(row) <= width or not note:

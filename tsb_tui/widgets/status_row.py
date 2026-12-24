@@ -503,6 +503,7 @@ def _fit(left: Left, hints: list[tuple[str, list[Piece]]], drop_order: list[str]
             left[-1] = Piece(last.text[:room - 1] + "…", last.role, last.action)
             break
         if len(left) == 1:
+            left = []  # not even a cut word fits beside the hints that stay: the words go, the row keeps its width
             break
         left.pop()
     return left, hints
@@ -513,7 +514,10 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     (`glyphs.set`): each chrome glyph is replaced by its ASCII stand-in when the operator's terminal needs that.
     One glyph is one cell either way. The row is always one line."""
     compact = is_compact(inputs.chrome, width)
-    special = _special(inputs)
+    # The replay view in front takes the row: the session behind it, ended or reattaching, is not what it shows, and
+    # Esc there goes back, so the session's own over or reattach row would name keys the view does not take.
+    replay_in_front = inputs.target is not None and inputs.target.name == "replay" and not inputs.input_notice
+    special = None if replay_in_front else _special(inputs)
     left = special[0] if special is not None else _left(inputs, compact, keys_only)
     if inputs.input_notice:
         left = [Piece(inputs.input_notice, "warn")]
