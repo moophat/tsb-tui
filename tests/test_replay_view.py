@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import asyncio
 
+from input_server import InputRecordingApp, attached, flushed, make_session
+from textual import events
 from tsb_contract_client import ApiError
 from tsbc import _serve
 from workspace_support import fixture_login
@@ -438,4 +440,27 @@ def test_a_stop_at_80_columns_cuts_its_sentence_and_keeps_esc_back_on_the_status
             assert "…" in row and row.rstrip().endswith("Esc Back") and len(row) <= view.transport.size.width, row
             assert "Esc Back" in screen.status.text, screen.status.text
             assert [p.role for p in view.transport._pieces if "longer" in p.text or "…" in p.text] == ["danger"]
+    asyncio.run(check())
+
+
+def test_a_paste_while_the_replay_is_open_reaches_no_session(serve, wait_until):
+    """§7, the view never sends anything on a session: a paste while the replay is in front is dropped, though the
+    session behind it is attached and this login may type; with the replay closed, the same paste is sent."""
+    async def check():
+        serve_app, url = serve(InputRecordingApp())
+        session_id = make_session(url)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            app.client.login(_serve.USER, _serve.PASSWORD)
+            screen = await attached(pilot, app, session_id, wait_until)
+            client_id = screen.pump.state.client_id
+            screen.open_replay(app.client.recording("fixture-recording"), origin=None, play=False)
+            await wait_until(pilot, lambda: screen.replay_open, "the replay view")
+            screen.replay_view.post_message(events.Paste("leak"))
+            await pilot.pause()
+            await flushed(pilot, screen, serve_app, wait_until)
+            assert b"leak" not in b"".join(serve_app.received(client_id))
+            screen.close_replay()
+            screen.post_message(events.Paste("sent"))
+            await wait_until(pilot, lambda: b"sent" in b"".join(serve_app.received(client_id)), "the paste after it")
     asyncio.run(check())

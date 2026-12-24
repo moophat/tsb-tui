@@ -3377,6 +3377,9 @@ class TerminalScreen(Screen):
         await self.send_input(SOURCE_KEY, data)
 
     async def on_paste(self, event: events.Paste) -> None:
+        if self.replay_open:
+            event.stop()  # the replay view sends nothing on a session (§7): a paste while it is open is dropped
+            return
         if self.pump is None or self.canvas is None or not event.text:
             return
         event.stop()
