@@ -7,6 +7,7 @@ import asyncio
 import itertools
 
 from replay_support import (
+    BASE,
     GAP_LINE,
     FakeTSB,
     encode,
@@ -443,4 +444,108 @@ def test_a_401_takes_the_apps_login_path():
         p.open(play=True)
         await settle(p)
         assert len(sink.unauthorized_errors) == 1 and p.notice is None and not p.playing
+    run(check())
+
+
+# -- one reader at a time: `.`, play and a seek never apply a range twice or a stale one --
+
+
+def five_outputs() -> list[R.Frame]:
+    return recording((R.SIZE, size_line(80, 24)), *[(R.OUT, bytes([97 + i])) for i in range(5)], (R.END_KILLED, b""))
+
+
+def test_two_quick_steps_apply_the_next_two_output_frames_each_once():
+    async def check():
+        tsb = FakeTSB(five_outputs())
+        p, sink, _ = player(tsb, range_frames=2)
+        p.open(play=False)
+        first, second = await asyncio.gather(p.step_forward(), p.step_forward())
+        assert first and second
+        assert bytes(sink.grid) == b"ab" and p.position == 3  # two steps: `a` then `b`, never `a` twice
+        assert [c[1:3] for c in tsb.frame_calls()] == [(0, 2), (2, 4)]  # each range read once, in order
+    run(check())
+
+
+def test_play_pressed_while_a_step_reads_applies_every_frame_once():
+    async def check():
+        frames = five_outputs()
+        tsb = FakeTSB(frames)
+        p, sink, _ = player(tsb, range_frames=2)
+        gate, held = asyncio.Event(), []
+
+        async def slow(a, b, include_input):
+            if not held:  # the step's read stays in flight until play has had its turn to read
+                held.append((a, b))
+                await gate.wait()
+            return await tsb.fetch_frames(a, b, include_input)
+
+        p._fetch_frames = slow
+        p.open(play=False)
+        step = asyncio.create_task(p.step_forward())
+        await asyncio.sleep(0)
+        p.play()
+        for _ in range(20):
+            await asyncio.sleep(0)
+        gate.set()
+        assert not await step  # play took over: the step applies nothing of its own
+        await settle(p)
+        assert bytes(sink.grid) == whole_output(frames) and p.at_end
+        ranges = [c[1:3] for c in tsb.frame_calls()]
+        assert len(ranges) == len(set(ranges))  # no range read twice
+    run(check())
+
+
+def test_a_seek_that_lands_while_a_step_reads_applies_nothing_from_the_older_read():
+    async def check():
+        tsb = FakeTSB(five_outputs())
+        p, sink, _ = player(tsb, range_frames=2)
+        gate, held = asyncio.Event(), []
+
+        async def slow(a, b, include_input):
+            if not held:  # only the step's read waits; the seek's own size scan is answered at once
+                held.append((a, b))
+                await gate.wait()
+            return await tsb.fetch_frames(a, b, include_input)
+
+        p._fetch_frames = slow
+        p.open(play=False)
+        step = asyncio.create_task(p.step_forward())
+        await asyncio.sleep(0)  # the step waits on its read of [0, 2)
+        assert (await p.seek("index", 4)).ok
+        landed = bytes(sink.grid)
+        gate.set()
+        assert not await step  # the older read is dropped: the seek took the view elsewhere
+        assert held == [(0, 2)] and bytes(sink.grid) == landed and p.position == p.read_from == 4
+    run(check())
+
+
+# -- the time-to-index rule after a 409: the first output frame at or after the time, in file order --
+
+
+def test_a_time_jump_to_an_applied_output_stamp_after_a_409_lands_before_that_frame():
+    async def check():
+        frames = five_outputs()  # a at +1 s, b at +2 s, ...
+        tsb = FakeTSB(frames, proven=False)
+        p, sink, _ = player(tsb, range_frames=8)
+        p.open(play=False)
+        assert await p.step_forward() and await p.step_forward()
+        assert bytes(sink.grid) == b"ab" and p.clock_us == frames[2].stamp_us
+        assert (await p.seek("time", frames[2].stamp_us)).ok  # `b`'s own stamp: the point is `b`, index 2
+        assert bytes(sink.grid) == b"a" and p.position == 2
+    run(check())
+
+
+def test_a_time_jump_after_a_409_follows_file_order_not_the_last_stamp():
+    async def check():
+        late, early = R.Frame(1, BASE + 5, 0, R.OUT, b"a"), R.Frame(2, BASE + 2, 0, R.OUT, b"b")
+        frames = [R.Frame(0, BASE, 0, R.SIZE, size_line(80, 24)), late, early,
+                  R.Frame(3, BASE + 6, 0, R.OUT, b"c"), R.Frame(4, BASE + 7, 0, R.END_KILLED, b"")]
+        tsb = FakeTSB(frames, proven=False)
+        p, sink, _ = player(tsb, range_frames=8)
+        p.open(play=False)
+        assert await p.step_forward() and await p.step_forward()
+        assert bytes(sink.grid) == b"ab"
+        # The first output frame at or after +4 s in file order is `a` (+5 s), the first output frame: index 0.
+        assert (await p.seek("time", (BASE + 4) * 1_000_000)).ok
+        assert bytes(sink.grid) == b"" and p.position == 0
     run(check())

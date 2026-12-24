@@ -144,6 +144,11 @@ class ReplayPlayer:
         self._seek_task: asyncio.Task[SeekOutcome] | None = None
         self._pending_seek: tuple[str, int] | None = None
         self._last_seek: tuple[str, int] | None = None
+        # One reader at a time: play, `.`, a retry and the 409 rebuild share the buffer, so a range is read and applied
+        # once. A seek, a restart or input turned on moves the epoch: a read begun before it applies nothing.
+        self._read_lock = asyncio.Lock()
+        self._step_lock = asyncio.Lock()
+        self._epoch = 0
         self.at_end = False
         self.end_marker: str | None = None
         self.size = assumed
@@ -228,6 +233,7 @@ class ReplayPlayer:
 
     def close(self) -> None:
         """Leaving the view: playback stops and reads in flight are dropped."""
+        self._epoch += 1
         self.playing = False
         self._stop_loop()
         self._drop_ahead()
@@ -247,6 +253,7 @@ class ReplayPlayer:
     def _restart(self) -> None:
         """Back to frame 0 on a fresh grid. What the view learned of the recording (its markers, its gaps, the covered
         prefix) stays true and is kept."""
+        self._epoch += 1
         self._stop_loop()
         self._drop_ahead()
         self._buffer.clear()
@@ -281,17 +288,22 @@ class ReplayPlayer:
                 self.sink.changed()
 
     async def _next_frame(self) -> R.Frame | None:
-        """The next frame to apply, reading the next range when the buffer is empty; None at the end, or when a read
-        failed (its notice is set)."""
+        """The next frame to apply, reading the next range when the buffer is empty; None at the end, when a read
+        failed (its notice is set), or when a seek or a restart took the view elsewhere while it read. A caller that
+        finds another reading waits for that read instead of sending its own."""
+        epoch = self._epoch
         while not self._buffer:
-            if self.at_end or self.failure is not None:
+            if self.at_end or self.failure is not None or epoch != self._epoch:
                 return None
-            answer = await self._take_range()
-            if answer is None:
-                return None
-            self._accept(answer)
-            if self._buffer and not self.at_end and self.playing and not self._has_end(answer):
-                self._read_ahead()
+            async with self._read_lock:
+                if self._buffer or self.at_end or self.failure is not None or epoch != self._epoch:
+                    continue
+                answer = await self._take_range(epoch)
+                if answer is None or epoch != self._epoch:
+                    return None
+                self._accept(answer)
+                if self._buffer and not self.at_end and self.playing and not self._has_end(answer):
+                    self._read_ahead()
         return self._buffer[0]
 
     @staticmethod
@@ -324,7 +336,7 @@ class ReplayPlayer:
             self._ahead.exception()  # a dropped read's failure is never shown and never logged as unretrieved
         self._ahead, self._ahead_range = None, None
 
-    async def _take_range(self) -> R.Answer | None:
+    async def _take_range(self, epoch: int) -> R.Answer | None:
         a = self.read_from
         b = a + self.range_frames
         ahead, ahead_range = self._ahead, self._ahead_range
@@ -340,7 +352,8 @@ class ReplayPlayer:
         except asyncio.CancelledError:
             raise
         except (ApiError, HttpError, OSError, R.RangeFailed) as exc:
-            self._fail(exc, op="frames")
+            if epoch == self._epoch:  # a read the view has moved on from shows no failure
+                self._fail(exc, op="frames")
             return None
         finally:
             self.loading = None
@@ -456,19 +469,25 @@ class ReplayPlayer:
     # -- stepping (P12, §3.4) --
 
     async def step_forward(self) -> bool:
-        """`.` while paused: apply the next output frame and every frame before it, reading only what play would read."""
+        """`.` while paused: apply the next output frame and every frame before it, reading only what play would read.
+        Quick presses step one after another; play pressed, or a seek sent, while a step reads takes over from it."""
         if self.playing or self.failure is not None or self.busy:
             return False
-        while True:
-            frame = await self._next_frame()
-            if frame is None:
-                self.sink.changed()
-                return False
-            self._buffer.popleft()
-            self._apply(frame)
-            if frame.code == R.OUT or self.at_end:
-                self.sink.changed()
-                return True
+        async with self._step_lock:
+            epoch = self._epoch
+            while True:
+                if self.playing or self.failure is not None or epoch != self._epoch:
+                    self.sink.changed()
+                    return False
+                frame = await self._next_frame()
+                if frame is None or self.playing or epoch != self._epoch:
+                    self.sink.changed()
+                    return False
+                self._buffer.popleft()
+                self._apply(frame)
+                if frame.code == R.OUT or self.at_end:
+                    self.sink.changed()
+                    return True
 
     def step_back_target(self) -> int | None:
         """`,`: the index of the last output frame applied since the last seek, which gives the screen before it; with
@@ -489,6 +508,7 @@ class ReplayPlayer:
         if on:
             self.input_still_withheld = False
             was_playing = self.playing
+            self._epoch += 1  # a range read without input applies nothing now
             self._stop_loop()
             self._drop_ahead()
             self._buffer.clear()
@@ -526,6 +546,7 @@ class ReplayPlayer:
         self._last_seek = (kind, value)
         was_playing = self.playing
         self.playing = False
+        self._epoch += 1  # a step's or play's read begun before the seek applies nothing after it
         self._stop_loop()
         if self.seek_refused is not None:
             outcome = await self._by_frames(kind, value, asked=False)
@@ -615,7 +636,12 @@ class ReplayPlayer:
         """TSB cannot seek this recording: rebuild from frame 0 without pacing up to the point asked for (OQ-6 (b)); a
         forward jump plays ahead from where the view stands, without pacing (P13)."""
         self.notice = Notice(NO_SEEK, SEEK_REFUSED) if asked else None
-        forward = (value >= self.position) if kind == "index" else (self.clock_us is not None and value >= self.clock_us)
+        if kind == "index":
+            forward = value >= self.position
+        else:
+            # The time-to-index rule: the point is the first output frame at or after the time, in file order. It lies
+            # ahead only when no output frame applied since frame 0 is stamped at or after it.
+            forward = self.clock_us is not None and not any(stamp >= value for _, stamp in self.applied_outputs)
         if not forward or self.at_end:
             self._restart()
         seen_output = bool(self.applied_outputs) or self.last_output_us is not None
