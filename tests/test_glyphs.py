@@ -33,3 +33,10 @@ def test_a_glyph_set_that_is_not_one_is_refused_naming_the_key() -> None:
     with pytest.raises(glyphs.GlyphError, match="glyphs.set"):
         glyphs.check("emoji")
     assert glyphs.check("ascii") == "ascii"
+
+
+def test_the_replay_rows_arrow_has_an_ascii_stand_in() -> None:
+    """The idle note's short form (`idle 6 s → 5 s`, ruling (b)) reads `->` in the ASCII glyph set."""
+    from tsb_tui import glyphs
+
+    assert glyphs.render_role("idle 6 s → 5 s", glyphs.ASCII, "replay") == "idle 6 s -> 5 s"

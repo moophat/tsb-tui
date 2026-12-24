@@ -28,7 +28,7 @@ _WHO_OTHER_ASCII = str.maketrans({"◆": "+"})
 # The replay view's transport row, timeline and input tape (the replay design, P31): its own glyphs, each one cell, and
 # `┄` there is a timeline whose head is not known, so it takes `.` (the chrome's `┄` hairline takes `-`).
 _REPLAY_PAIRS = (("▶", ">"), ("▮", "|"), ("■", "#"), ("█", "#"), ("░", "-"), ("┄", "."), ("╳", "x"), ("▕", "["),
-                 ("▏", "]"), ("▾", "v"), ("↵", "^M"))
+                 ("▏", "]"), ("▾", "v"), ("↵", "^M"), ("→", "->"))
 _REPLAY_ASCII = str.maketrans({**dict(_PAIRS), **dict(_REPLAY_PAIRS)})
 _ROLE_ASCII = {"who_other": _WHO_OTHER_ASCII, "replay": _REPLAY_ASCII}
 

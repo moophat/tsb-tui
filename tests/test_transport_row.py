@@ -149,3 +149,66 @@ def test_the_row_draws_each_timeline_part_in_its_theme_role(tmp_path):
     assert colours["░"] == {roles["border"]}
     assert colours["█"] == {roles["steel"]}
     assert colours["▶"] == {roles["text"]}
+
+
+# -- the designer's second check (rulings of 15:45): narrow failure sentences, the idle note, colours --
+
+FAILURE_503 = "TSB cannot read recordings now (its index is unavailable); what is shown stays"
+
+
+def notice_state(**kwargs):
+    base = {"playing": False, "notice": FAILURE_503, "notice_retry": True}
+    base.update(kwargs)
+    return state(**base)
+
+
+@pytest.mark.parametrize("width,window", [(76, 80), (61, 65), (40, 44)])
+def test_a_failure_sentence_too_long_for_the_row_is_cut_at_a_word_and_keeps_its_action(width, window):
+    """Ruling (a): cut at a word boundary, end with `…`, never mid-word; the way on stays on the row."""
+    row = plain(transport_pieces(notice_state(), width, window_width=window))
+    assert len(row) <= width, row
+    assert row.endswith("…   r Retry"), row
+    sentence = row[row.index(" · ") + 3:row.index("…")]
+    assert FAILURE_503.startswith(sentence) and FAILURE_503[len(sentence)] == " ", sentence  # whole words only
+    stopped = plain(transport_pieces(notice_state(notice_stopped=True, notice_retry=False, notice_back=True,
+                                                  notice="this recording is no longer available to you (deleted, "
+                                                  "or no longer visible)"), width, window_width=window))
+    assert stopped.endswith("…   Esc Back") and len(stopped) <= width, stopped
+
+
+def test_a_failure_sentence_that_fits_is_never_cut():
+    row = plain(transport_pieces(notice_state(), 156, window_width=160))
+    assert row.endswith(FAILURE_503 + "   r Retry") and "…" not in row
+
+
+def test_failure_and_refusal_sentences_are_danger_except_the_409_fallback():
+    """Ruling (c): P31's `danger` for every failure or refusal sentence, the 503 included; the 409 sentence, which
+    says what play does next, stays `text`."""
+    def sentence_role(**kwargs):
+        pieces = transport_pieces(notice_state(**kwargs), 156, window_width=160)
+        (role,) = {p.role for p in pieces if p.text and kwargs.get("notice", FAILURE_503).startswith(p.text.rstrip("…"))
+                   and len(p.text) > 10}
+        return role
+    assert sentence_role() == "danger"
+    assert sentence_role(notice_stopped=True) == "danger"
+    assert sentence_role(notice="TSB is running too many recording operations (rate limited); what is shown stays",
+                         notice_retry=False) == "danger"
+    assert sentence_role(notice="seek is not available for this recording (it has no proven initial size): playing "
+                         "from the start", notice_retry=False, notice_fallback=True, playing=True) == "text"
+
+
+def test_on_a_narrow_row_the_idle_note_takes_its_short_form_and_the_timeline_stays():
+    """Ruling (b): at 80 columns or fewer the note reads `idle 6 s → 5 s`; the timeline only shrinks."""
+    for width, window in ((76, 80), (61, 65)):
+        row = plain(transport_pieces(state(idle=6.5, input_word=None), width, window_width=window))
+        assert "· idle 6 s → 5 s" in row and "shortened" not in row, row
+        assert "▕" in row and "▏" in row and len(row[row.index("▕"):row.index("▏") + 1]) == 12, row
+        assert len(row) <= width, row
+    wide = plain(transport_pieces(state(idle=2472.0), 156, window_width=160))
+    assert "· idle 41 m 12 s shortened to 5 s" in wide
+
+
+def test_when_even_the_short_idle_note_does_not_fit_it_drops_and_the_timeline_stays():
+    row = plain(transport_pieces(state(idle=2472.0, input_word="withheld"), 50, window_width=54))
+    assert "idle" not in row and "▕" in row and "input withheld" in row, row
+    assert len(row) <= 50, row

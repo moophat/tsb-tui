@@ -29,7 +29,7 @@ from .. import glyphs
 from ..model import actions as A
 from ..model import replay as R
 from ..model.fleet import display_id
-from ..model.replay_player import ReplayPlayer
+from ..model.replay_player import SEEK_REFUSED, ReplayPlayer
 from ..model.targets import as_text
 from ..term import VTBackend
 from ..term import ghostty as G
@@ -306,7 +306,8 @@ class ReplayView(Widget):
             input_clickable="recording.input" in self.permissions,
             notice=None if notice is None else notice.text, notice_stopped=bool(notice and notice.stopped),
             notice_retry=bool(notice and notice.retry and player.failure is None),
-            notice_back=bool(notice and notice.back), loading=player.loading, going=player.going,
+            notice_back=bool(notice and notice.back), notice_fallback=bool(notice and notice.error == SEEK_REFUSED),
+            loading=player.loading, going=player.going,
             scanning=player.scanning, idle=player.idle, idle_cap_s=player.idle_cap_s, end_text=end_text(record),
             gap_stamps=tuple(frame.stamp_us for frame in player.history.gaps.values()))
 
@@ -401,7 +402,9 @@ class ReplayView(Widget):
                 hints.append(Hint("i", "Hide input" if player.input_on else "Input", click + "replay_input"))
         if facts is not None and facts.panned:
             hints.append(Hint("v", "Pan", click + "replay_pan"))
-        if width >= 120 or (player is not None and player.failure is not None):
+        # Esc Back shows from 120 columns, and at every width where it is the way on from a stop (§3.11; ruling (a)).
+        if width >= 120 or (player is not None and (player.failure is not None
+                                                    or (player.notice is not None and player.notice.back))):
             hints.append(Hint("Esc", "Back", click + "replay_close"))
         return KeysTarget("replay", tuple(hints), self.status_note())
 

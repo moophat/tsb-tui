@@ -413,3 +413,29 @@ def test_the_replay_rows_menu_hint_is_drawn_and_opens_the_menu(serve, wait_until
 
     for size in ((160, 45), (80, 24)):
         asyncio.run(check(size))
+
+
+def test_a_stop_at_80_columns_cuts_its_sentence_and_keeps_esc_back_on_the_status_row(serve, wait_until):
+    """Rulings (a) and (c) of 12-24 15:45: a recording that went away mid-replay (404) at 80x24: the transport row cuts
+    its sentence at a word with `…` and keeps `Esc Back`; the status row offers `Esc Back` though it is under 120
+    columns; the sentence is drawn in `danger`."""
+    async def check():
+        server, url = serve()
+        http = server._recording_http
+
+        def gone(user, path, query):
+            if path.strip("/").endswith("/frames"):
+                return server._err(404, "recording_not_found", "recording not found")
+            return http(user, path, query)
+        server._recording_http = gone
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(80, 24)) as pilot:
+            screen = await open_recording(app, pilot, wait_until, "fixture-recording")
+            view = screen.replay_view
+            await wait_until(pilot, lambda: view.player.notice is not None and "Esc Back" in view.transport.text,
+                             "the stop, drawn")
+            row = view.transport.text
+            assert "…" in row and row.rstrip().endswith("Esc Back") and len(row) <= view.transport.size.width, row
+            assert "Esc Back" in screen.status.text, screen.status.text
+            assert [p.role for p in view.transport._pieces if "longer" in p.text or "…" in p.text] == ["danger"]
+    asyncio.run(check())

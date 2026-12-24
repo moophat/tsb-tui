@@ -64,6 +64,7 @@ class TransportState:
     idle_cap_s: float = 5.0
     end_text: str = ""
     gap_stamps: tuple[int, ...] = ()
+    notice_fallback: bool = False  # the notice says what play does next (the 409), not that something failed
 
 
 def clock_text(stamp_us: int | None) -> str:
@@ -179,14 +180,27 @@ def transport_pieces(state: TransportState, width: int, *, window_width: int | N
         head = [[Piece(f"■ end · {state.end_text}" if state.end_text else "■ end", "text", "toggle")]]
         tail = [(4, Piece(_elapsed(state, narrow))), (1, Piece("Space plays it again", "text_muted", "toggle"))]
         return lead + _fit(state, width, head, tail, narrow)
-    time = clock_text(state.clock_us)
+    # The idle note (P9) has a short form at 80 columns or less and drops when even that does not fit: the timeline
+    # never leaves the row for it, it only shrinks (ruling (b) of 12-24 15:45).
+    notes = [""]
     if state.idle is not None and state.playing:
-        time += f" · idle {silence_text(state.idle)} shortened to {state.idle_cap_s:g} s"
+        silence = silence_text(state.idle)
+        notes = ([] if narrow else [f" · idle {silence} shortened to {state.idle_cap_s:g} s"]) + [
+            f" · idle {silence} → {state.idle_cap_s:g} s", ""]
+    for note in notes:
+        row = lead + _timed(state, width, window, narrow, clock_text(state.clock_us) + note)
+        if _width(row) <= width or not note:
+            return row
+    return row
+
+
+def _timed(state: TransportState, width: int, window: int, narrow: bool, time: str) -> list[Piece]:
+    """The row's parts after the lead, while it plays, pauses or loads, with `time` as the time piece."""
     if state.loading is not None:
         a, b = state.loading
         head = [[_spin(f"loading frames {R.group(a)} to {R.group(b)}")], [Piece(time, "text", "goto")]]
         tail = [(4, Piece(_elapsed(state, narrow))), (1, Piece("play waits for them", "text_muted"))]
-        return lead + _fit(state, width, head, tail, narrow)
+        return _fit(state, width, head, tail, narrow)
     head = [_state_pieces(state, narrow), [Piece(time, "text", "goto")]]
     # The parts after the timeline in their drawn order (§1.5's mockups), each with its drop rank (§1.4).
     tail: list[tuple[int, Piece]] = [(4, Piece(_elapsed(state, narrow)))]
@@ -210,7 +224,7 @@ def transport_pieces(state: TransportState, width: int, *, window_width: int | N
             noun = "frame" if state.withheld_count == 1 else "frames"
             text = f"input withheld · {R.group(state.withheld_count)} {noun}"
         tail.append((9, Piece(text, "text_muted", command)))
-    return lead + _fit(state, width, head, tail, narrow)
+    return _fit(state, width, head, tail, narrow)
 
 
 def _spin(text: str) -> Piece:
@@ -251,16 +265,34 @@ def _fit(state: TransportState, width: int, head: list[list[Piece]], tail: list[
     return _join([*head, timeline_pieces(state, cells), *[[piece] for _, piece in parts]])
 
 
+def cut_words(text: str, room: int) -> str:
+    """`text` whole when it fits `room` cells; else the words that fit with `…` after them, never part of a word, and no
+    separator left before the `…` (ruling (a) of 12-24 15:45). The whole sentence is in the toast and the log (P18)."""
+    if len(text) <= room:
+        return text
+    words = text.split(" ")
+    out = ""
+    for word in words:
+        longer = f"{out} {word}" if out else word
+        if len(longer.rstrip(" ·;:,")) + 1 > room:
+            break
+        out = longer
+    out = out.rstrip(" ·;:,")
+    return f"{out}…" if out and room >= 1 else ("…" if room >= 1 else "")
+
+
 def _with_notice(state: TransportState, width: int, narrow: bool) -> list[Piece]:
-    """A failure's sentence takes the place of the timeline and what follows it (P18)."""
-    lead = [Piece(" ")]
-    role = "danger" if state.notice_stopped else "text"
-    out = lead + _state_pieces(state, narrow) + [Piece(" · "), Piece(state.notice or "", role)]
+    """A failure's sentence takes the place of the timeline and what follows it (P18). It is drawn in `danger`, a
+    refusal or a failure alike, except the 409's, which says what play does next (P31; ruling (c) of 12-24 15:45).
+    A sentence too long for the row is cut at a word, and its way on (`r Retry`, `Esc Back`) stays after it."""
+    head = [Piece(" "), *_state_pieces(state, narrow), Piece(" · ")]
+    tail: list[Piece] = []
     if state.notice_retry:
-        out += [Piece(GAP), Piece("r", "text", "retry"), Piece(" Retry", "text_muted", "retry")]
+        tail = [Piece(GAP), Piece("r", "text", "retry"), Piece(" Retry", "text_muted", "retry")]
     elif state.notice_back:
-        out += [Piece(GAP), Piece("Esc", "text", "back"), Piece(" Back", "text_muted", "back")]
-    return out
+        tail = [Piece(GAP), Piece("Esc", "text", "back"), Piece(" Back", "text_muted", "back")]
+    sentence = cut_words(state.notice or "", width - _width(head) - _width(tail))
+    return [*head, Piece(sentence, "text" if state.notice_fallback else "danger"), *tail]
 
 
 def plain(pieces: Sequence[Piece]) -> str:
