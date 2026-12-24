@@ -1250,7 +1250,7 @@
       "expect": {
         "texts": [
           "Recordings",
-          "fixture-target"
+          "fixture target"
         ]
       },
       "baseline_80x24": "recordings-tab-80x24.svg",
