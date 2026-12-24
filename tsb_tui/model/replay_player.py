@@ -697,17 +697,24 @@ class ReplayPlayer:
 
     # -- drive's steps (§5) --
 
+    @property
+    def next_from(self) -> int:
+        """Where drive's next `frames` starts: the next frame not yet applied when frames read past it wait unapplied (a
+        step's range, a rebuilt seek's), else where the last range ended."""
+        return self.position if self._buffer else self.read_from
+
     async def read_range(self, count: int) -> Applied:
-        """drive's `frames`: one range from where the view stands, applied to its end with no pacing."""
+        """drive's `frames`: exactly `count` frames from where the view stands, applied to their end with no pacing.
+        Frames already read past that point are read again with the range, so the answer describes what was applied."""
         applied = Applied()
         self._collect = applied
         try:
-            while self._buffer:
-                frame = self._buffer.popleft()
-                self._apply(frame)
             if self.at_end or self.failure is not None:
                 return applied
-            a, b = self.read_from, self.read_from + count
+            a = self.next_from
+            self._buffer.clear()
+            self.read_from = a
+            b = a + count
             self._drop_ahead()
             try:
                 answer = await self._fetch(a, b, self._include_input())

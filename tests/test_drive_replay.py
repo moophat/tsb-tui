@@ -191,3 +191,63 @@ def test_an_unknown_frame_code_is_permanent_through_drive(serve, tmp_path) -> No
             assert refused["error"] == "answer_failed" and refused["permanent"] is True
             assert (refused["index"], refused["code"]) == (1, 11)
     asyncio.run(check())
+
+
+def test_a_refused_step_on_another_recording_keeps_the_open_one(serve, tmp_path) -> None:
+    """A step that is refused before anything is sent (a `count` out of range, a seek with both fields) leaves the
+    recording the view holds open, at its position: only a step that goes ahead opens the recording it names."""
+    async def check() -> None:
+        stub = RecordingStubApp()
+        _, url = serve(stub)
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            first = await rig.cmd("replay", step="frames", recording=stub.RECORDING, count=2)
+            assert first["ok"], first
+            view = rig.driver.screen().replay_view
+            for refused in ({"step": "frames", "count": 0}, {"step": "seek", "index": 1, "time": "2026-12-18T00:00:00Z"}):
+                answer = await rig.cmd("replay", recording="fixture-recording", **refused)
+                assert answer["error"] == "bad_request", answer
+                assert view.is_open and str(view.record.get("id")) == stub.RECORDING
+                assert view.player.position == 2
+    asyncio.run(check())
+
+
+def test_a_recording_the_view_already_plays_is_paused_before_drive_steps_it(serve, tmp_path) -> None:
+    """drive never paces (§5): a seek on a recording the view was playing answers where it landed, and play does not go
+    on from there before the next command."""
+    async def check() -> None:
+        stub = RecordingStubApp()
+        _, url = serve(stub)
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            screen = rig.driver.screen()
+            await rig.app_call(screen.open_replay, stub.record, origin=None)
+            player = screen.replay_view.player
+            assert player.playing
+            moved = await rig.cmd("replay", step="seek", recording=stub.RECORDING, index=1)
+            assert moved["ok"] and moved["index"] == 1, moved
+            assert not player.playing
+            await asyncio.sleep(1.3)  # the stub's outputs are a second apart: play would have applied the next one
+            assert player.position == 1
+    asyncio.run(check())
+
+
+def test_frames_after_a_rebuilt_seek_reads_exactly_its_range_from_where_the_view_stands(serve, tmp_path) -> None:
+    """A 409 rebuild stops at the point asked for and keeps the frames it read past it unapplied. The next `frames`
+    reads `count` frames from that point, and its answer describes those frames, not the rest of the recording."""
+    async def check() -> None:
+        stub = RecordingStubApp()
+        _, url = serve(stub)
+        async with Rig(url, tmp_path=tmp_path) as rig:
+            await rig.login()
+            stub.script("screen", stub.error(409, "recording_initial_size_unknown", "no proven size", op="screen"))
+            moved = await rig.cmd("replay", step="seek", recording=stub.RECORDING, index=1)
+            assert moved["ok"] and moved["by"] == "frames" and moved["index"] == 1, moved
+            step = await rig.cmd("replay", step="frames", recording=stub.RECORDING, count=1)
+            assert step["ok"], step
+            assert (step["from_index"], step["to_index"], step["served"]) == (1, 2, 1), step
+            assert step["end"] is None and step["screen"]["lines"] == ["one"], step
+            rest = await rig.cmd("replay", step="frames", recording=stub.RECORDING, count=2)
+            assert (rest["from_index"], rest["to_index"], rest["served"]) == (2, 4, 2), rest
+            assert rest["end"] == "killed" and rest["screen"]["lines"] == ["one", "two"], rest
+    asyncio.run(check())

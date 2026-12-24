@@ -857,3 +857,30 @@ async def test_held_prompt_no_longer_matches_times_out(rig, server, sid, clock, 
 @scenario
 async def test_held_reply_history_answers_with_post_recheck_look(rig, server, sid, clock, path, record, monkeypatch):
     await held_wait_recheck(rig, server, sid, clock, monkeypatch, "reply", True)
+
+
+@scenario
+async def test_a_replay_step_withholds_its_screen_when_the_lock_engages_while_it_reads(
+        rig, server, sid, clock, path, record, monkeypatch):
+    """A replay `frames` or `seek` answers a recording's screen: the lock moment met while it reads withholds that
+    screen until the re-check succeeds, as `read` does; a re-check that succeeds keeps the answer."""
+    from tsb_tui.model.replay_player import ReplayPlayer
+
+    original = ReplayPlayer.read_range
+
+    async def reading(self, count):
+        applied = await original(self, count)
+        await expire(rig, clock)
+        return applied
+
+    monkeypatch.setattr(ReplayPlayer, "read_range", reading)
+    for status in (429, 204):
+        server.unlock_status = status
+        if rig.driver.screen_lock.locked:
+            assert (await rig.cmd("read", what="screen"))["ok"]
+        answer = await rig.cmd("replay", step="frames", recording="fixture-recording", count=1)
+        if status == 429:
+            assert answer.get("error") == "screen_locked" and answer.get("sent") is False, answer
+            locked(answer)
+        else:
+            assert answer.get("ok") and answer.get("screen"), answer

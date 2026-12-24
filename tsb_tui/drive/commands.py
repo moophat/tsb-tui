@@ -428,6 +428,12 @@ class Commands:
         if op in ("new", "attach") and self.d.screen() is not None:
             self._refresh_locks()
         result = await getattr(self, f"op_{op}")(cmd)
+        if op == "replay" and "screen" in result and lock.check():
+            # A replay step answers a recording's screen, and a seek's scan or a range read can outlast the lock moment:
+            # met while it read, the screen is withheld until the re-check succeeds, as `read`'s is.
+            if not await lock.resume():
+                raise DriveError("screen_locked", sent=False, **lock.fields())
+            return result
         if op in ("read", "snapshot", "new", "attach", "switch", "type", "keys") and lock.check():
             if op in ("new", "attach") and result.get("session"):
                 for key in ("screen", "look", "look_kind", "no_look_yet"):
@@ -508,11 +514,13 @@ class Commands:
         if step == "list":
             return await self._replay_list(cmd, screen)
         recording_id = _field(cmd, "recording", str)
+        # The step is checked before the recording it names opens: a refused step leaves the open one as it stood.
+        args = self._replay_frames_args(cmd) if step == "frames" else self._replay_seek_args(cmd)
         view = screen.replay_view
         player = await self._replay_open(screen, recording_id)
         if step == "frames":
-            return await self._replay_frames(cmd, view, player)
-        return await self._replay_seek(cmd, view, player)
+            return await self._replay_frames(view, player, *args)
+        return await self._replay_seek(view, player, *args)
 
     async def _replay_list(self, cmd: dict[str, Any], screen: TerminalScreen) -> dict[str, Any]:
         limit = _field(cmd, "limit", int, required=False)
@@ -550,6 +558,8 @@ class Commands:
     async def _replay_open(self, screen: TerminalScreen, recording_id: str) -> Any:
         view = screen.replay_view
         if view is not None and view.is_open and view.record is not None and str(view.record.get("id")) == recording_id:
+            if view.player.playing:
+                view.player.pause()  # drive never paces (§5): a recording the view was playing stops before drive steps it
             return view.player
         try:
             record = await asyncio.to_thread(self.d.app.client.recording, recording_id)
@@ -639,7 +649,7 @@ class Commands:
         notice = notice_for(exc, op="record")
         return self._replay_notice_error(notice)
 
-    async def _replay_frames(self, cmd: dict[str, Any], view: Any, player: Any) -> dict[str, Any]:
+    def _replay_frames_args(self, cmd: dict[str, Any]) -> tuple[int, bool]:
         count = _field(cmd, "count", int, required=False)
         count = self.d.cfg["replay.range_frames"] if count is None else count
         if not 1 <= count <= 1000:
@@ -647,18 +657,21 @@ class Commands:
         include = cmd.get("include_input", False)
         if not isinstance(include, bool):
             raise DriveError("bad_request", "include_input: expected bool")
-        if player.failure is not None:
-            raise self._replay_permanent(player)
         if include and "recording.input" not in self.d.app.permissions:
             raise DriveError("not_permitted", "typed input needs recording.input, which this login does not hold; "
                              "nothing was sent", sent=False)
+        return count, include
+
+    async def _replay_frames(self, view: Any, player: Any, count: int, include: bool) -> dict[str, Any]:
+        if player.failure is not None:
+            raise self._replay_permanent(player)
         player.set_input(include)  # each call states it; with it, each read that serves input is audited by TSB
         base = {"recording": player.recording_id, **self._replay_size(player)}
         if player.at_end:
             # The 22:39 ruling G3: no read after the end marker; nothing is sent.
             return {**base, "from_index": player.read_from, "to_index": player.read_from, "served": 0, "end":
                     player.record.get("end_state"), "sent": False, **self._replay_screen(view)}
-        start = player.read_from
+        start = player.next_from
         try:
             applied = await player.read_range(count)
         except (ApiError, HttpError, OSError, RP.RangeFailed):
@@ -700,7 +713,7 @@ class Commands:
         return {"index": frame.index, "code": frame.code, "what": "incomplete",
                 "reason": RP.parse_incomplete_reason(frame.data)}
 
-    async def _replay_seek(self, cmd: dict[str, Any], view: Any, player: Any) -> dict[str, Any]:
+    def _replay_seek_args(self, cmd: dict[str, Any]) -> tuple[str, int]:
         index = cmd.get("index")
         time_value = cmd.get("time")
         if (index is None) == (time_value is None):
@@ -717,6 +730,9 @@ class Commands:
             except ValueError:
                 raise DriveError("bad_request", "time: expected an RFC 3339 timestamp") from None
             kind = "time"
+        return kind, value
+
+    async def _replay_seek(self, view: Any, player: Any, kind: str, value: int) -> dict[str, Any]:
         if player.failure is not None:
             raise self._replay_permanent(player)
         await player.wait_idle()
