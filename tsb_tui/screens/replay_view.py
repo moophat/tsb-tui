@@ -222,7 +222,11 @@ class ReplayView(Widget):
 
     def _open_line(self, text: str) -> None:
         self.line(text, "warn")
-        self._open_line_timer = self.set_timer(float(self.app.cfg["replay.line_hold_s"]), lambda: self.line(None, ""))
+        self._open_line_timer = self.set_timer(float(self.app.cfg["replay.line_hold_s"]), self._open_line_done)
+
+    def _open_line_done(self) -> None:
+        self._open_line_timer = None
+        self.tsb_line.display = False
 
     # -- the sink: what the player draws --
 
@@ -245,6 +249,9 @@ class ReplayView(Widget):
             self.canvas.feed_dump(cols, rows, data)
 
     def line(self, text: str | None, role: str) -> None:
+        if self._open_line_timer is not None:  # a newer line, or the player clearing it, ends the line at open (P7)
+            self._open_line_timer.stop()
+            self._open_line_timer = None
         if text is None:
             self.tsb_line.display = False
             return

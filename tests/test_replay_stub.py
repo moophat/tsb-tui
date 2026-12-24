@@ -302,3 +302,22 @@ def test_a_recording_id_that_is_not_path_safe_is_never_put_in_a_path(serve, wait
             assert not screen.replay_open
             assert not [p for _, p, _ in stub.requests if "/frames" in p or "/screen" in p]
     asyncio.run(check())
+
+
+def test_the_line_at_open_never_wipes_a_later_tsb_line(serve, wait_until, monkeypatch):
+    """P7: a newer TSB line replaces the one at open, and the open line's own hold then leaves it alone."""
+    monkeypatch.setenv("TSB_TUI_REPLAY_LINE_HOLD_S", "0.5")
+
+    async def check():
+        stub = RecordingStubApp()
+        stub.record["accounting_state"] = "unknown_suffix"
+        _, url = serve(stub)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            _, view = await opened(app, pilot, wait_until, stub, play=False)
+            await wait_until(pilot, lambda: view.tsb_line.display, "the line at open")
+            view.line("▲ output lost here (a gap TSB declared)", "warn")  # the player's next line, as the sink gets it
+            await asyncio.sleep(1.0)  # past the open line's hold
+            await pilot.pause()
+            assert view.tsb_line.display and "output lost here" in str(view.tsb_line.render())
+    asyncio.run(check())
