@@ -470,3 +470,39 @@ def test_at_120_columns_the_answer_and_take_back_hints_come_ahead_of_detach_end_
     assert hints == ["take_back", "detach", "scroll", "keys", "menu"], hints
     assert not {"end"} & set(hints), hints
     assert "^\\ t Take back" in _text(owned, 120)
+
+
+# -- the replay view's row (the replay design, revision 2, P4; the designer's note D1) --
+
+
+REPLAY_HINTS = (Hint("Space", "Pause", "replay:replay_play"), Hint("←→", "5 s", "replay:replay_forward"),
+                Hint("< >", "Speed", "replay:replay_faster"), Hint("g", "Go to…", "replay:replay_goto"),
+                Hint("Esc", "Back", "replay:replay_close"))
+REPLAY_NOTE = "fixture target · s.fixtur · fixture-user · 18 Dec 00:00 · killed (owner)"
+
+
+def test_the_replay_row_ends_with_the_menu_hint_at_both_sizes():
+    """P4: the replay row's hints end with the Menu hint, which goes last as the row narrows (D43). Its form is the
+    TUI's protected one, `F1 Menu` (redesign P1, as every other row shows it)."""
+    target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE)
+    for width in (160, 80):
+        assert _hints(None, width, target=target)[-1] == "menu", width
+        assert _text(None, width, target=target).endswith("F1 Menu"), width
+    compact = KeysTarget("replay", (Hint("Space", "Play", "replay:replay_play"), Hint("v", "Pan", "replay:replay_pan")),
+                         "cols 1-72 of 80 ▸")
+    assert _text(None, 80, target=compact).endswith("v Pan   F1 Menu")
+
+
+def test_the_replay_rows_menu_hint_outlasts_every_other_hint():
+    target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE)
+    for width in (60, 40, 24):
+        seen = _hints(None, width, target=target)
+        assert seen and seen[-1] == "menu", (width, seen)
+        assert len(_text(None, width, target=target)) == width
+
+
+def test_the_replay_row_shows_no_session_hint_beside_the_menu():
+    """A replay has no typist: the row takes the Menu hint from the session's hints, and nothing else of theirs."""
+    target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE)
+    attached = state_of(me=(ME, ME_USER), owner=ME_USER, holder=(ME, ME_USER), clients=THREE)
+    assert set(_hints(attached, 160, target=target)) - {h.action for h in REPLAY_HINTS} == {"menu"}

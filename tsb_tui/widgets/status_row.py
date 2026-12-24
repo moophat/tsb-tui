@@ -538,6 +538,9 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     # Detach carries the key that leaves a session (Ctrl+]): it is protected at every width, and under 80 columns it
     # leaves after Scroll and `? keys`, before Take back and the Menu (below).
     protected = {"take_back", "scroll", "detach"} if target is None and special is None else set()
+    # The replay view's row ends with the Menu hint, the last to go (the replay design's P4, D43). A replay has no
+    # typist, so it takes no other hint of the session's.
+    replay_row = special is None and not inputs.input_notice and target is not None and target.name == "replay"
     if protected_row:
         protected |= {"menu", "keys", "take_back", "scroll", "detach"}
         present = {action_of(h) for h in hints}
@@ -545,6 +548,9 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
                              if h[0] in {"menu", "keys", "detach"} and h[0] not in present)]
     else:
         hints = [h for h in hints if action_of(h) not in {"menu", "keys"}]
+        if replay_row:
+            protected = {"menu"}
+            hints = [*hints, *(h for h in _session_hints(inputs) if h[0] == "menu")]
     ordinary = [name for name, parts in hints if action_of((name, parts)) not in protected
                 and not (not protected_row and (special is not None or target is not None)
                          and parts[0].text == "Esc")]

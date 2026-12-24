@@ -388,3 +388,28 @@ def test_target_names_loaded_before_the_full_view_opened_still_name_the_recordin
             assert "fixture target" in str(screen.query_one("#canvases").border_title or "")
             assert len([1 for method, path, _ in server.requests if path.startswith("/targets")]) == targets_read
     asyncio.run(check())
+
+
+def test_the_replay_rows_menu_hint_is_drawn_and_opens_the_menu(serve, wait_until, screen_text):
+    """P4 (the designer's D1): at 160x45 and 80x24 the replay row ends with `F1 Menu`; F1 and a click on the hint
+    each open the Menu over the replay."""
+    from tsb_tui.app import MenuPalette
+
+    async def check(size):
+        _, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=size) as pilot:
+            screen = await open_recording(app, pilot, wait_until, "fixture-recording")
+            await wait_until(pilot, lambda: "■ end" in screen_text(app), "the end, drawn")
+            row = screen.status
+            assert row.text.rstrip().endswith("F1 Menu"), (size, row.text)
+            await pilot.press("f1")
+            await wait_until(pilot, lambda: isinstance(app.screen, MenuPalette), "the Menu, by F1")
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: not isinstance(app.screen, MenuPalette) and screen.replay_open,
+                             "back in the replay")
+            await pilot.click(row, offset=(row.text.rindex("F1"), 0))
+            await wait_until(pilot, lambda: isinstance(app.screen, MenuPalette), "the Menu, by a click")
+
+    for size in ((160, 45), (80, 24)):
+        asyncio.run(check(size))
