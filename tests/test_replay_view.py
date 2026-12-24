@@ -7,13 +7,17 @@ from __future__ import annotations
 
 import asyncio
 
+from tsb_contract_client import ApiError
 from tsbc import _serve
 from workspace_support import fixture_login
 
-from tsb_contract_client import ApiError
-
 from tsb_tui.app import TsbTuiApp
-from tsb_tui.screens.fleet_view import CMD_PICK, GROUP_RECORDINGS, MORE_ROW, TAB_RECORDINGS
+from tsb_tui.screens.fleet_view import (
+    CMD_PICK,
+    GROUP_RECORDINGS,
+    MORE_ROW,
+    TAB_RECORDINGS,
+)
 from tsb_tui.screens.replay_view import GoToDialog, InputConsentDialog
 
 LEADER = "ctrl+backslash"
