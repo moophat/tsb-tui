@@ -475,3 +475,78 @@ def test_a_paste_while_the_replay_is_open_reaches_no_session(serve, wait_until):
             screen.post_message(events.Paste("sent"))
             await wait_until(pilot, lambda: b"sent" in b"".join(serve_app.received(client_id)), "the paste after it")
     asyncio.run(check())
+
+
+def test_the_status_rows_enter_hint_follows_the_selected_row(serve, wait_until, monkeypatch):
+    """§6.1: on the `▾ more` row, ⏎ loads the next page, and the status row's hint says More and sends that; on a
+    recording, it says Replay."""
+    from tsb_tui.screens.fleet_view import CMD_RECORDINGS_MORE, CMD_REPLAY
+    monkeypatch.setenv("TSB_TUI_REPLAY_LIST_LIMIT", "1")
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_tab(app, pilot, wait_until)
+            view = screen.fleet_view
+            view.selected = (GROUP_RECORDINGS, MORE_ROW)
+            view._relayout()
+            enter = screen._fleet_view_keys_target().hints[0]
+            assert (enter.key, enter.label) == ("⏎", "More") and enter.action.endswith(CMD_RECORDINGS_MORE), enter
+            view.selected = next(key for key in view.layout.rows if key[1] != MORE_ROW)
+            view._relayout()
+            enter = screen._fleet_view_keys_target().hints[0]
+            assert (enter.key, enter.label) == ("⏎", "Replay") and enter.action.endswith(CMD_REPLAY), enter
+    asyncio.run(check())
+
+
+def test_a_recording_lookup_answered_after_the_user_moved_on_opens_nothing(serve, wait_until, monkeypatch):
+    """P29: ⏎ on an ended row asks TSB for its record first. If the user closes the full view before TSB answers,
+    the late answer opens no replay over what they went to; a lookup still awaited opens it."""
+    import threading
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_tab(app, pilot, wait_until)
+            gate, fetch = threading.Event(), app.client.recording
+            monkeypatch.setattr(app.client, "recording", lambda rid: (gate.wait(10), fetch(rid))[1])
+            screen.replay_session("fixture-recording", origin="fleet")
+            screen.close_fleet_view()
+            gate.set()
+            await pilot.pause(0.5)
+            assert not screen.replay_open
+            screen.replay_session("fixture-recording", origin=None)
+            await wait_until(pilot, lambda: screen.replay_open, "the replay of a lookup still awaited")
+    asyncio.run(check())
+
+
+def test_only_the_newest_permission_refresh_of_a_login_is_applied(serve, wait_until, monkeypatch):
+    """OQ-7 (a): opening the view re-reads `GET /auth/me`. Two opens send two reads; if the older answers last, it is
+    dropped, as the Accounts screen's refreshes are, so a permission taken away does not come back."""
+    import threading
+
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_recording(app, pilot, wait_until, "fixture-recording")
+            older_gate, answers = threading.Event(), iter([{"permissions": ["recording.input"]}, {"permissions": []}])
+
+            def me():
+                answer = next(answers)
+                if answer["permissions"]:
+                    older_gate.wait(10)  # the first read answers last
+                return answer
+
+            monkeypatch.setattr(app.client, "me", me)
+            client, generation = app.client, app._login_gen
+            older = asyncio.ensure_future(screen._refresh_replay_permissions(client, generation))
+            await pilot.pause(0.1)
+            await screen._refresh_replay_permissions(client, generation)
+            assert app.permissions == frozenset()
+            older_gate.set()
+            await older
+            assert app.permissions == frozenset() and screen.replay_view.permissions == frozenset()
+    asyncio.run(check())

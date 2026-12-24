@@ -444,6 +444,7 @@ class TerminalScreen(Screen):
         self._recordings_mine = False
         self._recordings_keep = False
         self._replay_origin: str | None = None
+        self._replay_lookup: object | None = None  # the ended row's record lookup still awaited, if any
         # What the sidebar was doing when the full view opened, so `Esc` returns to it: (it was open, it had the keys).
         self._sidebar_before_view: tuple[bool, bool] = (False, False)
         self._pan_mode = False  # `^\ v`: the arrow keys move the window over the grid
@@ -873,6 +874,7 @@ class TerminalScreen(Screen):
 
     def close_fleet_view(self, *, restore_sidebar: bool = True) -> None:
         """`Esc`: back to the session it came from, and to the sidebar if that is where it was opened."""
+        self._replay_lookup = None
         view = self.fleet_view
         if view is None or not view.display:
             return
@@ -910,9 +912,12 @@ class TerminalScreen(Screen):
     def replay_session(self, session_id: str, *, origin: str | None) -> None:
         """`⏎ Replay` on an ended row (P29): a session's id is its recording's id, so ask TSB for that record first."""
         client, generation = self.app.client, self.app._login_gen
+        lookup = self._replay_lookup = object()
 
         def done(record: dict) -> None:
-            if generation == self.app._login_gen and not self._unmounted:
+            # Opened only while still awaited: a session brought forward or the full view closed meanwhile drops it.
+            if lookup is self._replay_lookup and generation == self.app._login_gen and not self._unmounted:
+                self._replay_lookup = None
                 self.open_replay(record, origin=origin)
 
         def failed(exc: BaseException) -> None:
@@ -957,17 +962,22 @@ class TerminalScreen(Screen):
         self.refresh_status()
 
     async def _refresh_replay_permissions(self, client: Any, generation: int) -> None:
-        """OQ-7 (a): opening the view re-reads `GET /auth/me`; the input toggle follows that answer."""
+        """OQ-7 (a): opening the view re-reads `GET /auth/me`; the input toggle follows that answer. Only the newest
+        read of a login is applied, as the Accounts screen's are (`app._perm_seq`)."""
+        seq = self.app._perm_seq.get(generation, 0) + 1
+        self.app._perm_seq[generation] = seq
         try:
             me = await asyncio.to_thread(client.me)
         except ApiError as exc:
-            if exc.status == 401:
+            if exc.status == 401 and self.app._perm_seq.get(generation) == seq:
                 self.app.notify_api_error(exc, client=client, generation=generation)
             return
         except (HttpError, OSError):
             return
         if generation != self.app._login_gen or client is not self.app.client:
             return
+        if self.app._perm_seq.get(generation) != seq:
+            return  # a newer read for this login was sent: its answer has the say
         self.app.permissions = frozenset(me.get("permissions") or ())
         if self.replay_view is not None and self.replay_view.is_open:
             self.replay_view.permissions = self.app.permissions
@@ -2133,6 +2143,7 @@ class TerminalScreen(Screen):
     def show_front(self, slot: SessionSlot) -> None:
         """Bring `slot` to the front: paint it from its own grid at once, say whose keys these are. Nothing is
         sent to any session (D44; terminal-size §4: nothing the TUI opens or closes asks)."""
+        self._replay_lookup = None
         previous = self._front
         if slot is not previous:
             self.close_scroll_view()  # the viewport goes back to the bottom while the session is still the one in front
@@ -4260,7 +4271,9 @@ class TerminalScreen(Screen):
         view = self.fleet_view
         if view is not None and view.tab == TAB_RECORDINGS:
             listing = self.recordings
-            hints = [Hint("⏎", "Replay", click + CMD_REPLAY), Hint("/", "Query", click + CMD_FILTER),
+            enter = (Hint("⏎", "More", click + CMD_RECORDINGS_MORE) if view.selected_session == MORE_ROW
+                     else Hint("⏎", "Replay", click + CMD_REPLAY))  # what ⏎ does on the selected row
+            hints = [enter, Hint("/", "Query", click + CMD_FILTER),
                      Hint("m", "Mine│all", click + CMD_RECORDINGS_MODE)]
             if listing.note and listing.retry:
                 hints.append(Hint("r", "Retry", click + CMD_RETRY + ":recordings"))
