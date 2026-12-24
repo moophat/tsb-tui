@@ -311,7 +311,8 @@ class TransportRow(Widget):
         text = Text(no_wrap=True, overflow="crop")
         for piece in self._pieces:
             text.append(glyphs.render_role(piece.text, glyph_set, "replay"), self._styles.get(piece.role))
-        text.stylize(self._styles["text"], 0, max(len(text), self.size.width))
+        # Under the pieces, never over them: a style added after them would paint every role in `text` (P31).
+        text.stylize_before(self._styles["text"], 0, max(len(text), self.size.width))
         return text
 
     def on_click(self, event: events.Click) -> None:

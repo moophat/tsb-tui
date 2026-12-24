@@ -112,3 +112,26 @@ def test_the_speed_takes_its_own_click_and_the_play_state_another():
             states = [piece for piece in pieces if piece.text.lstrip().startswith(("▶", "▮▮"))]
             assert [piece.command for piece in speeds] == ["speed"], (kwargs, window)
             assert [piece.command for piece in states] == ["toggle"] and "×" not in states[0].text, (kwargs, window)
+
+
+def test_the_row_draws_each_timeline_part_in_its_theme_role(tmp_path):
+    """P31 (the designer's D2): `╳` in `warn`, the part not yet played in `border`, the part played in `steel`; the
+    rest of the row in `text`. The roles must reach the drawn text, not stop at the pieces."""
+    from rich.console import Console
+
+    from tsb_tui.config import load
+    from tsb_tui.theme import role_colours
+    from tsb_tui.widgets.transport_row import TransportRow
+
+    cfg = load(config_file=tmp_path / "missing", environ={}, overrides=[])
+    roles = role_colours(cfg)
+    row = TransportRow(cfg)
+    row.show(transport_pieces(state(gap_stamps=(us("2026-12-10T07:20:00Z"),)), 156, window_width=160))
+    colours = {}
+    for segment in row.render().render(Console(width=200, color_system="truecolor")):
+        for char in segment.text:
+            colours.setdefault(char, set()).add(segment.style.color.triplet.hex if segment.style.color else None)
+    assert colours["╳"] == {roles["warn"]}
+    assert colours["░"] == {roles["border"]}
+    assert colours["█"] == {roles["steel"]}
+    assert colours["▶"] == {roles["text"]}
