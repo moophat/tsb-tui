@@ -622,3 +622,87 @@ def test_a_409_sentence_stays_while_the_rebuild_plays_on_and_goes_at_the_end():
         await settle(p)
         assert p.at_end and p.notice is None
     run(check())
+
+
+def _held_first_read(p, tsb):
+    """The player's first frames read waits for the returned gate; every later read is answered at once."""
+    gate, held = asyncio.Event(), []
+
+    async def slow(a, b, include_input):
+        if not held:
+            held.append((a, b))
+            await gate.wait()
+        return await tsb.fetch_frames(a, b, include_input)
+
+    p._fetch_frames = slow
+    return gate, held
+
+
+def test_closing_the_player_drops_every_step_in_flight_or_waiting():
+    async def check():
+        tsb = FakeTSB(five_outputs())
+        p, sink, _ = player(tsb, range_frames=2)
+        gate, _ = _held_first_read(p, tsb)
+        p.open(play=False)
+        first, second = asyncio.create_task(p.step_forward()), asyncio.create_task(p.step_forward())
+        for _ in range(5):
+            await asyncio.sleep(0)  # the first step waits on its read; the second waits for the first
+        p.close()
+        gate.set()
+        assert not await first and not await second
+        assert bytes(sink.grid) == b"" and p.position == 0  # nothing of the closed recording is drawn after it closes
+    run(check())
+
+
+def test_a_seek_drops_a_step_that_was_waiting_behind_another():
+    async def check():
+        tsb = FakeTSB(five_outputs())
+        p, sink, _ = player(tsb, range_frames=2)
+        gate, _ = _held_first_read(p, tsb)
+        p.open(play=False)
+        first, second = asyncio.create_task(p.step_forward()), asyncio.create_task(p.step_forward())
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert (await p.seek("index", 4)).ok
+        landed = bytes(sink.grid)
+        gate.set()
+        assert not await first and not await second  # both were pressed before the seek
+        assert bytes(sink.grid) == landed and p.position == 4
+    run(check())
+
+
+def test_a_step_stops_at_a_size_marker_beyond_what_the_tui_draws():
+    async def check():
+        tsb = FakeTSB(recording((R.OUT, b"a"), (R.SIZE, size_line(1001, 40)), (R.OUT, b"b"), (R.END_KILLED, b"")))
+        p, sink, _ = player(tsb, range_frames=2)
+        p.open(play=False)
+        assert await p.step_forward()
+        assert not await p.step_forward()  # P28: the marker stops; the step does not read on past it
+        assert bytes(sink.grid) == b"a" and p.notice is not None and p.notice.error == "size_beyond"
+        assert [c[1:3] for c in tsb.frame_calls()] == [(0, 2)]
+    run(check())
+
+
+def test_a_failed_range_while_a_seek_rebuilds_from_frames_keeps_play_paused():
+    async def check():
+        tsb = FakeTSB(five_outputs(), proven=False)
+        tsb.script = [("frames", ApiError(503, "recordings_index_unavailable", "index down"))]
+        p, _, _ = player(tsb, range_frames=2)
+        p.open(play=True)
+        outcome = await p.seek("index", 3)  # TSB answers 409, and the rebuild's first range fails
+        assert not outcome.ok and outcome.by == "frames"
+        assert not p.playing and p.notice is not None  # §3.11: a failed range stops play; `r` reads it again
+    run(check())
+
+
+def test_a_401_during_a_seek_neither_resumes_play_nor_reports_success():
+    async def check():
+        for proven, op in ((True, "screen"), (False, "frames")):
+            tsb = FakeTSB(five_outputs(), proven=proven)
+            tsb.script = [(op, ApiError(401, "unauthenticated", "the login ended"))]
+            p, sink, _ = player(tsb, range_frames=2)
+            p.open(play=True)
+            outcome = await p.seek("index", 3)
+            assert not outcome.ok, (op, outcome)
+            assert not p.playing and len(sink.unauthorized_errors) == 1, op  # the app's login path has it
+    run(check())

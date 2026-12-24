@@ -170,6 +170,7 @@ class ReplayPlayer:
         self.idle: float | None = None
         self._line_until: int | None = None
         self._resume = False
+        self._unauthorized = 0
         self._collect: Applied | None = None
         self.requests: list[tuple[str, int | None, int | None, bool]] = []  # what was sent, for drive and tests
 
@@ -368,6 +369,7 @@ class ReplayPlayer:
     def _fail(self, exc: BaseException, *, op: str) -> Notice | None:
         if isinstance(exc, ApiError) and exc.status == 401:
             self.playing = False
+            self._unauthorized += 1  # a seek that met it reports failure and resumes nothing
             self.sink.unauthorized(exc)
             return None
         notice = notice_for(exc, op=op, position=self.position)
@@ -482,8 +484,8 @@ class ReplayPlayer:
         if self.playing or self.failure is not None or self.busy:
             return False
         self._acted()
+        epoch = self._epoch  # the press's own: a seek or a close while it waits behind another step drops it too
         async with self._step_lock:
-            epoch = self._epoch
             while True:
                 if self.playing or self.failure is not None or epoch != self._epoch:
                     self.sink.changed()
@@ -494,6 +496,8 @@ class ReplayPlayer:
                     return False
                 self._buffer.popleft()
                 self._apply(frame)
+                if self.notice is not None and self.notice.error == "size_beyond":
+                    return False  # P28: the marker stopped where it stands; the step reads nothing past it
                 if frame.code == R.OUT or self.at_end:
                     self.sink.changed()
                     return True
@@ -558,15 +562,20 @@ class ReplayPlayer:
         self.playing = False
         self._epoch += 1  # a step's or play's read begun before the seek applies nothing after it
         self._stop_loop()
+        unauthorized = self._unauthorized
         if self.seek_refused is not None:
             outcome = await self._by_frames(kind, value, asked=False)
         else:
             outcome = await self._seek_tsb(kind, value)
-        if outcome.ok and was_playing and not self.at_end and self.failure is None:
+        if self._unauthorized != unauthorized:
+            outcome = SeekOutcome(False, by=outcome.by, asked=outcome.asked)  # the app's login path has it
+        elif outcome.ok and was_playing and not self.at_end and self.failure is None:
             self.playing = True
             self._start_loop()
-        elif not outcome.ok and was_playing and (outcome.notice is None or not outcome.notice.stopped):
-            self.playing = True  # a 429 or a 503 keeps the play state (§3.11)
+        elif (not outcome.ok and was_playing and outcome.by != "frames"
+              and (outcome.notice is None or not outcome.notice.stopped)):
+            # A 429 or a 503 on TSB's seek keeps the play state (§3.11); a failed range of a rebuild stops play.
+            self.playing = True
             self._start_loop()
         self.sink.changed()
         return outcome
