@@ -10,8 +10,10 @@ import asyncio
 from tsbc import _serve
 from workspace_support import fixture_login
 
+from tsb_contract_client import ApiError
+
 from tsb_tui.app import TsbTuiApp
-from tsb_tui.screens.fleet_view import GROUP_RECORDINGS, MORE_ROW, TAB_RECORDINGS
+from tsb_tui.screens.fleet_view import CMD_PICK, GROUP_RECORDINGS, MORE_ROW, TAB_RECORDINGS
 from tsb_tui.screens.replay_view import GoToDialog, InputConsentDialog
 
 LEADER = "ctrl+backslash"
@@ -270,4 +272,34 @@ def test_a_click_on_the_speed_steps_it_and_a_click_on_the_play_state_plays_or_pa
             await pilot.click(view.transport, offset=(view.transport.text.index("▮▮"), 0))
             await wait_until(pilot, lambda: view.player.playing or view.player.at_end, "play")
             assert view.player.speed == 2.0
+    asyncio.run(check())
+
+
+def test_enter_on_an_ended_row_of_the_full_view_keeps_the_list_until_tsb_answers(serve, wait_until, monkeypatch):
+    """§3.11: a 404 on `getRecording` keeps the list, with its sentence; a recording TSB has opens the replay (P29)."""
+    async def check():
+        server, url = serve()
+        app = TsbTuiApp(url)
+        sid = ended_session(server, url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await fixture_login(app, pilot)
+            await wait_until(pilot, lambda: (screen._record_for(sid) or {}).get("state") == "killed", "the ended row")
+            toasts = []
+            monkeypatch.setattr(app, "toast", lambda text, **kwargs: toasts.append(text))
+            served = app.client.recording
+
+            def missing(recording_id):
+                raise ApiError(404, "recording_not_found", "no such recording")
+
+            monkeypatch.setattr(app.client, "recording", missing)
+            screen.open_fleet_view()
+            await pilot.pause()
+            screen._fleet_view_command(CMD_PICK, sid)
+            await wait_until(pilot, lambda: toasts, "the 404's sentence")
+            assert "may not be finalized yet" in toasts[0]
+            assert screen.view_open and not screen.replay_open  # the list stays
+            monkeypatch.setattr(app.client, "recording", served)
+            screen._fleet_view_command(CMD_PICK, sid)
+            await wait_until(pilot, lambda: screen.replay_open, "the replay view")
+            assert not screen.view_open  # the replay takes the full view's place (P2)
     asyncio.run(check())

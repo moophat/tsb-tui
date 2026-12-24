@@ -1768,8 +1768,11 @@ class TerminalScreen(Screen):
         if name == CMD_CLOSE:
             self.close_fleet_view()
         elif name == CMD_PICK and sid is not None:
+            record = self._record_for(sid)
+            replays = self.slot_for(sid) is None and record is not None and record.get("state") in ENDED_STATES
             self.bring_forward(sid, origin="fleet")
-            self.close_fleet_view()
+            if not replays:
+                self.close_fleet_view()  # an ended row asks TSB first: the replay takes the view's place, a 404 keeps it
         elif name == CMD_REPLAY and sid is not None and sid != MORE_ROW:
             record = self.recordings.record(sid)
             if record is not None:
