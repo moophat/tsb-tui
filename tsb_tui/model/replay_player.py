@@ -209,13 +209,19 @@ class ReplayPlayer:
             return
         if self.at_end:
             self._restart()  # at the end, Space plays it again from frame 0 (P19)
-        if self.notice is not None and self.notice.stopped:
-            self.notice = None  # the user plays again: a stopped state's sentence goes
+        self.notice = None  # the user plays again: a stopped state's sentence goes, and any other notice with it
         self.playing = True
         self._start_loop()
         self.sink.changed()
 
+    def _acted(self) -> None:
+        """The user's next transport action ends a notice that did not stop play (P18, ruled 12-24); an action that
+        fails puts up its own."""
+        if self.notice is not None and not self.notice.stopped:
+            self.notice = None
+
     def pause(self) -> None:
+        self._acted()
         self.playing = False
         self._stop_loop()
         self.idle = None
@@ -228,6 +234,7 @@ class ReplayPlayer:
             self.play()
 
     def set_speed(self, speed: float) -> None:
+        self._acted()
         self.speed = speed
         self.sink.changed()
 
@@ -402,6 +409,7 @@ class ReplayPlayer:
     def _reach_end(self) -> None:
         self.at_end = True
         self.playing = False
+        self._acted()  # at the end, P19's end line takes the row
         if not self.applied_outputs and self.clock_us is None:
             self.clock_us = self.end_us  # a seek past the end shows the record's end (M4)
 
@@ -473,6 +481,7 @@ class ReplayPlayer:
         Quick presses step one after another; play pressed, or a seek sent, while a step reads takes over from it."""
         if self.playing or self.failure is not None or self.busy:
             return False
+        self._acted()
         async with self._step_lock:
             epoch = self._epoch
             while True:
@@ -543,6 +552,7 @@ class ReplayPlayer:
         in (§3.9 step 5)."""
         if self.failure is not None:
             return SeekOutcome(False, sent=False, notice=self.failure)
+        self._acted()
         self._last_seek = (kind, value)
         was_playing = self.playing
         self.playing = False

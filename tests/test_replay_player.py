@@ -549,3 +549,76 @@ def test_a_time_jump_after_a_409_follows_file_order_not_the_last_stamp():
         assert (await p.seek("time", (BASE + 4) * 1_000_000)).ok
         assert bytes(sink.grid) == b"" and p.position == 0
     run(check())
+
+
+# -- a notice that does not stop play stays until the user's next transport action, or the end (P18, ruled 12-24) --
+
+
+async def _rate_limited(p, tsb):
+    """A jump met by a 429: its sentence takes the row, play stays paused, nothing is stopped."""
+    tsb.script = [("screen", ApiError(429, "rate_limited", "too many seeks"))]
+    assert not (await p.seek("index", 5)).ok
+    assert p.notice is not None and p.notice.error == "rate_limited" and not p.notice.stopped
+
+
+def test_a_seek_worker_notice_and_its_r_stay_while_playing_and_go_at_the_end():
+    async def check():
+        tsb = FakeTSB(sample(8))
+        p, _, _ = player(tsb, range_frames=4)
+        p.open(play=True)
+        tsb.script = [("screen", ApiError(503, "seek_worker_unavailable", "no seek worker"))]
+        await p.seek("index", 5)
+        assert p.playing and p.notice is not None and p.notice.retry == "seek"  # the `r` offer, while the notice stays
+        await settle(p)
+        assert p.at_end and p.notice is None  # the end line takes the row (P19)
+    run(check())
+
+
+def test_each_transport_action_ends_a_notice_that_did_not_stop_play():
+    async def check():
+        for action in ("space", "speed", "step", "jump"):
+            tsb = FakeTSB(sample(8))
+            p, _, _ = player(tsb, range_frames=4)
+            p.open(play=False)
+            await p.step_forward()
+            await _rate_limited(p, tsb)
+            if action == "space":
+                p.toggle()
+                assert p.playing
+            elif action == "speed":
+                p.set_speed(2.0)
+            elif action == "step":
+                assert await p.step_forward()
+            else:
+                assert (await p.seek("index", 3)).ok
+            assert p.notice is None, action
+            p.close()
+    run(check())
+
+
+def test_pausing_ends_a_notice_that_did_not_stop_play_and_a_failing_action_puts_up_its_own():
+    async def check():
+        tsb = FakeTSB(sample(8))
+        p, _, _ = player(tsb, range_frames=4)
+        p.open(play=True)
+        tsb.script = [("screen", ApiError(503, "seek_worker_unavailable", "no seek worker"))]
+        await p.seek("index", 5)
+        assert p.playing and p.notice.error == "seek_worker_unavailable"
+        p.toggle()  # Space pauses
+        assert not p.playing and p.notice is None
+        await _rate_limited(p, tsb)  # the next action fails: its own sentence takes the row
+        p.close()
+    run(check())
+
+
+def test_a_409_sentence_stays_while_the_rebuild_plays_on_and_goes_at_the_end():
+    async def check():
+        frames = recording(*[(R.OUT, f"{i}".encode()) for i in range(10)], (R.END_KILLED, b""))
+        tsb = FakeTSB(frames, proven=False)
+        p, _, _ = player(tsb, range_frames=4)
+        p.open(play=True)
+        assert (await p.seek("index", 3)).ok
+        assert p.playing and p.notice is not None and p.notice.text.startswith("seek is not available")
+        await settle(p)
+        assert p.at_end and p.notice is None
+    run(check())
