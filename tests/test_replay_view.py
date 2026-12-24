@@ -484,7 +484,7 @@ def test_the_status_rows_enter_hint_follows_the_selected_row(serve, wait_until, 
     monkeypatch.setenv("TSB_TUI_REPLAY_LIST_LIMIT", "1")
 
     async def check():
-        server, url = serve()
+        _, url = serve()
         app = TsbTuiApp(url)
         async with app.run_test(size=(160, 45)) as pilot:
             screen = await open_tab(app, pilot, wait_until)
@@ -506,7 +506,7 @@ def test_a_recording_lookup_answered_after_the_user_moved_on_opens_nothing(serve
     import threading
 
     async def check():
-        server, url = serve()
+        _, url = serve()
         app = TsbTuiApp(url)
         async with app.run_test(size=(160, 45)) as pilot:
             screen = await open_tab(app, pilot, wait_until)
@@ -528,7 +528,7 @@ def test_only_the_newest_permission_refresh_of_a_login_is_applied(serve, wait_un
     import threading
 
     async def check():
-        server, url = serve()
+        _, url = serve()
         app = TsbTuiApp(url)
         async with app.run_test(size=(160, 45)) as pilot:
             screen = await open_recording(app, pilot, wait_until, "fixture-recording")
