@@ -245,18 +245,29 @@ def test_without_the_permission_there_is_no_input_toggle(serve, wait_until, scre
 
 
 def test_the_view_opens_no_socket_and_answers_no_query(serve, wait_until):
-    """U2: no ticket, no WebSocket; a device-status query inside a recording produces no bytes anywhere."""
+    """U2: no ticket, no WebSocket; a device-status query inside a recording produces no bytes anywhere. A WebSocket
+    upgrade never reaches the request log, so the fixture's WebSocket entry point is watched itself."""
     async def check():
         server, url = serve()
+        upgrades = []
+        entry = server.websocket
+        server.websocket = lambda path, ws: (upgrades.append(path), entry(path, ws))[1]
         app = TsbTuiApp(url)
         async with app.run_test(size=(160, 45)) as pilot:
-            screen = await open_recording(app, pilot, wait_until, "fixture-recording")
+            screen = await open_tab(app, pilot, wait_until)
+            before, upgraded = len(server.requests), len(upgrades)
+            view = screen.fleet_view
+            view.selected = (GROUP_RECORDINGS, "fixture-recording")
+            view._relayout()
+            await pilot.press("enter")
+            await wait_until(pilot, lambda: screen.replay_open and screen.replay_view.player.at_end, "the replay played")
             view = screen.replay_view
             replies = []
             view.canvas.backend.set_reply_callback(replies.append)
             view.output(b"\x1b[6n\x1b[c")
             assert replies == []
-            assert not [p for m, p, _ in server.requests if "/ticket" in p or "ws" in p.split("?")[0].split("/")[-1:]]
+            assert [p for m, p, _ in server.requests[before:] if p.split("?")[0] in ("/auth/ws-ticket", "/ws/attach")] == []
+            assert upgrades[upgraded:] == []
     asyncio.run(check())
 
 

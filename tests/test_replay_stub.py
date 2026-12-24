@@ -350,3 +350,23 @@ def test_the_replays_status_note_and_title_show_broker_strings_as_text(serve, wa
             title = str(screen.query_one("#canvases").border_title or "")
             assert "\x1b" not in title and "␛" in title, title
     asyncio.run(check())
+
+
+def test_jump_presses_add_up_before_the_end_clamps_them(serve, wait_until, monkeypatch):
+    """P12: three presses of a one-second jump add up to one seek three seconds in; a jump that recomputed each press
+    from where the view stands would send one second, or three seeks."""
+    monkeypatch.setenv("TSB_TUI_REPLAY_COALESCE_MS", "2000")
+    monkeypatch.setenv("TSB_TUI_REPLAY_JUMP_S", "1")
+
+    async def check():
+        stub = RecordingStubApp()
+        _, url = serve(stub)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            await opened(app, pilot, wait_until, stub, play=False)
+            await pilot.press("right", "right", "right")
+            await wait_until(pilot, lambda: any("/screen" in p for _, p, _ in stub.requests), "the seek")
+            await pilot.pause(2.5)
+            seeks = [p for _, p, _ in stub.requests if "/screen" in p]
+            assert seeks == [f"/recordings/{stub.RECORDING}/screen?time=2027-01-15T08%3A00%3A03Z"]
+    asyncio.run(check())
