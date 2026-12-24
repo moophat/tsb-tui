@@ -321,3 +321,21 @@ def test_the_line_at_open_never_wipes_a_later_tsb_line(serve, wait_until, monkey
             await pilot.pause()
             assert view.tsb_line.display and "output lost here" in str(view.tsb_line.render())
     asyncio.run(check())
+
+
+def test_the_replays_status_note_and_title_show_broker_strings_as_text(serve, wait_until):
+    """As the Targets tab does (`as_text`): the owner, target and end words carry no control byte to the screen."""
+    async def check():
+        stub = RecordingStubApp()
+        evil = "\x1b]0;owned\x07"
+        stub.record.update(owner="fixture-user" + evil, target_id="g-40" + evil, end_state="killed" + evil)
+        _, url = serve(stub)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen, view = await opened(app, pilot, wait_until, stub, play=False)
+            note = view.status_note()
+            assert note.isprintable() and note.count("␛") == 3, note
+            await pilot.pause()
+            title = str(screen.query_one("#canvases").border_title or "")
+            assert "\x1b" not in title and "␛" in title, title
+    asyncio.run(check())

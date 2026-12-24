@@ -106,3 +106,19 @@ def test_a_failed_list_load_says_why_and_whether_r_retries():
     assert REC.list_failure(ApiError(502, None, "response body is not JSON"))[1] is True
     assert REC.list_failure(ApiError(418, "teapot", "short and stout")) == (
         "TSB refused: teapot (418) · short and stout", False)
+
+
+EVIL = "\x1b]0;owned\x07\x9b2J"  # an OSC title, BEL and a C1 CSI: a terminal would act on any of them
+
+
+def test_broker_strings_in_rows_and_the_details_line_are_shown_as_text():
+    """As the Targets tab does (`as_text`): every C0 and C1 control, ESC included, becomes its picture."""
+    record = {**_record("7f\x1b3a2c11"), "owner": "tu" + EVIL, "target_id": "g-40" + EVIL, "session_type": "shell" + EVIL,
+              "end_state": "killed" + EVIL, "end_reason": "idle" + EVIL, "accounting_state": "new_state" + EVIL}
+    (row,) = REC.entries([record], {}, min_hex=6)
+    for cell in (row.target, row.id_label, row.type, row.owner, row.ended, row.record):
+        assert cell.isprintable() and "␛" in cell, cell
+    (named,) = REC.entries([record], {"g-40" + EVIL: "sw" + EVIL}, min_hex=6)
+    assert named.target.isprintable() and named.target.startswith("sw␛")
+    line = REC.details_line(record, "sw" + EVIL, "s.7f3a2c")
+    assert line.isprintable() and line.count("␛") == 5  # the name, owner, end state and reason, and the record state

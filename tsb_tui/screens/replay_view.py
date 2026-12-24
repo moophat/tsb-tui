@@ -30,6 +30,7 @@ from ..model import actions as A
 from ..model import replay as R
 from ..model.fleet import display_id
 from ..model.replay_player import ReplayPlayer
+from ..model.targets import as_text
 from ..term import VTBackend
 from ..term import ghostty as G
 from ..theme import role_colours
@@ -67,7 +68,7 @@ def local_start(record: Mapping[str, Any]) -> str:
 
 
 def ended_words(record: Mapping[str, Any]) -> str:
-    return f"{record.get('end_state', '?')} ({str(record.get('end_reason', '?')).replace('_', ' ')})"
+    return as_text(f"{record.get('end_state', '?')} ({str(record.get('end_reason', '?')).replace('_', ' ')})")
 
 
 class TsbLine(Static):
@@ -161,7 +162,9 @@ class ReplayView(Widget):
             raise ValueError(f"TSB sent a recording id that is not path-safe ({recording_id!r}); it is not opened")
         self.close()
         cfg = self.app.cfg
-        self.record, self.target_name, self.origin, self.permissions = record, target_name, origin, permissions
+        # TSB's strings reach the screen as text, never as a terminal's commands (as the Targets tab, `as_text`).
+        self.target_name = as_text(target_name or record.get("target_id", ""))
+        self.record, self.origin, self.permissions = record, origin, permissions
         self._client, self._generation = client, generation
         cols, rows = self.assumed
         backend = VTBackend(self.app.engine, cols, rows, scrollback_bytes=cfg["term.scrollback_bytes"])
@@ -358,8 +361,8 @@ class ReplayView(Widget):
 
     def status_note(self) -> str:
         record = self.record or {}
-        parts = [self.target_name or str(record.get("target_id", "")), self.id_label,
-                 str(record.get("owner", "")), local_start(record), ended_words(record)]
+        parts = [self.target_name, self.id_label, as_text(record.get("owner", "")), local_start(record),
+                 ended_words(record)]
         note = " · ".join(part for part in parts if part)
         if self.canvas is not None and self.canvas.size.width > 0:
             label = self.canvas.view_range.label

@@ -18,6 +18,7 @@ from tsb_contract_client import ApiError
 
 from . import replay as R
 from .fleet import display_id_map
+from .targets import as_text
 
 FIELDS = ("target", "owner", "type", "since", "until")
 FIELD_LIST = ", ".join(f"{name}:" for name in FIELDS)
@@ -147,12 +148,15 @@ def entries(records: Iterable[Mapping[str, Any]], target_names: Mapping[str, str
     for record in rows:
         rid = str(record.get("id", ""))
         state = str(record.get("accounting_state", ""))
+        # TSB's strings reach the screen as text, never as a terminal's commands (as the Targets tab, `as_text`).
         out.append(RecordingEntry(
             recording_id=rid, start=start_text(record), length=length_text(record),
-            target=target_names.get(str(record.get("target_id", ""))) or str(record.get("target_id", "")),
-            id_label=labels.get(rid, rid), type=str(record.get("session_type", "")), owner=str(record.get("owner", "")),
-            ended=f"{record.get('end_state', '?')} · {str(record.get('end_reason', '?')).replace('_', ' ')}",
-            record=RECORD_WORDS.get(state, state), record_role="warn" if state in ("unknown_suffix", "unsettled") else "text",
+            target=as_text(target_names.get(str(record.get("target_id", ""))) or record.get("target_id", "")),
+            id_label=as_text(labels.get(rid, rid)), type=as_text(record.get("session_type", "")),
+            owner=as_text(record.get("owner", "")),
+            ended=as_text(f"{record.get('end_state', '?')} · {str(record.get('end_reason', '?')).replace('_', ' ')}"),
+            record=as_text(RECORD_WORDS.get(state, state)),
+            record_role="warn" if state in ("unknown_suffix", "unsettled") else "text",
             seek="·" if record.get("proven_initial_size") else "play only"))
     return out
 
@@ -168,8 +172,9 @@ def details_line(record: Mapping[str, Any], target_name: str, label: str) -> str
     state = str(record.get("accounting_state", ""))
     seek = "seek available" if record.get("proven_initial_size") else "play only: no proven initial size"
     ended = f"{record.get('end_state', '?')} ({str(record.get('end_reason', '?')).replace('_', ' ')})"
-    return " · ".join((label, target_name or str(record.get("target_id", "")), f"owner {record.get('owner', '?')}",
-                       span, ended, RECORD_SENTENCES.get(state, state), seek))
+    return as_text(" · ".join((label, target_name or str(record.get("target_id", "")),
+                               f"owner {record.get('owner', '?')}", span, ended, RECORD_SENTENCES.get(state, state),
+                               seek)))
 
 
 @dataclass
