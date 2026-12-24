@@ -52,3 +52,50 @@ brief does not ask for, so the row has none. FM01 was told at 14:2x, with a veto
 ## Unresolved questions
 
 1. Items 1 to 3 of the found list: fix them in #223, or in the LOWs' issue?
+
+## Round 2: the designer's second check (brief `e5-p23-designer-fixes-2-1545.md`)
+
+The verdict was `DESIGNER-VERDICT-2.md`: the three MEDIUMs were fixed, one MEDIUM was new, and there were five LOWs.
+The orchestrator's rulings (a) to (c) and item 4 are done here. The input tape cut at 65x30 and the missing rows range
+at 80x24 go to tsb-tui #225, as ruled.
+
+| Ruling | Commit | The fix | Red first |
+|---|---|---|---|
+| (a) a sentence that does not fit | 98ede0f | It is cut at a word boundary and ends in `…`, never mid-word. The way on (`r Retry`, or `Esc Back`) stays after it on the transport row. The status row shows `Esc Back` at every width where a stop says so; before, it appeared only from 120 columns. The whole sentence stays in the toast and the event log | 4 transport tests (80, 65, 44 columns, and fits-whole); 1 view test at 80x24 (a 404 mid-replay), red without the view change |
+| (c) sentence colour | 98ede0f | Every failure or refusal sentence is drawn in `danger`, the 503 included. The 409's sentence (`seek is not available …: playing from the start`) stays in `text` | 1 test: the 503 was drawn in text |
+| (b) the idle note | 98ede0f | At 80 columns or less it reads `idle 6 s → 5 s` (ASCII `->`). When even that does not fit, it drops. The timeline only shrinks | 2 tests, plus the glyph test |
+| 4, Space stays | 9cf41fa | On the replay row, Space, `r Retry` and the Menu hint are protected, and the other hints go before them. The row used to drop its hints from the left, so Space and `r Retry` went first | 1 test at 160, 120, 80, 65 and 50 columns |
+| the pictures | ab47fbd | the five pictures below | — |
+| the stub's tests | 34e1a15 | two stub tests take the cut sentence at a 102-cell row | — |
+
+**Two readings to confirm or veto.**
+- **The cut sentence keeps its action.** When a sentence is cut, the transport row keeps its own `r Retry` or
+  `Esc Back` after the `…`, as the 160-column rows draw it, and the status row carries the action too. I removed
+  nothing from the row.
+- **Below 65 columns.** The design names no width below the phone's 65 columns. There, if even the protected hints do
+  not fit, they leave in this order: Space, then Esc Back, then `r Retry`, and the Menu hint last (D43). No named size
+  reaches that point.
+
+**Moved pictures** (in `tui-p23-replay-view/moved/`, as `-before` and `-after`; each `-before` is round 1's `-after`):
+
+| Picture | Why it moved |
+|---|---|
+| replay-failure-160x45 | The 503 sentence is in `danger` (c). `Space Play` stays on the status row (4) |
+| replay-failure-80x24 | The sentence is cut at a word with `…`, and `r Retry` stays on the transport row (a). It is in `danger` (c). `Space Play` is on the status row (4) |
+| replay-failure-65x30 | As at 80x24 (a, c, 4) |
+| replay-input-tape-80x24 | The idle note's short form, `idle 6 s → 5 s` (b) |
+| replay-input-tape-65x30 | The short form, with the timeline back on the row (b) |
+
+No other picture moved. The other seven state pictures, and replay-view, -goto, -input, -not-shell and the Recordings
+tab at both sizes, compare equal.
+
+**Checks.**
+- `make lint` in the CI image: exit 0.
+- gitleaks over 4bbbb30..HEAD: no leaks.
+- The full suite, in two shards over all 157 test files on ab47fbd:
+  - shard 0: 1475 passed, 0 failed, exit 0;
+  - shard 1: 1874 passed, 2 failed. Both failures were in `test_replay_stub.py`: s7/s8 and s9/s10 waited for the whole
+    failure sentence on a transport row that is 102 cells wide at 160x45 with the sidebar open. Ruling (a) now cuts
+    those sentences at a word. 34e1a15 makes the tests accept the whole sentence or a cut at a word, and check that the
+    whole sentence is still the player's notice. `test_replay_stub.py` then passed: 15 tests;
+  - `make lint` exit 0 again after 34e1a15.
