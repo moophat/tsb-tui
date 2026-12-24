@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from rich.style import Style
@@ -173,6 +173,9 @@ def transport_pieces(state: TransportState, width: int, *, window_width: int | N
             tail = [(4, Piece("asking TSB for the screen at that time", "text_muted"))]
         return lead + _fit(state, width, head, tail, narrow)
     if state.at_end:
+        # The end state draws the head at the record's end: the timeline fills, and the elapsed time, which follows the
+        # head (§3.5), reads the length (the end row of §3.11's mockup; the designer's D4, ruled).
+        state = replace(state, clock_us=state.end_us)
         head = [[Piece(f"■ end · {state.end_text}" if state.end_text else "■ end", "text", "toggle")]]
         tail = [(4, Piece(_elapsed(state, narrow))), (1, Piece("Space plays it again", "text_muted", "toggle"))]
         return lead + _fit(state, width, head, tail, narrow)

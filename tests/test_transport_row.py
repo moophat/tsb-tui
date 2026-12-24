@@ -114,6 +114,20 @@ def test_the_speed_takes_its_own_click_and_the_play_state_another():
             assert [piece.command for piece in states] == ["toggle"] and "×" not in states[0].text, (kwargs, window)
 
 
+def test_at_the_end_the_timeline_is_full_and_the_elapsed_time_is_the_length():
+    """The designer's D4, ruled: at the end state the timeline fills to the end, as §3.11's end row draws it; the
+    elapsed time follows the head (§3.5), so it reads the length. A gap read keeps its mark."""
+    gap = us("2026-12-10T07:14:38Z")
+    end = transport_pieces(state(at_end=True, end_text="killed (idle) at 14:31:40", clock_us=START, gap_stamps=(gap,)),
+                           156, window_width=160)
+    row = plain(end)
+    timeline = row[row.index("▕") + 1:row.index("▏")]
+    assert set(timeline) == {"█", "╳"} and timeline.count("╳") == 1
+    assert "+29:33 of 29:33" in row
+    narrow = plain(transport_pieces(state(at_end=True, clock_us=START), 76, window_width=80))
+    assert "▕██████████▏" in narrow and "+29:33/29:33" in narrow
+
+
 def test_the_row_draws_each_timeline_part_in_its_theme_role(tmp_path):
     """P31 (the designer's D2): `╳` in `warn`, the part not yet played in `border`, the part played in `steel`; the
     rest of the row in `text`. The roles must reach the drawn text, not stop at the pieces."""
