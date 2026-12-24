@@ -401,7 +401,9 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
         app.animation_level = "none"
         seen_ts = datetime.fromisoformat(_serve.SEEN).timestamp()
         monkeypatch.setattr(app, "wall_clock", lambda: seen_ts + 38 * 86400 + 43200)
-        if entry_id == "text-screen-about":
+        if entry_id in ("text-screen-about", "text-screen-settings"):
+            # The library's path is the checkout's (TSB_TUI_TERM_LIBRARY): the pictures pin it, so they read the same
+            # wherever the repository is checked out.
             app.cfg.set_runtime("term.library", "vendor/libghostty-vt/libghostty-vt.so")
         monkeypatch.setattr("tsb_tui.app.library_path", lambda cfg: Path("vendor/libghostty-vt/libghostty-vt.so"))
         # About names the installed package's version: a checkout that was never pip-installed says "not installed
@@ -542,6 +544,11 @@ def test_every_manifest_entry_is_reachable_by_keys(serve, wait_until, screen_tex
 
             # Assert state on screen object
             _assert_declared_state(app, entry)
+            if screen_class == "TextScreen":
+                # A picture never depends on where the repository is checked out: a path that wraps differently
+                # moves the scrollbar thumb (text-screen-settings at 80x24 failed on CI's /work checkout, #223).
+                body = str(app.screen.query_one("#text-body").render())
+                assert str(Path.cwd()) not in body, f"Entry {entry_id} shows the checkout's path"
 
             # Assert content: every text the entry declares must appear on screen
             rendered = screen_text(app)

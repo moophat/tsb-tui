@@ -99,3 +99,26 @@ tab at both sizes, compare equal.
     those sentences at a word. 34e1a15 makes the tests accept the whole sentence or a cut at a word, and check that the
     whole sentence is still the player's notice. `test_replay_stub.py` then passed: 15 tests;
   - `make lint` exit 0 again after 34e1a15.
+
+## Round 3: text-screen-settings-80x24 failed 4 of 4 CI runs on #223
+
+**Cause.** The Settings picture depended on where the repository is checked out, not on timing. The gallery's
+environment sets `TSB_TUI_TERM_LIBRARY` to an absolute path inside the checkout, and Settings shows it as
+`term.library`, at line 88, below the fold. At this node's path (`/root/tsb-worker/tui-p23-view/…`) that line wraps onto
+two rows, so the list is 142 rows long; at CI's `/work` it fits on one, so the list is 141 rows. One row moves the
+scrollbar thumb at 80x24, from `▅▅` to `▄▄` on row 10. Main has the same leak. #223 lengthened the list with the
+`replay.*` knobs, and only at that length does the one-row difference change the thumb's glyph. My 13:11 call
+("flake") was wrong: every run at a given path gives the same answer. I reproduced CI's failure by mounting the
+worktree at `/work`.
+
+**Fix** (test-only):
+- **Red first:** the gallery now asserts that no TextScreen entry shows the checkout's path. It failed for
+  text-screen-settings at both sizes.
+- **The fix:** the gallery pins the displayed `term.library` for Settings, as it already did for About.
+- **The baseline:** text-screen-settings-80x24 is regenerated. Only the thumb glyph changes (`▅▅` to `▄▄`, row 10,
+  CI's own capture). The 160x45 picture is unchanged. The before and after PNGs are in `moved/`.
+
+**Checks.**
+- The whole gallery, run at this node's path and again mounted at `/work`: 112 passed each time, with the two
+  pictures identical at both paths.
+- `make lint`: exit 0.
