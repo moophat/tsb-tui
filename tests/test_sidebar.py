@@ -914,11 +914,13 @@ def test_stale_ended_sidebar_row_explains_how_to_start_again(serve, monkeypatch)
         app = TsbTuiApp(url)
         async with app.run_test(size=(120, 40)) as pilot:
             screen = await fixture_login(app, pilot)
-            notices = []
+            notices, replays = [], []
             monkeypatch.setattr(screen, "_record_for", lambda sid: {"id": sid, "state": "terminated"})
             monkeypatch.setattr(app, "notify", lambda text, **kwargs: notices.append(text))
+            monkeypatch.setattr(screen, "replay_session", lambda sid, origin: replays.append(sid))
             screen._sidebar_command("pick", "stale-ended")
-            assert notices == ["This session has ended. Start a new one with + New session."]
+            # The replay design's P29: an ended row replays its recording, never attaches; the old notice is gone.
+            assert replays == ["stale-ended"] and notices == [] and screen.slot_for("stale-ended") is None
     asyncio.run(check())
 
 
@@ -948,10 +950,12 @@ def test_bring_forward_uses_shared_ended_states(serve, monkeypatch) -> None:
             # Extend the authoritative set to prove the consumer follows it.
             monkeypatch.setattr(terminal, 'ENDED_STATES', fleet.ENDED_STATES | {'future-ended'}, raising=False)
             monkeypatch.setattr(screen, '_record_for', lambda sid: {'id': sid, 'state': 'future-ended'})
-            notices = []
+            notices, replays = [], []
             monkeypatch.setattr(app, 'notify', lambda text, **kwargs: notices.append(text))
+            monkeypatch.setattr(screen, 'replay_session', lambda sid, origin: replays.append(sid))
             screen.bring_forward('closed')
-            assert notices == ['This session has ended. Start a new one with + New session.']
+            # An ended state from the shared set replays (P29), as every ended state does.
+            assert replays == ['closed'] and notices == []
     asyncio.run(check())
 
 
