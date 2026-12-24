@@ -101,3 +101,14 @@ def test_a_failure_takes_the_place_of_the_timeline_with_its_way_on():
     kept = plain(transport_pieces(state(playing=False, notice="TSB is running too many recording operations (rate "
                                         "limited); what is shown stays · try again shortly"), 156, window_width=160))
     assert kept.startswith(" ▮▮ paused ×1 · TSB is running too many recording operations")
+
+
+def test_the_speed_takes_its_own_click_and_the_play_state_another():
+    """§6.3: a click on `▶` or `▮▮` plays or pauses; a click on the speed (`×1`) steps it (P10)."""
+    for kwargs in ({}, {"playing": False}, {"notice": "TSB is running too many recording operations", "speed": 4.0}):
+        for width, window in ((156, 160), (76, 80)):
+            pieces = transport_pieces(state(**kwargs), width, window_width=window)
+            speeds = [piece for piece in pieces if piece.text.strip().startswith("×")]
+            states = [piece for piece in pieces if piece.text.lstrip().startswith(("▶", "▮▮"))]
+            assert [piece.command for piece in speeds] == ["speed"], (kwargs, window)
+            assert [piece.command for piece in states] == ["toggle"] and "×" not in states[0].text, (kwargs, window)

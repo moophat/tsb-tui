@@ -131,14 +131,15 @@ def _merge(pieces: Sequence[Piece]) -> list[Piece]:
     return merged
 
 
-def _state_piece(state: TransportState, narrow: bool) -> Piece:
+def _state_pieces(state: TransportState, narrow: bool) -> list[Piece]:
+    """The play state, which plays or pauses on a click, and the speed, which steps on a click (§6.3, P10)."""
     speed = R.SPEED_LABELS.get(state.speed, f"×{state.speed:g}")
     if state.at_end and state.notice is None:
-        return Piece("■ end", "text", "toggle")
+        return [Piece("■ end", "text", "toggle")]
     glyph, word = ("▶", "playing") if state.playing else ("▮▮", "paused")
     if state.notice is not None and state.notice_stopped:
-        return Piece("■ stopped", "danger", None)
-    return Piece(f"{glyph} {speed}" if narrow else f"{glyph} {word} {speed}", "text", "toggle")
+        return [Piece("■ stopped", "danger", None)]
+    return [Piece(f"{glyph} " if narrow else f"{glyph} {word} ", "text", "toggle"), Piece(speed, "text", "speed")]
 
 
 def _elapsed(state: TransportState, narrow: bool) -> str:
@@ -162,17 +163,17 @@ def transport_pieces(state: TransportState, width: int, *, window_width: int | N
     if state.notice is not None:
         return _with_notice(state, width, narrow)
     if state.going is not None:
-        head = [_spin(f"going to {state.going}")]
+        head = [[_spin(f"going to {state.going}")]]
         if state.scanning is not None:
             a, b = state.scanning
-            head = [_spin(f"going to {state.going} · reading frames {R.group(a)} to {R.group(b)} to learn the "
-                          f"screen's size")]
+            head = [[_spin(f"going to {state.going} · reading frames {R.group(a)} to {R.group(b)} to learn the "
+                           f"screen's size")]]
             tail = [(4, Piece(_elapsed(state, narrow)))]
         else:
             tail = [(4, Piece("asking TSB for the screen at that time", "text_muted"))]
         return lead + _fit(state, width, head, tail, narrow)
     if state.at_end:
-        head = [Piece(f"■ end · {state.end_text}" if state.end_text else "■ end", "text", "toggle")]
+        head = [[Piece(f"■ end · {state.end_text}" if state.end_text else "■ end", "text", "toggle")]]
         tail = [(4, Piece(_elapsed(state, narrow))), (1, Piece("Space plays it again", "text_muted", "toggle"))]
         return lead + _fit(state, width, head, tail, narrow)
     time = clock_text(state.clock_us)
@@ -180,10 +181,10 @@ def transport_pieces(state: TransportState, width: int, *, window_width: int | N
         time += f" · idle {silence_text(state.idle)} shortened to {state.idle_cap_s:g} s"
     if state.loading is not None:
         a, b = state.loading
-        head = [_spin(f"loading frames {R.group(a)} to {R.group(b)}"), Piece(time, "text", "goto")]
+        head = [[_spin(f"loading frames {R.group(a)} to {R.group(b)}")], [Piece(time, "text", "goto")]]
         tail = [(4, Piece(_elapsed(state, narrow))), (1, Piece("play waits for them", "text_muted"))]
         return lead + _fit(state, width, head, tail, narrow)
-    head = [_state_piece(state, narrow), Piece(time, "text", "goto")]
+    head = [_state_pieces(state, narrow), [Piece(time, "text", "goto")]]
     # The parts after the timeline in their drawn order (§1.5's mockups), each with its drop rank (§1.4).
     tail: list[tuple[int, Piece]] = [(4, Piece(_elapsed(state, narrow)))]
     if window >= FRAME_FROM:
@@ -224,9 +225,10 @@ def _join(groups: Sequence[Sequence[Piece]]) -> list[Piece]:
     return out
 
 
-def _fit(state: TransportState, width: int, head: list[Piece], tail: list[tuple[int, Piece]], narrow: bool,
+def _fit(state: TransportState, width: int, head: list[list[Piece]], tail: list[tuple[int, Piece]], narrow: bool,
          *, keep: int = 9) -> list[Piece]:
-    """Lay out `head`, the timeline, then `tail` (each part a `(rank, piece)` in its drawn order), three spaces apart.
+    """Lay out `head` (its parts, each a list of pieces), the timeline, then `tail` (each part a `(rank, piece)` in its
+    drawn order), three spaces apart.
     The timeline shrinks to its 10-cell floor first (and holds the floor at 80 columns or less, N2); then parts drop by
     rank, lowest first: input on, the frame, the size, the elapsed time. A part of rank `keep` never drops: `input
     withheld` (phase 23 requirement 4)."""
@@ -234,7 +236,7 @@ def _fit(state: TransportState, width: int, head: list[Piece], tail: list[tuple[
     parts = list(tail)
     while True:
         groups = len(head) + 1 + len(parts)
-        base = sum(len(piece.text) for piece in head) + sum(len(piece.text) for _, piece in parts)
+        base = sum(len(piece.text) for part in head for piece in part) + sum(len(piece.text) for _, piece in parts)
         base += len(GAP) * (groups - 1) + 2
         cells = TIMELINE_FLOOR if narrow else room - base
         fits = base + TIMELINE_FLOOR <= room
@@ -243,15 +245,14 @@ def _fit(state: TransportState, width: int, head: list[Piece], tail: list[tuple[
             break
         parts.remove(min(droppable, key=lambda item: item[0]))
     cells = TIMELINE_FLOOR if narrow else max(TIMELINE_FLOOR, cells)
-    return _join([[piece] for piece in head] + [timeline_pieces(state, cells)] + [[piece] for _, piece in parts])
+    return _join([*head, timeline_pieces(state, cells), *[[piece] for _, piece in parts]])
 
 
 def _with_notice(state: TransportState, width: int, narrow: bool) -> list[Piece]:
     """A failure's sentence takes the place of the timeline and what follows it (P18)."""
     lead = [Piece(" ")]
-    head = _state_piece(state, narrow)
     role = "danger" if state.notice_stopped else "text"
-    out = lead + [head, Piece(" · "), Piece(state.notice or "", role)]
+    out = lead + _state_pieces(state, narrow) + [Piece(" · "), Piece(state.notice or "", role)]
     if state.notice_retry:
         out += [Piece(GAP), Piece("r", "text", "retry"), Piece(" Retry", "text_muted", "retry")]
     elif state.notice_back:

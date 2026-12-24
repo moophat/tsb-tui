@@ -250,3 +250,24 @@ def test_the_view_opens_no_socket_and_answers_no_query(serve, wait_until):
             assert replies == []
             assert not [p for m, p, _ in server.requests if "/ticket" in p or "ws" in p.split("?")[0].split("/")[-1:]]
     asyncio.run(check())
+
+
+def test_a_click_on_the_speed_steps_it_and_a_click_on_the_play_state_plays_or_pauses(serve, wait_until):
+    """§6.3 and P10: the speed and the play state are two click targets on the transport row."""
+    async def check():
+        _, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_tab(app, pilot, wait_until)
+            screen.open_replay(screen.recordings.record("fixture-recording"), origin="recordings", play=False)
+            await wait_until(pilot, lambda: screen.replay_open, "the replay view")
+            view = screen.replay_view
+            await wait_until(pilot, lambda: "▮▮ paused ×1" in view.transport.text and view.transport.region.width > 0,
+                             "paused at ×1, laid out")
+            await pilot.click(view.transport, offset=(view.transport.text.index("×1"), 0))
+            await wait_until(pilot, lambda: view.player.speed == 2.0, "the next speed")
+            assert not view.player.playing  # the speed's click never plays or pauses
+            await pilot.click(view.transport, offset=(view.transport.text.index("▮▮"), 0))
+            await wait_until(pilot, lambda: view.player.playing or view.player.at_end, "play")
+            assert view.player.speed == 2.0
+    asyncio.run(check())
