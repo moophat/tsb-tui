@@ -127,6 +127,9 @@ class KeysTarget:
     name: str
     hints: tuple[Hint, ...]
     note: str = ""
+    # Words that follow the note only when the row has room for them whole beside the hints that stay: they never
+    # push a hint off the row and are never cut (the replay's `rows a-b of N`, design §3.6).
+    note_if_room: str = ""
 
 
 @dataclass(frozen=True)
@@ -579,6 +582,11 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
                 break
             hints = [h for h in hints if action_of(h) != action]
             left, hints = _fit(original_left, hints, [], width)
+    if target is not None and target.note_if_room and left and left == _left(inputs, compact, keys_only):
+        more = Piece(f" · {target.note_if_room}", left[-1].role)
+        used = _width(left) + sum(_width(p) for _, p in hints) + len(GAP) * max(len(hints) - 1, 0)
+        if used + len(more.text) + (MIN_GAP if hints else 0) <= width:
+            left = [*left, more]
     pieces = list(left)
     used = _width(left) + sum(_width(p) for _, p in hints) + len(GAP) * max(len(hints) - 1, 0)
     pieces.append(Piece(" " * max(width - used, 0), "text"))

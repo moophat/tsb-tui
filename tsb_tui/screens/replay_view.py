@@ -381,6 +381,11 @@ class ReplayView(Widget):
                              retry=bool(notice and notice.retry and player.failure is None), panned=panned,
                              input_on=player.input_on, at_start=player.position == 0)
 
+    def rows_note(self) -> str:
+        """The rows range the status row shows after the cols range when there is room for it (§3.6)."""
+        canvas = self.canvas
+        return canvas.view_range.rows_label if canvas is not None and canvas.size.width > 0 else ""
+
     def status_note(self) -> str:
         record = self.record or {}
         parts = [self.target_name, self.id_label, as_text(record.get("owner", "")), local_start(record),
@@ -400,7 +405,7 @@ class ReplayView(Widget):
         if self.pan_mode:
             return KeysTarget("pan", (Hint("←", "Left", click + "pan_left"), Hint("→", "Right", click + "pan_right"),
                                       Hint("↑", "Up", click + "pan_up"), Hint("↓", "Down", click + "pan_down"),
-                                      Hint("Esc", "Done", click + "pan_done")), self.status_note())
+                                      Hint("Esc", "Done", click + "pan_done")), self.status_note(), self.rows_note())
         hints: list[Hint] = []
         if player is not None and player.failure is None:
             hints.append(Hint("Space", "Pause" if player.playing else "Play", click + "replay_play"))
@@ -421,7 +426,7 @@ class ReplayView(Widget):
         if width >= 120 or (player is not None and (player.failure is not None
                                                     or (player.notice is not None and player.notice.back))):
             hints.append(Hint("Esc", "Back", click + "replay_close"))
-        return KeysTarget("replay", tuple(hints), self.status_note())
+        return KeysTarget("replay", tuple(hints), self.status_note(), self.rows_note())
 
     # -- keys --
 

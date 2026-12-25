@@ -559,3 +559,18 @@ def test_the_replay_rows_hints_drop_from_the_right(hints):
         widths_seen.add(len(kept))
     assert widths_seen == {0, 1, 2, 3}, widths_seen  # every step of the drop is reached
 
+
+
+def test_the_rows_range_follows_the_cols_range_only_when_it_fits_whole():
+    """§3.6: when the rows are panned too and there is room, `rows 19-40 of 40` follows the cols range. It takes only
+    room the hints leave: it never pushes a hint off the row, and it shows whole or not at all (the designer's pick)."""
+    hints = (Hint("Space", "Play", "replay:replay_play"), Hint("v", "Pan", "replay:replay_pan"))
+    with_rows = KeysTarget("replay", hints, "cols 1-72 of 80 ▸", note_if_room="rows 5-24 of 24")
+    without = KeysTarget("replay", hints, "cols 1-72 of 80 ▸")
+    assert "cols 1-72 of 80 ▸ · rows 5-24 of 24" in _text(None, 90, target=with_rows)
+    assert "rows" not in _text(None, 80, target=with_rows)  # 81 cells with the gap before the hints: no room
+    for width in range(30, 161):
+        row = _text(None, width, target=with_rows)
+        assert len(row) == width, (width, row)
+        assert _hints(None, width, target=with_rows) == _hints(None, width, target=without), width
+        assert "rows 5-24 of 24" in row or "rows" not in row, (width, row)

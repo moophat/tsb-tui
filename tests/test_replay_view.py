@@ -646,3 +646,24 @@ def test_the_input_tape_drops_its_oldest_entries_whole_never_part_of_a_time():
     assert tape_line([], 20) == "in"
     one = tape_line(["14:14:40 show running-config interface Gi1/0/12↵"], 30)
     assert len(one) == 30 and one.startswith("in … 14:14:40 …") and one.endswith("Gi1/0/12↵"), one
+
+
+def test_the_view_offers_its_rows_range_when_rows_pan_with_the_columns(serve, wait_until, monkeypatch):
+    """§3.6: an 80x24 recording in an 80x24 window pans columns and rows; the view gives the status row
+    `rows a-b of N` to show after the cols range when there is room for it whole."""
+    from test_replay_states_gallery import PAST_THE_GAP, hold_at, open_states, serve_states
+
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(80, 24)) as pilot:
+            _, view = await open_states(app, pilot, wait_until, play=True)
+            await wait_until(pilot, lambda: view.player.position == PAST_THE_GAP, "held")
+            span = view.canvas.view_range
+            assert span.label and (span.row_first, span.row_last, span.rows) != (1, span.rows, span.rows), span
+            target = view.keys_target()
+            assert target.note_if_room == f"rows {span.row_first}-{span.row_last} of {span.rows}", target
+    asyncio.run(check())
