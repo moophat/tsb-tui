@@ -608,8 +608,9 @@ class GoToDialog(_Dialog):
 
     DEFAULT_CSS = """
     GoToDialog .panel { max-width: 70; }
-    # The fields sit on their own surface, a step from the panel's, so a field shows before it has the focus.
-    GoToDialog Input { height: 1; border: none; padding: 0; width: 1fr; background: $surface-2; }
+    # The fields are wells of the canvas's own dark, apart from the panel's surface, so a field shows before it has the
+    # focus (the designer's pick: `$surface-2` was too faint a step to see).
+    GoToDialog Input { height: 1; border: none; padding: 0; width: 1fr; background: $background; }
     GoToDialog .field { height: 1; }
     GoToDialog .label { width: 8; }
     GoToDialog .note { width: 40; }
