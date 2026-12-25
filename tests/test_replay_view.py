@@ -572,3 +572,103 @@ def test_recordings_opens_for_this_visit_when_the_saved_tabs_leave_it_out(serve,
             assert TAB_RECORDINGS not in screen.fleet_view.tabs and screen.fleet_view.tab != TAB_RECORDINGS
             assert list(app.cfg["fleet_view.tabs"]) == ["sessions", "targets", "alerts"]
     asyncio.run(check())
+
+
+def test_the_go_to_fields_show_before_they_have_focus(serve, wait_until):
+    """Go to…'s fields are drawn on their own surface, apart from the panel's, so the frame field shows while the time
+    field has the focus (the designer's review of the replay view)."""
+    from textual.widgets import Input
+
+    async def check():
+        _, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_recording(app, pilot, wait_until, "fixture-recording")
+            screen.replay_view.player.pause()
+            await pilot.press("g")
+            await wait_until(pilot, lambda: isinstance(app.screen, GoToDialog), "Go to…")
+            dialog = app.screen
+            panel = dialog.query_one(".panel").styles.background
+            frame = dialog.query_one("#goto-frame", Input)
+            assert not frame.has_focus
+            assert frame.styles.background != panel, (frame.styles.background, panel)
+    asyncio.run(check())
+
+
+def test_the_replay_names_its_recording_as_the_recordings_tab_does(serve, wait_until, screen_text):
+    """One recording id, one form: the replay's frame title, its status row and the input dialog show the id as the
+    Recordings tab's row does (the shortest unique prefix among the recordings listed, D27)."""
+    async def check():
+        _, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_tab(app, pilot, wait_until)
+            label = next(row.id_label for row in screen.fleet_view.model.recordings
+                         if row.recording_id == "fixture-recording")
+            view = screen.fleet_view
+            view.selected = (GROUP_RECORDINGS, "fixture-recording")
+            view._relayout()
+            await pilot.press("enter")
+            await wait_until(pilot, lambda: screen.replay_open, "the replay view")
+            replay = screen.replay_view
+            await wait_until(pilot, lambda: replay.player.at_end, "the end")
+            assert replay.id_label == label
+            text = screen_text(app)
+            assert f"Replay · fixture target · {label} " in text, text
+            assert f"keys → replay · fixture target · {label} · " in text, text
+            await pilot.press("i")
+            await wait_until(pilot, lambda: isinstance(app.screen, InputConsentDialog), "the input dialog")
+            assert f"fixture target · {label}" in screen_text(app)
+    asyncio.run(check())
+
+
+def test_the_owner_column_takes_the_rows_spare_width(serve, wait_until, screen_text):
+    """At 160 columns the row has width to spare, and OWNER takes what its longest owner needs of it rather than cut
+    `fixture-user` to `fixture-u…` (the designer's review of the replay view)."""
+    async def check():
+        _, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            await open_tab(app, pilot, wait_until)
+            rows = [line for line in screen_text(app).splitlines() if "s.fixture-r" in line and "shell" in line]
+            assert rows and all("fixture-user " in row and "fixture-u…" not in row for row in rows), rows
+    asyncio.run(check())
+
+
+def test_the_input_tape_drops_its_oldest_entries_whole_never_part_of_a_time():
+    """§3.10's tape at a narrow width (the designer's pick (a)): the oldest entries leave whole and `in …` says some
+    did, so a time is never cut (`…4:02:31`). One entry too long alone keeps its time and cuts its text from the left."""
+    from tsb_tui.screens.replay_view import tape_line
+
+    entries = ["14:02:31 show interfaces status↵", "14:14:40 show clock↵"]
+    assert tape_line(entries, 60) == "in 14:02:31 show interfaces status↵ · 14:14:40 show clock↵"
+    assert tape_line(entries, 56) == "in … 14:14:40 show clock↵"
+    assert tape_line([], 20) == "in"
+    one = tape_line(["14:14:40 show running-config interface Gi1/0/12↵"], 30)
+    assert len(one) == 30 and one.startswith("in … 14:14:40 …") and one.endswith("Gi1/0/12↵"), one
+
+
+def test_the_view_offers_its_rows_range_when_rows_pan_with_the_columns(serve, wait_until, monkeypatch):
+    """§3.6: an 80x24 recording in an 80x24 window pans columns and rows; the view gives the status row
+    `rows a-b of N` to show after the cols range when there is room for it whole."""
+    from test_replay_states_gallery import (
+        PAST_THE_GAP,
+        hold_at,
+        open_states,
+        serve_states,
+    )
+
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(80, 24)) as pilot:
+            _, view = await open_states(app, pilot, wait_until, play=True)
+            await wait_until(pilot, lambda: view.player.position == PAST_THE_GAP, "held")
+            span = view.canvas.view_range
+            assert span.label and (span.row_first, span.row_last, span.rows) != (1, span.rows, span.rows), span
+            target = view.keys_target()
+            assert target.note_if_room == f"rows {span.row_first}-{span.row_last} of {span.rows}", target
+    asyncio.run(check())

@@ -202,7 +202,10 @@ def test_input_on_with_its_tape(serve, wait_until, monkeypatch, size):
             await pilot.press("space")
             await wait_until(pilot, lambda: view.player.position == len(FRAMES) - 2, "held before the last output")
             tape = str(view.input_tape.render())
-            assert "show interfaces status↵" in tape and "show clock↵" in tape
+            if size[0] > 65:
+                assert "show interfaces status↵" in tape and "show clock↵" in tape
+            else:  # the oldest entry leaves whole: no time is cut
+                assert tape.strip() == "in … 14:14:40 show clock↵", tape
             if size[0] > 80:
                 assert "input on · audited" in view.transport.text
             await picture(app, pilot, "replay-input-tape", size)

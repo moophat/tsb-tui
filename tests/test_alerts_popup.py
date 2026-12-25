@@ -303,6 +303,31 @@ def test_all_alerts_when_fleet_tabs_omit_alerts(wait_until) -> None:
     asyncio.run(_check())
 
 
+def test_the_side_panel_offers_no_alerts_way_in_when_fleet_tabs_omit_alerts(wait_until) -> None:
+    """tsb-tui #226: the side panel's `! N alerts` opens the Alerts tab. When fleet_view.tabs omits Alerts it is not
+    offered, as the rail's Alerts entry and the popup's [ All alerts ] are not: no way in leads nowhere."""
+    from tsb_tui.config import load
+
+    async def _check() -> None:
+        stub = _stub()
+        for tabs, offered in (("sessions,targets", False), ("sessions,targets,alerts", True)):
+            cfg = load(overrides=[f"fleet_view.tabs={tabs}"])
+            with StubServer(stub) as url:
+                app = TsbTuiApp(url, cfg=cfg)
+                async with app.run_test(size=(160, 40)) as pilot:
+                    screen = await _terminal(app, pilot, wait_until)
+                    stub.push_alert(_alert("a1", "vt_unavailable"))
+                    await wait_until(pilot, lambda s=screen: s.rail is not None and any(True for _ in s.rail.rows),
+                                     "the rail")
+                    screen.open_sidebar()
+                    await pilot.pause(0.3)
+                    model = screen.sidebar.model
+                    assert (model.alerts is not None) is offered, (tabs, model.alerts)
+                    stub.alerts_stop.set()
+
+    asyncio.run(_check())
+
+
 @pytest.mark.parametrize("size", [(80, 24), (120, 40), (160, 45)])
 def test_the_popup_overlays_the_full_view_and_never_narrows_it(wait_until, size) -> None:
     """The popup is an overlay (design F9): it covers the top-right of what is under it, drawn on top. The full fleet

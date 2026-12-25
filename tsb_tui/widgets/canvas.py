@@ -135,6 +135,13 @@ class ViewRange(NamedTuple):
             return ""
         return f"cols {self.col_first}-{self.col_last} of {self.cols} ▸"
 
+    @property
+    def rows_label(self) -> str:
+        """`rows a-b of N`, which follows the cols range when the rows are panned too (the replay design §3.6), or ""."""
+        if not self.label or (self.row_first == 1 and self.row_last == self.rows):
+            return ""
+        return f"rows {self.row_first}-{self.row_last} of {self.rows}"
+
 
 class Canvas(Widget):
     """The session's screen. Owned and fed by one terminal screen; reads nothing from the network."""

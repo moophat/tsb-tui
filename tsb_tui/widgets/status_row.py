@@ -127,6 +127,9 @@ class KeysTarget:
     name: str
     hints: tuple[Hint, ...]
     note: str = ""
+    # Words that follow the note only when the row has room for them whole beside the hints that stay: they never
+    # push a hint off the row and are never cut (the replay's `rows a-b of N`, design §3.6).
+    note_if_room: str = ""
 
 
 @dataclass(frozen=True)
@@ -560,7 +563,8 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
                 and not (not protected_row and (special is not None or target is not None)
                          and parts[0].text == "Esc")]
     if special is not None or target is not None:
-        drop_order = list(reversed(ordinary)) if protected_row else ordinary
+        # Hints drop from the right on the replay row too (the replay design's P4).
+        drop_order = list(reversed(ordinary)) if protected_row or replay_row else ordinary
     else:
         rank = {name: i for i, name in enumerate(inputs.hint_priority)}
         drop_order = sorted(ordinary, key=lambda n: rank.get(n, len(rank)), reverse=True)
@@ -578,6 +582,11 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
                 break
             hints = [h for h in hints if action_of(h) != action]
             left, hints = _fit(original_left, hints, [], width)
+    if target is not None and target.note_if_room and left and left == _left(inputs, compact, keys_only):
+        more = Piece(f" · {target.note_if_room}", left[-1].role)
+        used = _width(left) + sum(_width(p) for _, p in hints) + len(GAP) * max(len(hints) - 1, 0)
+        if used + len(more.text) + (MIN_GAP if hints else 0) <= width:
+            left = [*left, more]
     pieces = list(left)
     used = _width(left) + sum(_width(p) for _, p in hints) + len(GAP) * max(len(hints) - 1, 0)
     pieces.append(Piece(" " * max(width - used, 0), "text"))

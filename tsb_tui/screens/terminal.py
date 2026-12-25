@@ -910,6 +910,12 @@ class TerminalScreen(Screen):
         """The target names the TUI already knows; no request is sent for them (P21)."""
         return {tid: str(record.get("name") or tid) for tid, record in self._loaded_targets().items()}
 
+    def _recording_label(self, recording_id: str) -> str:
+        """A recording's id as the Recordings tab's row shows it: its shortest unique prefix among the recordings
+        listed (D27). The replay's title, status row and dialogs name it so, so one recording has one form."""
+        listed = [str(record.get("id", "")) for record in self.recordings.records]
+        return display_id(recording_id, [recording_id, *listed], self.app.cfg["sessions.id_min_hex"])
+
     def replay_session(self, session_id: str, *, origin: str | None) -> None:
         """`⏎ Replay` on an ended row (P29): a session's id is its recording's id, so ask TSB for that record first."""
         client, generation = self.app.client, self.app._login_gen
@@ -943,8 +949,7 @@ class TerminalScreen(Screen):
             def answered(go: bool | None) -> None:
                 if go:
                     self.open_replay(record, origin=origin, play=play, confirmed=True)
-            rid = str(record.get("id"))
-            label = display_id(rid, [rid], self.app.cfg["sessions.id_min_hex"])
+            label = self._recording_label(str(record.get("id")))
             self.app.push_screen(NotShellNotice(self, label, session_type), answered)
             return
         if self.view_open:
@@ -955,7 +960,8 @@ class TerminalScreen(Screen):
         view = self.replay_view
         try:
             view.open(record, client=client, generation=generation, permissions=self.app.permissions,
-                      target_name=self._target_names().get(str(record.get("target_id")), ""), origin=origin, play=play)
+                      target_name=self._target_names().get(str(record.get("target_id")), ""),
+                      id_label=self._recording_label(str(record["id"])), origin=origin, play=play)
         except ValueError as exc:
             self.app.toast(str(exc), title="Replay", severity="error")
             return
@@ -1019,7 +1025,7 @@ class TerminalScreen(Screen):
                     view.changed()
             self.app.push_screen(GoToDialog(self, view.record), chosen)
         elif message.name == "input_dialog":
-            label = f"{view.target_name or view.record.get('target_id')} · {view.record.get('id')}"
+            label = f"{view.target_name or view.record.get('target_id')} · {view.id_label}"
 
             def answered(show: bool | None) -> None:
                 if show:
@@ -1276,7 +1282,10 @@ class TerminalScreen(Screen):
             and record["id"] not in open_set)
         return SidebarModel(
             groups=tuple((name, tuple(records)) for name, records in groups.items()),
-            mode=fleet.filter_mode, alerts=alerts.count if alerts.allowed else None,
+            # The panel's `! N alerts` opens the Alerts tab: like the rail's entry, it is not offered when
+            # fleet_view.tabs omits that tab.
+            mode=fleet.filter_mode,
+            alerts=alerts.count if alerts.allowed and "alerts" in self.app.cfg["fleet_view.tabs"] else None,
             leader_hint=f"{leader} {letter}", detail_for=self._details_for, buttons_for=self._buttons_for,
             total=sum(len(records) for records in groups.values()),
             record_fields=fields_of, record_search=search_of, record_entry=entry_for,

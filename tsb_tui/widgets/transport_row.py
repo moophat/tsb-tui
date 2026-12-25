@@ -235,14 +235,24 @@ def _spin(text: str) -> Piece:
     return Piece(f"◐ {text}", "text")
 
 
-def _join(groups: Sequence[Sequence[Piece]]) -> list[Piece]:
+def _join(groups: Sequence[Sequence[Piece]], gap: str = GAP) -> list[Piece]:
     out: list[Piece] = []
     for group in groups:
         if not group:
             continue
         if out:
-            out.append(Piece(GAP))
+            out.append(Piece(gap))
         out.extend(group)
+    return out
+
+
+def _without_speed(head: list[list[Piece]]) -> list[list[Piece]]:
+    """The head with its play state's glyph alone (`▶`, `▮▮`): the speed and the space before it leave."""
+    out = []
+    for part in head:
+        if any(piece.command == "speed" for piece in part):
+            part = [replace(piece, text=piece.text.rstrip()) for piece in part if piece.command != "speed"]
+        out.append(part)
     return out
 
 
@@ -252,21 +262,31 @@ def _fit(state: TransportState, width: int, head: list[list[Piece]], tail: list[
     drawn order), three spaces apart.
     The timeline shrinks to its 10-cell floor first (and holds the floor at 80 columns or less, N2); then parts drop by
     rank, lowest first: input on, the frame, the size, the elapsed time. A part of rank `keep` never drops: `input
-    withheld` (phase 23 requirement 4)."""
+    withheld` (phase 23 requirement 4). When the row still does not fit, its gaps narrow to one space, and then the
+    speed leaves the head (the designer's pick), so `input withheld` stays whole down to a 39-cell row."""
     room = width - 1
+
+    def base_of(head: list[list[Piece]], parts: list[tuple[int, Piece]], gap: str) -> int:
+        groups = len(head) + 1 + len(parts)
+        text = sum(len(piece.text) for part in head for piece in part) + sum(len(piece.text) for _, piece in parts)
+        return text + len(gap) * (groups - 1) + 2
+
     parts = list(tail)
     while True:
-        groups = len(head) + 1 + len(parts)
-        base = sum(len(piece.text) for part in head for piece in part) + sum(len(piece.text) for _, piece in parts)
-        base += len(GAP) * (groups - 1) + 2
-        cells = TIMELINE_FLOOR if narrow else room - base
+        base = base_of(head, parts, GAP)
         fits = base + TIMELINE_FLOOR <= room
         droppable = [item for item in parts if item[0] != keep]
         if fits or not droppable:
             break
         parts.remove(min(droppable, key=lambda item: item[0]))
-    cells = TIMELINE_FLOOR if narrow else max(TIMELINE_FLOOR, cells)
-    return _join([*head, timeline_pieces(state, cells), *[[piece] for _, piece in parts]])
+    gap = GAP
+    if not fits:
+        gap = " "
+        if base_of(head, parts, gap) + TIMELINE_FLOOR > room:
+            head = _without_speed(head)
+        base = base_of(head, parts, gap)
+    cells = TIMELINE_FLOOR if narrow else max(TIMELINE_FLOOR, room - base)
+    return _join([*head, timeline_pieces(state, cells), *[[piece] for _, piece in parts]], gap)
 
 
 def cut_words(text: str, room: int) -> str:

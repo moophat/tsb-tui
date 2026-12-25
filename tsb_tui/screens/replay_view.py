@@ -13,7 +13,7 @@ import contextlib
 import datetime
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar
 
 from textual import events
@@ -29,7 +29,6 @@ from tsb_contract_client import ApiError
 from .. import glyphs
 from ..model import actions as A
 from ..model import replay as R
-from ..model.fleet import display_id
 from ..model.replay_player import SEEK_REFUSED, ReplayPlayer
 from ..model.targets import as_text
 from ..term import VTBackend
@@ -80,6 +79,24 @@ class TsbLine(Static):
     """
 
 
+def tape_line(entries: Sequence[str], width: int) -> str:
+    """The tape's text in `width` cells: `in`, then each entry (`HH:MM:SS text`), newest at the right. When they do not
+    fit, the oldest leave whole and `in …` says some did, so a time is never cut. An entry too long alone keeps its time
+    and cuts its text from the left."""
+    text = "in " + " · ".join(entries) if entries else "in"
+    if len(text) <= width:
+        return text
+    kept, lead = list(entries), "in … "
+    while len(kept) > 1 and len(lead + " · ".join(kept)) > width:
+        kept.pop(0)
+    text = lead + " · ".join(kept)
+    if len(text) <= width:
+        return text
+    stamp, _, rest = kept[0].partition(" ")
+    room = width - len(lead) - len(stamp) - len(" …")
+    return f"{lead}{stamp} …{rest[-room:]}" if room > 0 else (lead + stamp)[:width]
+
+
 class InputTape(Static):
     """What was typed, newest at the right, one row above the transport row while input is on (§3.10)."""
 
@@ -121,6 +138,7 @@ class ReplayView(Widget):
         self.player: ReplayPlayer | None = None
         self.record: Mapping[str, Any] | None = None
         self.target_name: str = ""
+        self.id_label: str = ""  # the recording's id as the Recordings tab shows it (D27): `s.7f3a2c`
         self.origin: str | None = None
         self.permissions: frozenset[str] = frozenset()
         self.pan_mode = False
@@ -156,7 +174,7 @@ class ReplayView(Widget):
         return self.player is not None and bool(self.display)
 
     def open(self, record: Mapping[str, Any], *, client: Any, generation: int, permissions: frozenset[str],
-             target_name: str, origin: str | None, play: bool) -> ReplayPlayer:
+             target_name: str, id_label: str, origin: str | None, play: bool) -> ReplayPlayer:
         """Show `record` from frame 0 (P5), replacing any recording shown (P2)."""
         recording_id = str(record["id"])
         if PATH_SAFE_ID.fullmatch(recording_id) is None:
@@ -165,6 +183,7 @@ class ReplayView(Widget):
         cfg = self.app.cfg
         # TSB's strings reach the screen as text, never as a terminal's commands (as the Targets tab, `as_text`).
         self.target_name = as_text(target_name or record.get("target_id", ""))
+        self.id_label = id_label
         self.record, self.origin, self.permissions = record, origin, permissions
         self._client, self._generation = client, generation
         cols, rows = self.assumed
@@ -362,6 +381,11 @@ class ReplayView(Widget):
                              retry=bool(notice and notice.retry and player.failure is None), panned=panned,
                              input_on=player.input_on, at_start=player.position == 0)
 
+    def rows_note(self) -> str:
+        """The rows range the status row shows after the cols range when there is room for it (§3.6)."""
+        canvas = self.canvas
+        return canvas.view_range.rows_label if canvas is not None and canvas.size.width > 0 else ""
+
     def status_note(self) -> str:
         record = self.record or {}
         parts = [self.target_name, self.id_label, as_text(record.get("owner", "")), local_start(record),
@@ -373,12 +397,6 @@ class ReplayView(Widget):
                 note = f"{note} · {label}" if self.app.size.width > 80 else label
         return note
 
-    @property
-    def id_label(self) -> str:
-        """The recording's id as the TUI shows session ids (D27): `s.7f3a2c`."""
-        rid = str((self.record or {}).get("id", ""))
-        return display_id(rid, [rid], self.app.cfg["sessions.id_min_hex"]) if rid else ""
-
     def keys_target(self) -> KeysTarget:
         """The view's hints (§6.1), each a click, by the width they show from."""
         width = self.app.size.width
@@ -387,7 +405,7 @@ class ReplayView(Widget):
         if self.pan_mode:
             return KeysTarget("pan", (Hint("←", "Left", click + "pan_left"), Hint("→", "Right", click + "pan_right"),
                                       Hint("↑", "Up", click + "pan_up"), Hint("↓", "Down", click + "pan_down"),
-                                      Hint("Esc", "Done", click + "pan_done")), self.status_note())
+                                      Hint("Esc", "Done", click + "pan_done")), self.status_note(), self.rows_note())
         hints: list[Hint] = []
         if player is not None and player.failure is None:
             hints.append(Hint("Space", "Pause" if player.playing else "Play", click + "replay_play"))
@@ -408,7 +426,7 @@ class ReplayView(Widget):
         if width >= 120 or (player is not None and (player.failure is not None
                                                     or (player.notice is not None and player.notice.back))):
             hints.append(Hint("Esc", "Back", click + "replay_close"))
-        return KeysTarget("replay", tuple(hints), self.status_note())
+        return KeysTarget("replay", tuple(hints), self.status_note(), self.rows_note())
 
     # -- keys --
 
@@ -551,11 +569,7 @@ class ReplayView(Widget):
         self.changed()
 
     def _draw_tape(self) -> None:
-        width = max(self.size.width - 2, 10)
-        text = "in " + " · ".join(self._tape) if self._tape else "in"
-        if len(text) > width:
-            text = "…" + text[-(width - 1):]
-        self.input_tape.update(" " + text)
+        self.input_tape.update(" " + tape_line(self._tape, max(self.size.width - 2, 10)))
 
     # -- the mouse (§6.3) --
 
@@ -594,7 +608,9 @@ class GoToDialog(_Dialog):
 
     DEFAULT_CSS = """
     GoToDialog .panel { max-width: 70; }
-    GoToDialog Input { height: 1; border: none; padding: 0; width: 1fr; }
+    # The fields are wells of the canvas's own dark, apart from the panel's surface, so a field shows before it has the
+    # focus (the designer's pick: `$surface-2` was too faint a step to see).
+    GoToDialog Input { height: 1; border: none; padding: 0; width: 1fr; background: $background; }
     GoToDialog .field { height: 1; }
     GoToDialog .label { width: 8; }
     GoToDialog .note { width: 40; }

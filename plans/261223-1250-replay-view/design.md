@@ -147,7 +147,7 @@ Names, ids and times are examples.
 
 | Part | Example | How it compacts |
 |---|---|---|
-| Play state and speed | `▶ playing ×1`, `▮▮ paused ×1`, `■ end`, `◐ loading` | never drops; at 80 columns or less the word goes (`▮▮ ×1`) |
+| Play state and speed | `▶ playing ×1`, `▮▮ paused ×1`, `■ end`, `◐ loading` | never drops; at 80 columns or less the word goes (`▮▮ ×1`); where the transport row still does not fit, its gaps narrow to one space, then the speed goes, `▶` alone (tsb-tui #227, the designer's pick, 2026-12-25) |
 | Time | `14:14:40`: the stamp of the last output applied, local. After a seek, before the next output frame applies, it follows §3.5 (M4) | never drops |
 | Timeline | `▕███╳░░░▏`; `▕┄┄┄╳┄┄┄▏` when the position is not known (N1) | shrinks to its 10-cell floor first; at 80 columns or less it stays at 10 cells (N2) |
 | Input, while input is on and nothing is withheld | `input on · audited` | drops first, since the input tape already shows input is on |
