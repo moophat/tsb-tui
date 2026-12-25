@@ -13,7 +13,7 @@ import contextlib
 import datetime
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar
 
 from textual import events
@@ -77,6 +77,24 @@ class TsbLine(Static):
     DEFAULT_CSS = """
     TsbLine { layer: overlay; dock: top; width: 100%; height: auto; display: none; text-style: bold; }
     """
+
+
+def tape_line(entries: Sequence[str], width: int) -> str:
+    """The tape's text in `width` cells: `in`, then each entry (`HH:MM:SS text`), newest at the right. When they do not
+    fit, the oldest leave whole and `in …` says some did, so a time is never cut. An entry too long alone keeps its time
+    and cuts its text from the left."""
+    text = "in " + " · ".join(entries) if entries else "in"
+    if len(text) <= width:
+        return text
+    kept, lead = list(entries), "in … "
+    while len(kept) > 1 and len(lead + " · ".join(kept)) > width:
+        kept.pop(0)
+    text = lead + " · ".join(kept)
+    if len(text) <= width:
+        return text
+    stamp, _, rest = kept[0].partition(" ")
+    room = width - len(lead) - len(stamp) - len(" …")
+    return f"{lead}{stamp} …{rest[-room:]}" if room > 0 else (lead + stamp)[:width]
 
 
 class InputTape(Static):
@@ -546,11 +564,7 @@ class ReplayView(Widget):
         self.changed()
 
     def _draw_tape(self) -> None:
-        width = max(self.size.width - 2, 10)
-        text = "in " + " · ".join(self._tape) if self._tape else "in"
-        if len(text) > width:
-            text = "…" + text[-(width - 1):]
-        self.input_tape.update(" " + text)
+        self.input_tape.update(" " + tape_line(self._tape, max(self.size.width - 2, 10)))
 
     # -- the mouse (§6.3) --
 

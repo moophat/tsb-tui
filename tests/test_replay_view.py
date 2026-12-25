@@ -633,3 +633,16 @@ def test_the_owner_column_takes_the_rows_spare_width(serve, wait_until, screen_t
             rows = [line for line in screen_text(app).splitlines() if "s.fixture-r" in line and "shell" in line]
             assert rows and all("fixture-user " in row and "fixture-u…" not in row for row in rows), rows
     asyncio.run(check())
+
+
+def test_the_input_tape_drops_its_oldest_entries_whole_never_part_of_a_time():
+    """§3.10's tape at a narrow width (the designer's pick (a)): the oldest entries leave whole and `in …` says some
+    did, so a time is never cut (`…4:02:31`). One entry too long alone keeps its time and cuts its text from the left."""
+    from tsb_tui.screens.replay_view import tape_line
+
+    entries = ["14:02:31 show interfaces status↵", "14:14:40 show clock↵"]
+    assert tape_line(entries, 60) == "in 14:02:31 show interfaces status↵ · 14:14:40 show clock↵"
+    assert tape_line(entries, 56) == "in … 14:14:40 show clock↵"
+    assert tape_line([], 20) == "in"
+    one = tape_line(["14:14:40 show running-config interface Gi1/0/12↵"], 30)
+    assert len(one) == 30 and one.startswith("in … 14:14:40 …") and one.endswith("Gi1/0/12↵"), one
