@@ -29,7 +29,6 @@ from tsb_contract_client import ApiError
 from .. import glyphs
 from ..model import actions as A
 from ..model import replay as R
-from ..model.fleet import display_id
 from ..model.replay_player import SEEK_REFUSED, ReplayPlayer
 from ..model.targets import as_text
 from ..term import VTBackend
@@ -121,6 +120,7 @@ class ReplayView(Widget):
         self.player: ReplayPlayer | None = None
         self.record: Mapping[str, Any] | None = None
         self.target_name: str = ""
+        self.id_label: str = ""  # the recording's id as the Recordings tab shows it (D27): `s.7f3a2c`
         self.origin: str | None = None
         self.permissions: frozenset[str] = frozenset()
         self.pan_mode = False
@@ -156,7 +156,7 @@ class ReplayView(Widget):
         return self.player is not None and bool(self.display)
 
     def open(self, record: Mapping[str, Any], *, client: Any, generation: int, permissions: frozenset[str],
-             target_name: str, origin: str | None, play: bool) -> ReplayPlayer:
+             target_name: str, id_label: str, origin: str | None, play: bool) -> ReplayPlayer:
         """Show `record` from frame 0 (P5), replacing any recording shown (P2)."""
         recording_id = str(record["id"])
         if PATH_SAFE_ID.fullmatch(recording_id) is None:
@@ -165,6 +165,7 @@ class ReplayView(Widget):
         cfg = self.app.cfg
         # TSB's strings reach the screen as text, never as a terminal's commands (as the Targets tab, `as_text`).
         self.target_name = as_text(target_name or record.get("target_id", ""))
+        self.id_label = id_label
         self.record, self.origin, self.permissions = record, origin, permissions
         self._client, self._generation = client, generation
         cols, rows = self.assumed
@@ -372,12 +373,6 @@ class ReplayView(Widget):
             if label:
                 note = f"{note} · {label}" if self.app.size.width > 80 else label
         return note
-
-    @property
-    def id_label(self) -> str:
-        """The recording's id as the TUI shows session ids (D27): `s.7f3a2c`."""
-        rid = str((self.record or {}).get("id", ""))
-        return display_id(rid, [rid], self.app.cfg["sessions.id_min_hex"]) if rid else ""
 
     def keys_target(self) -> KeysTarget:
         """The view's hints (§6.1), each a click, by the width they show from."""
@@ -594,7 +589,8 @@ class GoToDialog(_Dialog):
 
     DEFAULT_CSS = """
     GoToDialog .panel { max-width: 70; }
-    GoToDialog Input { height: 1; border: none; padding: 0; width: 1fr; }
+    # The fields sit on their own surface, a step from the panel's, so a field shows before it has the focus.
+    GoToDialog Input { height: 1; border: none; padding: 0; width: 1fr; background: $surface-2; }
     GoToDialog .field { height: 1; }
     GoToDialog .label { width: 8; }
     GoToDialog .note { width: 40; }

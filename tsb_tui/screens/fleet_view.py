@@ -670,7 +670,9 @@ def _recording_controls(model: FleetViewModel, query_text: str, editing: bool) -
             Part(" ", "blank")]
 
 
-def _recording_columns(width: int) -> list[tuple[str, int]]:
+def _recording_columns(width: int, owner_widest: int = 0) -> list[tuple[str, int]]:
+    """The columns that fit `width`, dropped in `RECORDING_DROP_ORDER`. OWNER then takes what its longest owner
+    (`owner_widest`) needs of the width the row has left, so a login is not cut while the row has room."""
     columns = list(RECORDING_COLUMNS)
     drop = list(RECORDING_DROP_ORDER)
 
@@ -678,7 +680,10 @@ def _recording_columns(width: int) -> list[tuple[str, int]]:
         return 3 + sum(RECORDING_WIDTHS[name] for name in names) + GAP * (len(names) - 1)
     while used(columns) > width and drop:
         columns.remove(drop.pop(0))
-    return [(name, RECORDING_WIDTHS[name]) for name in columns]
+    widths = {name: RECORDING_WIDTHS[name] for name in columns}
+    if "owner" in widths:
+        widths["owner"] = max(widths["owner"], min(owner_widest, widths["owner"] + width - used(columns)))
+    return [(name, widths[name]) for name in columns]
 
 
 def _recording_body(model: FleetViewModel, body: list, rows: list, row_at: dict, selected: tuple[str, str] | None,
@@ -692,7 +697,7 @@ def _recording_body(model: FleetViewModel, body: list, rows: list, row_at: dict,
             body.append(_text("   No recordings to show." if count is not None else "   Asking TSB for the recordings…",
                               "muted", width))
         return
-    columns = _recording_columns(width)
+    columns = _recording_columns(width, max(len(entry.owner) for entry in model.recordings))
     header = [Part(" ", "blank"), Part("  ", "blank")]
     for col_i, (name, size) in enumerate(columns):
         if col_i:
