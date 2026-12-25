@@ -560,7 +560,8 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
                 and not (not protected_row and (special is not None or target is not None)
                          and parts[0].text == "Esc")]
     if special is not None or target is not None:
-        drop_order = list(reversed(ordinary)) if protected_row else ordinary
+        # Hints drop from the right on the replay row too (the replay design's P4).
+        drop_order = list(reversed(ordinary)) if protected_row or replay_row else ordinary
     else:
         rank = {name: i for i, name in enumerate(inputs.hint_priority)}
         drop_order = sorted(ordinary, key=lambda n: rank.get(n, len(rank)), reverse=True)

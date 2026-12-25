@@ -544,3 +544,18 @@ def test_on_a_very_narrow_stop_the_replays_words_go_before_esc_back_and_the_menu
     target = KeysTarget("replay", (Hint("Esc", "Back", "replay:replay_close"),), REPLAY_NOTE)
     row = _text(None, width, target=target)
     assert len(row) == width and row.endswith("Esc Back   F1 Menu"), (width, row)
+
+
+@pytest.mark.parametrize("hints", [REPLAY_HINTS, FAILURE_HINTS], ids=["playing", "failure"])
+def test_the_replay_rows_hints_drop_from_the_right(hints):
+    """P4: the replay row's ordinary hints drop from the right as the row narrows, as the other rows' do: `g Go to…`
+    leaves first, then `< > Speed`, then `←→ 5 s`. Space, `r Retry`, Esc Back and the Menu are not among them."""
+    ordinary = ["replay:replay_forward", "replay:replay_faster", "replay:replay_goto"]
+    target = KeysTarget("replay", hints, REPLAY_NOTE + " · cols 1-72 of 80 ▸")
+    widths_seen = set()
+    for width in range(60, 200):
+        kept = [action for action in _hints(None, width, target=target) if action in ordinary]
+        assert kept == ordinary[:len(kept)], (width, kept)
+        widths_seen.add(len(kept))
+    assert widths_seen == {0, 1, 2, 3}, widths_seen  # every step of the drop is reached
+
