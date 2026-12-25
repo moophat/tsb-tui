@@ -1276,7 +1276,10 @@ class TerminalScreen(Screen):
             and record["id"] not in open_set)
         return SidebarModel(
             groups=tuple((name, tuple(records)) for name, records in groups.items()),
-            mode=fleet.filter_mode, alerts=alerts.count if alerts.allowed else None,
+            # The panel's `! N alerts` opens the Alerts tab: like the rail's entry, it is not offered when
+            # fleet_view.tabs omits that tab.
+            mode=fleet.filter_mode,
+            alerts=alerts.count if alerts.allowed and "alerts" in self.app.cfg["fleet_view.tabs"] else None,
             leader_hint=f"{leader} {letter}", detail_for=self._details_for, buttons_for=self._buttons_for,
             total=sum(len(records) for records in groups.values()),
             record_fields=fields_of, record_search=search_of, record_entry=entry_for,
