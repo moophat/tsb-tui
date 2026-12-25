@@ -307,7 +307,6 @@ def test_the_side_panel_offers_no_alerts_way_in_when_fleet_tabs_omit_alerts(wait
     """tsb-tui #226: the side panel's `! N alerts` opens the Alerts tab. When fleet_view.tabs omits Alerts it is not
     offered, as the rail's Alerts entry and the popup's [ All alerts ] are not: no way in leads nowhere."""
     from tsb_tui.config import load
-    from tsb_tui.widgets.sidebar import CMD_ALERTS
 
     async def _check() -> None:
         stub = _stub()
@@ -318,7 +317,7 @@ def test_the_side_panel_offers_no_alerts_way_in_when_fleet_tabs_omit_alerts(wait
                 async with app.run_test(size=(160, 40)) as pilot:
                     screen = await _terminal(app, pilot, wait_until)
                     stub.push_alert(_alert("a1", "vt_unavailable"))
-                    await wait_until(pilot, lambda: screen.rail is not None and any(True for _ in screen.rail.rows),
+                    await wait_until(pilot, lambda s=screen: s.rail is not None and any(True for _ in s.rail.rows),
                                      "the rail")
                     screen.open_sidebar()
                     await pilot.pause(0.3)

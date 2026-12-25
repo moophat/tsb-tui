@@ -580,7 +580,7 @@ def test_the_go_to_fields_show_before_they_have_focus(serve, wait_until):
     from textual.widgets import Input
 
     async def check():
-        server, url = serve()
+        _, url = serve()
         app = TsbTuiApp(url)
         async with app.run_test(size=(160, 45)) as pilot:
             screen = await open_recording(app, pilot, wait_until, "fixture-recording")
@@ -599,7 +599,7 @@ def test_the_replay_names_its_recording_as_the_recordings_tab_does(serve, wait_u
     """One recording id, one form: the replay's frame title, its status row and the input dialog show the id as the
     Recordings tab's row does (the shortest unique prefix among the recordings listed, D27)."""
     async def check():
-        server, url = serve()
+        _, url = serve()
         app = TsbTuiApp(url)
         async with app.run_test(size=(160, 45)) as pilot:
             screen = await open_tab(app, pilot, wait_until)
@@ -626,7 +626,7 @@ def test_the_owner_column_takes_the_rows_spare_width(serve, wait_until, screen_t
     """At 160 columns the row has width to spare, and OWNER takes what its longest owner needs of it rather than cut
     `fixture-user` to `fixture-u…` (the designer's review of the replay view)."""
     async def check():
-        server, url = serve()
+        _, url = serve()
         app = TsbTuiApp(url)
         async with app.run_test(size=(160, 45)) as pilot:
             await open_tab(app, pilot, wait_until)
@@ -651,7 +651,12 @@ def test_the_input_tape_drops_its_oldest_entries_whole_never_part_of_a_time():
 def test_the_view_offers_its_rows_range_when_rows_pan_with_the_columns(serve, wait_until, monkeypatch):
     """§3.6: an 80x24 recording in an 80x24 window pans columns and rows; the view gives the status row
     `rows a-b of N` to show after the cols range when there is room for it whole."""
-    from test_replay_states_gallery import PAST_THE_GAP, hold_at, open_states, serve_states
+    from test_replay_states_gallery import (
+        PAST_THE_GAP,
+        hold_at,
+        open_states,
+        serve_states,
+    )
 
     hold_at(monkeypatch, PAST_THE_GAP)
 
