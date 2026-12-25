@@ -238,6 +238,8 @@ class NewSessionScreen(Screen):
         self._pending_select = ""
         self._pending_timer = None
         self._pending_ticks = 0
+        # Target rows changed while another screen covered this one: it repaints when it is active again.
+        self._rows_changed_while_covered = False
         # The code of the refusal currently on screen whose recovery key is `r` (R_RECOVERY): the person's own `r`
         # press repeats the create for `target_connect_failed`, refetches and repaints for the other two. Set when
         # such a refusal shows, cleared when the refusal clears; nothing retries by itself.
@@ -424,6 +426,8 @@ class NewSessionScreen(Screen):
         return bool(self._filter_text.strip()) and not self._matched_rows() and self._rights()
 
     def _paint_rows(self) -> None:
+        if not self._rows_composed():
+            return  # the screen's widgets are not there (not composed yet, or torn down): nothing to paint
         rows = self._matched_rows()
         all_rows = self._all_rows()
         query = self._filter_text.strip()
@@ -649,13 +653,30 @@ class NewSessionScreen(Screen):
         painted window, and if a saved target from the add-target watch has now landed, select it. The workspace's
         own row-change notification, not a poll — no timer runs here. A screen that has not composed yet does
         nothing: its on_mount paints and applies the pending select, so no landing is lost."""
-        if not self.is_mounted:
+        if not self.is_mounted or not self._rows_composed():
+            # Not composed yet (on_mount paints), or its widgets already gone (the screen is being torn down): a late
+            # reply repaints nothing and is never an error.
             return
         self._apply_pending_select()
         self._clear_watch_copy()
         self._rederive_mark()  # the mark follows the entity through the changed rows, so Enter acts on the marked row
         self._paint_rows()
         self._show_type()
+
+    def mark_rows_changed(self) -> None:
+        """The target rows changed while another screen covers this one: nothing is painted now, and the screen
+        repaints from the current rows when it is active again."""
+        self._rows_changed_while_covered = True
+
+    def on_screen_resume(self) -> None:
+        if self._rows_changed_while_covered:
+            self._rows_changed_while_covered = False
+            self.notify_target_rows_changed()
+
+    def _rows_composed(self) -> bool:
+        """Every widget the painted window writes is in the DOM."""
+        return all(self.query(selector) for selector in ("#new-session-position", "#target-rows", "#no-match",
+                                                         "#ask-lines"))
 
     def _rederive_mark(self) -> None:
         """The painted index is re-derived from the selected id, so after a repaint the mark and Enter point at the

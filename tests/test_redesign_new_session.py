@@ -1046,3 +1046,49 @@ def test_a_row_change_notice_to_an_unmounted_new_session_screen_does_nothing(ser
             assert not screen.is_mounted, "the screen must be unmounted for this case"
             screen.notify_target_rows_changed()
     asyncio.run(check())
+
+
+def test_a_late_targets_reply_to_a_new_session_screen_being_torn_down_is_a_no_op(serve, wait_until):
+    """A targets page that lands while the New session screen is being torn down (still mounted, its
+    widgets already removed, as at the app's exit) repaints nothing and raises nothing. Before, the repaint's query met
+    no '#new-session-position' and the reply's worker failed with NoMatches."""
+
+    async def check():
+        _served, url = serve(RevokingApp(revoke=True))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await _login_and_open(app, pilot, wait_until)
+            await wait_until(pilot, lambda: len(app.workspace().targets.rows) >= 8, "the inventory")
+            screen = app.screen
+            assert isinstance(screen, NewSessionScreen)
+            await screen.remove_children()  # what teardown does before the screen itself unmounts
+            assert screen.is_mounted and not screen.query("#new-session-position")
+            app.workspace()._notify_new_session_rows()  # the targets reply's own notification
+    asyncio.run(check())
+
+
+def test_a_covered_new_session_screen_repaints_only_when_it_is_active_again(serve, wait_until):
+    """A targets page that lands while the target form covers the New session screen repaints only the
+    active screen; the covered New session screen repaints from the current rows when the form is closed."""
+
+    async def check():
+        _served, url = serve(RevokingApp(revoke=True))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await _login_and_open(app, pilot, wait_until)
+            await wait_until(pilot, lambda: len(app.workspace().targets.rows) >= 8, "the inventory")
+            await pilot.press(*"own.example")
+            await pilot.pause()
+            await pilot.press("enter")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "the target form")
+            covered = next(s for s in app.screen_stack if isinstance(s, NewSessionScreen))
+            painted = []
+            real = covered._paint_rows
+            covered._paint_rows = lambda: (painted.append(app.screen is covered), real())[1]
+            app.workspace()._notify_new_session_rows()
+            assert painted == [], "the covered New session screen repainted under the form"
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: app.screen is covered, "the New session screen again")
+            await wait_until(pilot, lambda: painted, "the repaint on resume")
+            assert all(painted), "it repainted only as the active screen"
+    asyncio.run(check())
