@@ -225,3 +225,22 @@ def test_in_the_ascii_set_the_idle_notes_arrow_is_laid_out_as_it_is_drawn():
         shown = glyphs.render_role(row, glyphs.ASCII, "replay")
         assert len(shown) <= width, (width, shown)
         assert "→" not in row and len(shown) == len(row), (width, row)  # what is clicked is what is drawn
+
+
+@pytest.mark.parametrize(("width", "window"), [(39, 47), (40, 48), (41, 49), (42, 50), (44, 52), (47, 55)])
+def test_input_withheld_stays_whole_in_the_row_down_to_47_columns(width, window):
+    """The designer's pick: where the row would not otherwise fit, its gaps narrow to one space first, and only
+    then does the speed leave the head (`▶` alone). `input withheld` stays whole inside the row's width."""
+    row = plain(transport_pieces(state(), width, window_width=window))
+    assert len(row) <= width and row.endswith("input withheld"), (width, row)
+    if width >= 42:
+        assert "×1" in row and "   " not in row, row  # the gaps narrowed; the speed stays
+    else:
+        assert row.startswith(" ▶ ") and "×1" not in row and "   " not in row, row  # then the speed leaves too
+
+
+def test_the_row_keeps_its_speed_and_wide_gaps_while_it_fits():
+    """The narrowing is fit-driven: a row that fits as it is keeps `▶ ×1` and its three-space gaps."""
+    assert plain(transport_pieces(state(), 48, window_width=56)).startswith(" ▶ ×1   ")
+    no_withheld = plain(transport_pieces(state(input_word=None), 39, window_width=47))
+    assert no_withheld.startswith(" ▶ ×1   ") and len(no_withheld) <= 39, no_withheld
