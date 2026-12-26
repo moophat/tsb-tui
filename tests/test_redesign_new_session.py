@@ -1046,3 +1046,118 @@ def test_a_row_change_notice_to_an_unmounted_new_session_screen_does_nothing(ser
             assert not screen.is_mounted, "the screen must be unmounted for this case"
             screen.notify_target_rows_changed()
     asyncio.run(check())
+
+
+def test_a_late_targets_reply_to_a_new_session_screen_being_torn_down_is_a_no_op(serve, wait_until):
+    """A targets page that lands while the New session screen is being torn down (still mounted, its
+    widgets already removed, as at the app's exit) repaints nothing and raises nothing. Before, the repaint's query met
+    no '#new-session-position' and the reply's worker failed with NoMatches."""
+
+    async def check():
+        _served, url = serve(RevokingApp(revoke=True))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await _login_and_open(app, pilot, wait_until)
+            await wait_until(pilot, lambda: len(app.workspace().targets.rows) >= 8, "the inventory")
+            screen = app.screen
+            assert isinstance(screen, NewSessionScreen)
+            await screen.remove_children()  # what teardown does before the screen itself unmounts
+            assert screen.is_mounted and not screen.query("#new-session-position")
+            app.workspace()._notify_new_session_rows()  # the targets reply's own notification
+    asyncio.run(check())
+
+
+def test_a_covered_new_session_screen_repaints_only_when_it_is_active_again(serve, wait_until):
+    """A targets page that lands while the target form covers the New session screen repaints only the
+    active screen; the covered New session screen repaints from the current rows when the form is closed."""
+
+    async def check():
+        _served, url = serve(RevokingApp(revoke=True))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await _login_and_open(app, pilot, wait_until)
+            await wait_until(pilot, lambda: len(app.workspace().targets.rows) >= 8, "the inventory")
+            await pilot.press(*"own.example")
+            await pilot.pause()
+            await pilot.press("enter")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "the target form")
+            covered = next(s for s in app.screen_stack if isinstance(s, NewSessionScreen))
+            painted = []
+            real = covered._paint_rows
+            covered._paint_rows = lambda: (painted.append(app.screen is covered), real())[1]
+            app.workspace()._notify_new_session_rows()
+            assert painted == [], "the covered New session screen repainted under the form"
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: app.screen is covered, "the New session screen again")
+            await wait_until(pilot, lambda: painted, "the repaint on resume")
+            assert all(painted), "it repainted only as the active screen"
+    asyncio.run(check())
+
+
+def test_a_watch_timeout_while_covered_keeps_its_message_when_the_held_notification_replays(serve, wait_until):
+    """A targets notification held while the New session screen is covered replays on resume. When the add-target
+    watch timed out meanwhile and the saved target is still missing, the timeout's inventory-down message stays."""
+    from textual.screen import Screen
+
+    async def check():
+        served, url = serve(SaveThenDownApp())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await _login_and_open(app, pilot, wait_until)
+            await wait_until(pilot, lambda: len(app.workspace().targets.rows) >= 8, "the inventory")
+            await pilot.press(*"router.example")
+            await pilot.pause()
+            await pilot.press("enter")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "the target form")
+            app.screen.set_own(False)  # a typed Id is a shared create
+            app.screen.query_one("#target-id").value = "new-gear"
+            served.list_down = True  # the post-save list refresh fails; the saved row never lands
+            app.screen.query_one("#target-save").press()
+            await wait_until(pilot, lambda: isinstance(app.screen, NewSessionScreen), "the continuation")
+            screen = app.screen
+            await wait_until(pilot, lambda: screen._pending_select == "new-gear" and screen._pending_timer is not None,
+                             "the add-target watch")
+            app.push_screen(Screen())  # another screen covers the New session screen
+            await wait_until(pilot, lambda: app.screen is not screen, "the cover")
+            app.workspace()._notify_new_session_rows()  # held for the covered screen
+            await wait_until(pilot, lambda: screen._watch_copy_shown, "the watch to time out", timeout_s=8.0)
+            app.pop_screen()
+            await wait_until(pilot, lambda: app.screen is screen, "the New session screen again")
+            await pilot.pause()
+            assert screen._pending_select == "new-gear", "the saved id was dropped"
+            assert screen._watch_copy_shown, "the replayed notification erased the timeout's state"
+            assert "Could not load targets · r retry" in "\n".join(_screen_lines(app)), _screen_lines(app)
+    asyncio.run(check())
+
+
+def test_a_covered_new_session_screen_resumes_with_its_mark_on_the_moved_target(serve, wait_until):
+    """While the target form covers the New session screen the inventory changes and the selected target moves to
+    another index. On resume the screen re-derives its mark from the selected target, so the painted mark and the
+    selected target agree at the target's new position; a bare repaint would leave the mark on the old index."""
+
+    async def check():
+        served, url = serve(RevokingApp(revoke=True))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await _login_and_open(app, pilot, wait_until)
+            await wait_until(pilot, lambda: len(app.workspace().targets.rows) >= 8, "the inventory")
+            screen = app.screen
+            await pilot.press("down", "down")
+            await pilot.pause()
+            chosen, before = screen._sel_id, screen._sel
+            assert chosen and screen._matched_rows()[before].id == chosen, (chosen, before)
+            app.push_screen(TargetFormScreen(None))
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "the target form")
+            # A target whose id sorts before every other one: the list orders by id, so the chosen one moves down one.
+            served.targets["aaa-moved-in"] = {**_serve.TARGETS["normal"], "id": "aaa-moved-in", "name": "aaa-moved-in"}
+            app.workspace()._fetch_targets()
+            await wait_until(pilot, lambda: app.workspace().targets.row("aaa-moved-in") is not None, "the new row")
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: app.screen is screen, "the New session screen again")
+            await pilot.pause()
+            rows = screen._matched_rows()
+            assert screen._sel == before + 1 and rows[screen._sel].id == chosen, (screen._sel, before, chosen)
+            painted = str(screen.query_one("#target-rows").render()).splitlines()
+            marked = [line for line in painted if line.startswith("▸")]
+            assert marked and screen._row_line(rows[screen._sel]) in marked[0], (marked, chosen)
+    asyncio.run(check())

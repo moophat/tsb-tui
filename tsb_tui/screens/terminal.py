@@ -1195,10 +1195,13 @@ class TerminalScreen(Screen):
         a saved target from its add-target watch once it lands. The workspace's own row-change notification, no timer."""
         from .new_session import NewSessionScreen
 
+        # Only the active one repaints now; one another screen covers is marked and repaints when it is active again.
         for screen in self.app.screen_stack:
             if isinstance(screen, NewSessionScreen):
-                screen.notify_target_rows_changed()
-                break
+                if screen is self.app.screen:
+                    screen.notify_target_rows_changed()
+                else:
+                    screen.mark_rows_changed()
 
     def _sync_fleet_widgets(self) -> None:
         """Rebuild the rail and the sidebar from the models: the rebuild itself, run once per refresh by
