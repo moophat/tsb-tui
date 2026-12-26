@@ -81,11 +81,20 @@ def test_the_recordings_tab_lists_and_pages_as_tsb_says(serve, wait_until, scree
         async with app.run_test(size=(160, 45)) as pilot:
             screen = await open_tab(app, pilot, wait_until)
             view = screen.fleet_view
+            # The tab's rows are laid out a refresh after the page lands, so the list being loaded is not yet the rows:
+            # wait for the record row and the more row, and the tab's count, before reading them.
+            await wait_until(pilot, lambda: len([key for key in view.layout.rows if key[1] != MORE_ROW]) == 1
+                             and (GROUP_RECORDINGS, MORE_ROW) in view.layout.rows
+                             and "Recordings 1+" in screen_text(app),
+                             "the record row and the more row", timeout_s=OPEN_TIMEOUT_S)
             first = [key for key in view.layout.rows if key[1] != MORE_ROW]
             assert len(first) == 1 and (GROUP_RECORDINGS, MORE_ROW) in view.layout.rows
             assert "Recordings 1+" in screen_text(app)
             view.selected = (GROUP_RECORDINGS, MORE_ROW)
             view._relayout()
+            # The Enter must reach the tab, as opening a recording's does: wait until keys are routed to the view.
+            await wait_until(pilot, lambda: app.focused is view and view.selected == (GROUP_RECORDINGS, MORE_ROW),
+                             "the Recordings tab to hold the keys", timeout_s=OPEN_TIMEOUT_S)
             await pilot.press("enter")
             await wait_until(pilot, lambda: len(screen.recordings.records) == 2, "the second page")
             lists = [p for p in recording_requests(server) if p.startswith("/recordings?")]
