@@ -24,6 +24,11 @@ from tsb_tui.screens.replay_view import GoToDialog, InputConsentDialog
 
 LEADER = "ctrl+backslash"
 
+# The bound on a wait for the Recordings tab or the replay view to open: the login, the list and the view's open run
+# on the app's one event loop, which a loaded runner can hold for longer than wait_until's default 10 s. The waits key
+# on the state, so the bound only decides how late a real fault is reported (the suite's heavy opens use 20 to 40 s).
+OPEN_TIMEOUT_S = 30.0
+
 
 def ended_session(server, url: str) -> str:
     """A session of the fixture user's that has ended: the fleet lists it under Ended, and TSB serves its recording."""
@@ -45,7 +50,7 @@ async def open_tab(app, pilot, wait_until):
     screen = await fixture_login(app, pilot)
     await pilot.press(LEADER, "P")
     await wait_until(pilot, lambda: screen.view_open and screen.fleet_view.tab == TAB_RECORDINGS
-                     and screen.recordings.loaded, "the Recordings tab, loaded")
+                     and screen.recordings.loaded, "the Recordings tab, loaded", timeout_s=OPEN_TIMEOUT_S)
     await pilot.pause()
     return screen
 
@@ -55,8 +60,13 @@ async def open_recording(app, pilot, wait_until, recording_id: str):
     view = screen.fleet_view
     view.selected = (GROUP_RECORDINGS, recording_id)
     view._relayout()
+    # The Enter must reach the Recordings tab: a key sent before the view is the focused widget goes elsewhere, and the
+    # replay never opens. So wait until keys are routed to it (the app's focused widget, which the view's own has_focus
+    # can trail) with the row selected.
+    await wait_until(pilot, lambda: app.focused is view and view.selected == (GROUP_RECORDINGS, recording_id),
+                     "the Recordings tab to hold the keys", timeout_s=OPEN_TIMEOUT_S)
     await pilot.press("enter")
-    await wait_until(pilot, lambda: screen.replay_open, "the replay view")
+    await wait_until(pilot, lambda: screen.replay_open, "the replay view", timeout_s=OPEN_TIMEOUT_S)
     return screen
 
 
