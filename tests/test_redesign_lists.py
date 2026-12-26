@@ -507,8 +507,12 @@ def test_session_row_grammar_narrow_three_lines_wide_one_line(serve, wait_until,
             await open_here(app, pilot, wait_until, first, second)
             served.sessions[second]["state"] = "detached"
             screen.open_sidebar(pane="sessions")
-            await wait_until(pilot, lambda: "detached · yours" in "\n".join(_session_lines(screen)),
-                             "the row to say detached")
+            # Wait for the settled rows, not the first paint that says detached: the fleet's detached can land before
+            # this client's keyboard is known, and a row painted then says `nobody types`, a longer phrase the one-line
+            # grammar makes room for by cutting the name.
+            settled = ("1 sw-1", "2 sw-2", "● live · yours", "you type", "detached · yours")
+            await wait_until(pilot, lambda: all(part in "\n".join(_session_lines(screen)) for part in settled),
+                             "both rows to settle, the second detached")
             joined = "\n".join(_session_lines(screen))
             assert "1 sw-1" in joined, joined
             assert "2 sw-2" in joined, joined
