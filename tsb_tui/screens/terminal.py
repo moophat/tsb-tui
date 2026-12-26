@@ -916,6 +916,14 @@ class TerminalScreen(Screen):
         listed = [str(record.get("id", "")) for record in self.recordings.records]
         return display_id(recording_id, [recording_id, *listed], self.app.cfg["sessions.id_min_hex"])
 
+    def _relabel_open_replay(self) -> None:
+        """The open replay names its recording as the Recordings tab's rows do. An accepted list response that changed
+        the recordings listed can change that shortest unique prefix, so the label follows it before the title and
+        status refresh; an unchanged set gives the same label."""
+        view = self.replay_view
+        if self.replay_open and view is not None and view.record is not None:
+            view.id_label = self._recording_label(str(view.record.get("id", "")))
+
     def replay_session(self, session_id: str, *, origin: str | None) -> None:
         """`⏎ Replay` on an ended row (P29): a session's id is its recording's id, so ask TSB for that record first."""
         client, generation = self.app.client, self.app._login_gen
@@ -1087,6 +1095,7 @@ class TerminalScreen(Screen):
 
         def done(page: dict) -> None:
             if listing.apply(generation, query, cursor, page):
+                self._relabel_open_replay()
                 self._mark_fleet_dirty()
                 self.refresh_status()
 
