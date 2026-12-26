@@ -1092,3 +1092,40 @@ def test_a_covered_new_session_screen_repaints_only_when_it_is_active_again(serv
             await wait_until(pilot, lambda: painted, "the repaint on resume")
             assert all(painted), "it repainted only as the active screen"
     asyncio.run(check())
+
+
+def test_a_watch_timeout_while_covered_keeps_its_message_when_the_held_notification_replays(serve, wait_until):
+    """A targets notification held while the New session screen is covered replays on resume. When the add-target
+    watch timed out meanwhile and the saved target is still missing, the timeout's inventory-down message stays."""
+    from textual.screen import Screen
+
+    async def check():
+        served, url = serve(SaveThenDownApp())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await _login_and_open(app, pilot, wait_until)
+            await wait_until(pilot, lambda: len(app.workspace().targets.rows) >= 8, "the inventory")
+            await pilot.press(*"router.example")
+            await pilot.pause()
+            await pilot.press("enter")
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "the target form")
+            app.screen.set_own(False)  # a typed Id is a shared create
+            app.screen.query_one("#target-id").value = "new-gear"
+            served.list_down = True  # the post-save list refresh fails; the saved row never lands
+            app.screen.query_one("#target-save").press()
+            await wait_until(pilot, lambda: isinstance(app.screen, NewSessionScreen), "the continuation")
+            screen = app.screen
+            await wait_until(pilot, lambda: screen._pending_select == "new-gear" and screen._pending_timer is not None,
+                             "the add-target watch")
+            app.push_screen(Screen())  # another screen covers the New session screen
+            await wait_until(pilot, lambda: app.screen is not screen, "the cover")
+            app.workspace()._notify_new_session_rows()  # held for the covered screen
+            await wait_until(pilot, lambda: screen._watch_copy_shown, "the watch to time out", timeout_s=8.0)
+            app.pop_screen()
+            await wait_until(pilot, lambda: app.screen is screen, "the New session screen again")
+            await pilot.pause()
+            assert screen._pending_select == "new-gear", "the saved id was dropped"
+            assert screen._watch_copy_shown, "the replayed notification erased the timeout's state"
+            assert "Could not load targets · r retry" in "\n".join(_screen_lines(app)), _screen_lines(app)
+    asyncio.run(check())
+

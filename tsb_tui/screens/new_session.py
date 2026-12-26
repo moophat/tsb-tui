@@ -658,7 +658,11 @@ class NewSessionScreen(Screen):
             # reply repaints nothing and is never an error.
             return
         self._apply_pending_select()
-        self._clear_watch_copy()
+        if not self._pending_select:
+            # The saved row has landed (or none is watched): the watch's inventory-down message goes. While the saved
+            # target is still missing, a timeout's message stays, even when this notification was held while the screen
+            # was covered and replays on resume after that timeout.
+            self._clear_watch_copy()
         self._rederive_mark()  # the mark follows the entity through the changed rows, so Enter acts on the marked row
         self._paint_rows()
         self._show_type()
