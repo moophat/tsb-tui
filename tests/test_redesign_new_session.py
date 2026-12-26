@@ -1129,3 +1129,35 @@ def test_a_watch_timeout_while_covered_keeps_its_message_when_the_held_notificat
             assert "Could not load targets · r retry" in "\n".join(_screen_lines(app)), _screen_lines(app)
     asyncio.run(check())
 
+
+def test_a_covered_new_session_screen_resumes_with_its_mark_on_the_moved_target(serve, wait_until):
+    """While the target form covers the New session screen the inventory changes and the selected target moves to
+    another index. On resume the screen re-derives its mark from the selected target, so the painted mark and the
+    selected target agree at the target's new position; a bare repaint would leave the mark on the old index."""
+
+    async def check():
+        served, url = serve(RevokingApp(revoke=True))
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await _login_and_open(app, pilot, wait_until)
+            await wait_until(pilot, lambda: len(app.workspace().targets.rows) >= 8, "the inventory")
+            screen = app.screen
+            await pilot.press("down", "down")
+            await pilot.pause()
+            chosen, before = screen._sel_id, screen._sel
+            assert chosen and screen._matched_rows()[before].id == chosen, (chosen, before)
+            app.push_screen(TargetFormScreen(None))
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen), "the target form")
+            # A target whose id sorts before every other one: the list orders by id, so the chosen one moves down one.
+            served.targets["aaa-moved-in"] = {**_serve.TARGETS["normal"], "id": "aaa-moved-in", "name": "aaa-moved-in"}
+            app.workspace()._fetch_targets()
+            await wait_until(pilot, lambda: app.workspace().targets.row("aaa-moved-in") is not None, "the new row")
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: app.screen is screen, "the New session screen again")
+            await pilot.pause()
+            rows = screen._matched_rows()
+            assert screen._sel == before + 1 and rows[screen._sel].id == chosen, (screen._sel, before, chosen)
+            painted = str(screen.query_one("#target-rows").render()).splitlines()
+            marked = [line for line in painted if line.startswith("▸")]
+            assert marked and screen._row_line(rows[screen._sel]) in marked[0], (marked, chosen)
+    asyncio.run(check())
