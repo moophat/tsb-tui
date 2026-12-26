@@ -672,3 +672,38 @@ def test_the_view_offers_its_rows_range_when_rows_pan_with_the_columns(serve, wa
             target = view.keys_target()
             assert target.note_if_room == f"rows {span.row_first}-{span.row_last} of {span.rows}", target
     asyncio.run(check())
+
+
+def test_a_list_answer_that_changes_the_set_relabels_the_open_replay(serve, wait_until, screen_text, monkeypatch):
+    """The open replay names its recording as the Recordings tab's rows do, and follows them: a list answer that lands
+    after the replay opened and changes the recordings listed changes the shortest unique prefix, and the frame title
+    and the status row take the new form; an answer that leaves the set as it was leaves the label as it was."""
+    from tsb_tui.model.fleet import display_id
+
+    async def check():
+        _, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await open_recording(app, pilot, wait_until, "fixture-recording")
+            replay = screen.replay_view
+            await wait_until(pilot, lambda: replay.player.at_end, "the end")
+            min_hex = app.cfg["sessions.id_min_hex"]
+            listed = [str(r.get("id")) for r in screen.recordings.records]
+            assert "fixture-no-initial-size" in listed, listed  # shares the prefix `fixture-`
+            assert replay.id_label == display_id("fixture-recording", listed, min_hex)
+            alone = [r for r in screen.recordings.records if str(r.get("id")) == "fixture-recording"]
+            answers: list[dict] = []
+            monkeypatch.setattr(app.client, "list_recordings",
+                                lambda **kwargs: (answers.append(kwargs), {"recordings": alone, "next_cursor": None})[1])
+            screen._fetch_recordings("")  # a query answered after the replay opened, listing the recording alone
+            await wait_until(pilot, lambda: len(answers) == 1 and len(screen.recordings.records) == 1, "the new list")
+            after = display_id("fixture-recording", ["fixture-recording"], min_hex)
+            assert after != display_id("fixture-recording", listed, min_hex)
+            await wait_until(pilot, lambda: replay.id_label == after, "the label to follow the list")
+            text = screen_text(app)
+            assert f"Replay · fixture target · {after}" in text, text
+            assert f"keys → replay · fixture target · {after} · " in text, text
+            screen._fetch_recordings("")  # the same set again: the label stays
+            await wait_until(pilot, lambda: len(answers) == 2 and not screen.recordings.loading, "the same list again")
+            assert replay.id_label == after
+    asyncio.run(check())
