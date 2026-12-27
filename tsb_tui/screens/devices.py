@@ -56,6 +56,10 @@ class ConfirmRevokeScreen(ModalScreen[bool]):
         self.dismiss(False)
 
 
+# Timestamps and the status are fixed-width text: their columns do not wait on a measurement of the rows.
+_FIXED_COLUMNS = (("Registered", 20), ("Last used", 20), ("Status", 40))
+
+
 class DevicesScreen(Screen):
     """The principal's own devices."""
 
@@ -90,11 +94,9 @@ class DevicesScreen(Screen):
 
     def on_mount(self) -> None:
         table = self.query_one("#devices-table", DataTable)
-        # Timestamps and the status are fixed-width text: their columns do not wait on a measurement of the rows.
         table.add_column("Name")
-        table.add_column("Registered", width=20)
-        table.add_column("Last used", width=20)
-        table.add_column("Status", width=40)
+        for heading, width in _FIXED_COLUMNS:
+            table.add_column(heading, width=width)
         table.focus()
         self.action_refresh()
 
@@ -106,15 +108,21 @@ class DevicesScreen(Screen):
         if not self.is_attached:
             return
         table = self.query_one("#devices-table", DataTable)
-        table.clear()
+        names = [Text(as_text(device.get("device_name"))) for device in devices]
+        # DataTable's automatic widths wait for Idle; size the rebuilt Name column now so a paint before Idle cannot
+        # draw a name cut to the column's earlier width and keep it cut.
+        table.clear(columns=True)
+        table.add_column("Name", width=max([len("Name"), *(name.cell_len for name in names)]))
+        for heading, width in _FIXED_COLUMNS:
+            table.add_column(heading, width=width)
         self._devices = list(devices)
-        for device in devices:
+        for device, name in zip(devices, names, strict=True):
             status = "active"
             if device.get("revoked_at"):
                 status = f"revoked {device['revoked_at']}"
                 if device.get("revoke_reason"):
                     status += f" ({device['revoke_reason']})"
-            table.add_row(Text(as_text(device.get("device_name"))), Text(as_text(device.get("registered_at"))),
+            table.add_row(name, Text(as_text(device.get("registered_at"))),
                           Text(as_text(device.get("last_used_at"))), Text(as_text(status)))
         self.loaded = True
 

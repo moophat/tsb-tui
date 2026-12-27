@@ -781,7 +781,12 @@ def test_an_empty_click_label_is_refused_and_clicks_nothing(serve, tmp_path) -> 
     it could not see. The screen here is unchanged and nothing was clicked."""
 
     async def check() -> None:
-        _app, url = serve()
+        served, url = serve()
+        # The fixture's alert stream raises an alert and clears it again at every open, and the TUI reopens a stream
+        # that ended (500 ms, 1 s, 2 s ... after the first), so the rail's `Alerts` count blinks 1 then 0 at its own
+        # times: no moment is settled for two snapshots to sit in. This test is about a click that does nothing, so
+        # the stream is open and silent and the whole screen is compared as it is.
+        served.alerts_body = b": keepalive\n\n"
         sid = make_session(url, _serve.USER)
         async with Rig(url, tmp_path=tmp_path, profile="harness") as rig:
             await rig.login()

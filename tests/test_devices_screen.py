@@ -44,6 +44,32 @@ def test_the_list_shows_name_registered_last_used_and_revoked(serve, wait_until,
     asyncio.run(check())
 
 
+def test_a_listed_name_is_drawn_whole_before_idle(serve, wait_until, monkeypatch) -> None:
+    """DataTable measures an automatic column only on its idle pass, and caches a cell as it first draws it. A list that
+    lands must size the Name column itself: a paint before that pass draws the whole name, and the pass keeps it whole."""
+    from textual import events
+
+    async def check() -> None:
+        serve_app, url = serve(VaultServe())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(140, 40)) as pilot:
+            screen = await _open(app, pilot, wait_until)
+            table = screen.query_one("#devices-table", DataTable)
+            await pilot.pause()   # the empty list's idle pass has run: the Name column is its heading's width
+            serve_app.register_device(_serve.USER, DEVICE_A, "work laptop")
+            # Deliver the real client's answer synchronously at the refresh: no await from action_refresh through the
+            # paint below, so no idle pass can come between the rows and the first draw of them.
+            devices = await asyncio.to_thread(app.client.devices)
+            monkeypatch.setattr(app, "call_api", lambda _fn, *, on_done, on_error: on_done(devices))
+            screen.action_refresh()
+            assert screen.loaded
+            assert "work laptop" in table.render_line(1).text, "the name is cut to the column's earlier width"
+            await table._on_idle(events.Idle())
+            assert "work laptop" in table.render_line(1).text, "the idle pass kept a cut name"
+
+    asyncio.run(check())
+
+
 def test_revoke_asks_once_and_says_what_it_does_not_stop(serve, wait_until, screen_text) -> None:
     async def check() -> None:
         serve_app, url = serve(VaultServe())
