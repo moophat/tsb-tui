@@ -1,5 +1,7 @@
 """Device-login pilot helpers. Answers exist only in memory."""
+import json
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from stub_server import DeviceLoginApp, StubServer
 from textual.widgets import Input
@@ -7,6 +9,30 @@ from workspace_support import fixture_login
 
 from tsb_tui.app import TsbTuiApp
 from tsb_tui.screens.new_session import NewSessionScreen
+
+SHAPE_FIXTURE = Path(__file__).resolve().parents[1] / "contract" / "fixtures" / "C2" / "ws-frames-shape-device-login.json"
+
+
+def shape_frames(t, **fields):
+    """The valid `t` frames of the pinned contract's C2/ws-frames-shape-device-login whose `fields` hold these values."""
+    instances = json.loads(SHAPE_FIXTURE.read_text(encoding="utf-8"))["case"]["instances"]
+    return [instance["doc"] for instance in instances if instance["valid"] and instance["doc"]["t"] == t
+            and all(instance["doc"].get(key) == value for key, value in fields.items())]
+
+
+def record_answers(monkeypatch):
+    """Every `device_login_answer` the pane sends, as (prompt_id, how many answers), by wrapping the pinned client's call."""
+    from tsb_contract_client import AsyncDeviceLogin
+
+    sent = []
+    real_answer = AsyncDeviceLogin.answer
+
+    async def recording_answer(self, prompt_id, answers):
+        sent.append((prompt_id, len(answers)))
+        await real_answer(self, prompt_id, answers)
+
+    monkeypatch.setattr(AsyncDeviceLogin, "answer", recording_answer)
+    return sent
 
 
 def password(prompt_id=1, attempt=1):

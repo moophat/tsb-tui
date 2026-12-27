@@ -1,13 +1,23 @@
 """The pane's SSH login, exercised over the pinned client's real socket."""
 import asyncio
+import hashlib
 import logging
 import secrets
 import threading
 
 import device_login_support
 import pytest
-from device_login_support import answer, code, opened, pane_for, password, start
-from stub_server import DeviceLoginApp
+from device_login_support import (
+    answer,
+    code,
+    opened,
+    pane_for,
+    password,
+    record_answers,
+    shape_frames,
+    start,
+)
+from stub_server import HOSTKEY, DeviceLoginApp
 from textual.widgets import Input
 
 
@@ -158,6 +168,106 @@ def _unknown(wait_until, monkeypatch, **kwargs):
             assert stub.login_frames[0]["t"] == "device_login_cancel"
             assert "too old" in str(pane.query_one("#device-status").render())
             assert not pane.query_one("#device-accept").display
+    asyncio.run(check())
+
+
+def test_a_first_use_key_offers_accept_and_refuse_and_refuse_answers_it(wait_until, monkeypatch):
+    """The first-use key is shown in TSB's own words, its fingerprint with them, with Accept and Refuse; Refuse sends the
+    refusal and the login ends."""
+    async def check():
+        _use_list_stub(monkeypatch)
+        async with opened(wait_until, hostkey=True) as (_, pilot, _, dialog, stub):
+            pane = await start(dialog, pilot, wait_until)
+            await wait_until(pilot, lambda: pane.query_one("#device-accept").display
+                             and pane.query_one("#device-refuse").display, "Accept and Refuse", 30.0)
+            shown = str(pane.query_one("#device-hostkey").render())
+            assert HOSTKEY["fingerprint"] in shown and "Check it out of band" in shown
+            pane.query_one("#device-refuse").press()
+            await wait_until(pilot, lambda: bool(stub.login_frames), "the refusal")
+            assert stub.login_frames == [{"t": "device_login_hostkey_answer", "v": 1, "accept": False}]
+            await wait_until(pilot, lambda: pane.ended, "the login to end")
+    asyncio.run(check())
+
+
+def test_a_banner_is_shown_and_never_answered(wait_until, monkeypatch):
+    """A `banner` round is display-only: its text is shown as device text, and the first answer goes to the round after
+    it."""
+    (banner,) = shape_frames("device_login_prompt", method="banner")
+    sent = record_answers(monkeypatch)
+
+    async def check():
+        _use_list_stub(monkeypatch)
+        async with opened(wait_until, rounds=[banner, password()]) as (_, pilot, _, dialog, stub):
+            pane = await start(dialog, pilot, wait_until)
+            await wait_until(pilot, lambda: str(pane.query_one("#device-banner").render()) == banner["text"],
+                             "the banner", 30.0)
+            assert pane.query_one("#device-text").display
+            assert sent == [], "the banner was answered"
+            await answer(pane, pilot, wait_until)
+            await wait_until(pilot, lambda: bool(stub.login_frames), "the answer")
+            assert sent == [(1, 1)]
+            assert [(frame["t"], frame["prompt_id"]) for frame in stub.login_frames] == [("device_login_answer", 1)]
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("round_", [frame for frame in shape_frames("device_login_prompt", method="keyboard-interactive")
+                                    if frame["prompts"]], ids=lambda frame: f"prompt_id-{frame['prompt_id']}")
+def test_a_round_with_prompts_shows_each_prompt_and_answers_each_in_order(wait_until, round_, monkeypatch):
+    """One box per prompt under its text, masked when `echo` is false, and one answer per prompt in their order under the
+    round's `prompt_id`; a prompt with empty text is answered as any other."""
+    async def check():
+        _use_list_stub(monkeypatch)
+        async with opened(wait_until, rounds=[round_]) as (_, pilot, _, dialog, stub):
+            pane = await start(dialog, pilot, wait_until)
+            await wait_until(pilot, lambda: len(pane.query(".device-answer")) == len(round_["prompts"]), "the boxes")
+            assert [str(label.render()) for label in pane.query(".device-label")] == [p["text"] for p in round_["prompts"]]
+            boxes = list(pane.query(".device-answer").results(Input))
+            assert [box.password for box in boxes] == [not p["echo"] for p in round_["prompts"]]
+            values = [secrets.token_urlsafe(8 + index) for index in range(len(boxes))]
+            for box, value in zip(boxes, values, strict=True):
+                box.value = value
+            await pane.send_answers()
+            await wait_until(pilot, lambda: bool(stub.login_frames), "the answers")
+            assert stub.login_frames[0]["prompt_id"] == round_["prompt_id"]
+            assert stub.login_frames[0]["answer_digests"] == [hashlib.sha256(value.encode()).hexdigest()
+                                                              for value in values]
+    asyncio.run(check())
+
+
+def test_a_round_with_no_prompts_is_shown_and_never_answered(wait_until, monkeypatch):
+    """A keyboard-interactive round with no prompts is display-only: its name and instruction are shown, with no box and
+    no Send, and nothing answers it (the worker does)."""
+    (round_,) = shape_frames("device_login_prompt", method="keyboard-interactive", prompts=[])
+    sent = record_answers(monkeypatch)
+
+    async def check():
+        _use_list_stub(monkeypatch)
+        async with opened(wait_until, rounds=[round_]) as (_, pilot, screen, dialog, stub):
+            stub.finish_gate.clear()   # the device holds its result: the round stays on screen
+            pane = await start(dialog, pilot, wait_until)
+            await wait_until(pilot, lambda: str(pane.query_one("#device-name").render()) == round_["name"]
+                             and str(pane.query_one("#device-instruction").render()) == round_["instruction"],
+                             "the round's name and instruction", 30.0)
+            assert not pane.query(".device-answer") and not pane.query_one("#device-send").display
+            slot = screen.front
+            stub.finish_gate.set()
+            await wait_until(pilot, lambda: slot.pump and slot.pump.state.dump_seen, "attached dump")
+            assert sent == [] and stub.login_frames == []
+    asyncio.run(check())
+
+
+def test_a_password_request_after_a_refusal_says_the_device_refused_the_answer(wait_until, monkeypatch):
+    """A `password` request at a higher `attempt` follows a refusal: the pane says so, as it does for a code round."""
+    (again,) = shape_frames("device_login_prompt", method="password")
+
+    async def check():
+        _use_list_stub(monkeypatch)
+        async with opened(wait_until, rounds=[password(), again]) as (_, pilot, _, dialog, _):
+            pane = await start(dialog, pilot, wait_until)
+            await answer(pane, pilot, wait_until)
+            await wait_until(pilot, lambda: pane.prompt and pane.prompt.get("prompt_id") == again["prompt_id"],
+                             "the second password request")
+            assert "The device refused the answer." in str(pane.query_one("#device-status").render())
     asyncio.run(check())
 
 
