@@ -175,7 +175,9 @@ def test_first_attach_4017_goes_to_login_without_an_end_view_on_the_workspace(mo
                 assert screen._deferred_end_slot is None, "no end dialog parked on the torn-down workspace"
                 assert not any(isinstance(s, EndedScreen) for s in app.get_screen_stack())
                 assert slot.leaving, "the never-attached slot must be marked leaving"
-                msgs = _notification_messages(app)
+                # `App.notify` posts the notice as a message, before the switch to Login, and it lands when the app
+                # handles that message: the login screen can be up first, so the test waits for the notice itself.
+                msgs = await _wait_for_notification(app, pilot, "login ended")
                 assert sum("login ended" in m.lower() for m in msgs) == 1, msgs
                 assert isinstance(app.screen, LoginScreen)
 
