@@ -99,6 +99,7 @@ def test_a_password_round_shows_tsbs_own_label_outside_the_frame(wait_until, mon
         async with opened(wait_until) as (_, pilot, _, dialog, _):
             pane = await start(dialog, pilot, wait_until)
             assert str(pane.query_one("#own-password-label").render()) == "Password:"
+            assert pane.query_one("#own-password-label").display, "TSB's own password label is hidden"
             assert not pane.query_one("#device-text").query("#own-password-label")
     asyncio.run(check())
 
@@ -181,6 +182,7 @@ def test_a_first_use_key_offers_accept_and_refuse_and_refuse_answers_it(wait_unt
             await wait_until(pilot, lambda: pane.query_one("#device-accept").display
                              and pane.query_one("#device-refuse").display, "Accept and Refuse", 30.0)
             shown = str(pane.query_one("#device-hostkey").render())
+            assert pane.query_one("#device-hostkey").display, "the key and TSB's words about it are hidden"
             assert HOSTKEY["fingerprint"] in shown and "Check it out of band" in shown
             pane.query_one("#device-refuse").press()
             await wait_until(pilot, lambda: bool(stub.login_frames), "the refusal")
@@ -221,6 +223,7 @@ def test_a_round_with_prompts_shows_each_prompt_and_answers_each_in_order(wait_u
             pane = await start(dialog, pilot, wait_until)
             await wait_until(pilot, lambda: len(pane.query(".device-answer")) == len(round_["prompts"]), "the boxes")
             assert [str(label.render()) for label in pane.query(".device-label")] == [p["text"] for p in round_["prompts"]]
+            assert pane.query_one("#device-text").display, "the round's prompts are hidden"
             boxes = list(pane.query(".device-answer").results(Input))
             assert [box.password for box in boxes] == [not p["echo"] for p in round_["prompts"]]
             values = [secrets.token_urlsafe(8 + index) for index in range(len(boxes))]
@@ -248,6 +251,7 @@ def test_a_round_with_no_prompts_is_shown_and_never_answered(wait_until, monkeyp
             await wait_until(pilot, lambda: str(pane.query_one("#device-name").render()) == round_["name"]
                              and str(pane.query_one("#device-instruction").render()) == round_["instruction"],
                              "the round's name and instruction", 30.0)
+            assert pane.query_one("#device-text").display, "the display-only round's name and instruction are hidden"
             assert not pane.query(".device-answer") and not pane.query_one("#device-send").display
             slot = screen.front
             stub.finish_gate.set()
