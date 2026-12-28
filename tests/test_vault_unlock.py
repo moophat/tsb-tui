@@ -193,9 +193,12 @@ def test_an_org_credential_whose_administrator_holds_no_unlock_asks_no_passphras
                              and bool(app.screen.query("#create-button")), "the dialog")
             dialog = app.screen
             dialog.query_one("#create-button", Button).press()
-            await wait_until(pilot, lambda: "administrator holds no unlock" in flat(screen_text(app)), "the core message")
+            # The TUI's notice and the core's message are set together but can paint on different frames: wait for
+            # both, never for one and then read the other.
+            await wait_until(pilot, lambda: "administrator holds no unlock" in flat(screen_text(app))
+                             and "your passphrase cannot help" in flat(screen_text(app)).lower(),
+                             "the core message and the TUI's notice")
             assert app.screen is dialog and not isinstance(app.screen, PassphraseScreen)
-            assert "your passphrase cannot help" in flat(screen_text(app)).lower()
             assert serve_app.unlock_bodies == [] and not serve_app.calls("GET", "/vault/salt")
 
     asyncio.run(check())
