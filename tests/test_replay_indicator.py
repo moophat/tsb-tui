@@ -255,6 +255,10 @@ def test_in_pan_the_indicator_stays(serve, wait_until, monkeypatch):
             await settled(pilot)
             status = screen.status.text
             assert status.startswith("keys → pan") and WITHHELD in status and WITHHELD not in view.transport.text, status
+            assert view.keys_target().replay, "the replay's pan target carries the replay flag"
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: not view.pan_mode, "pan done")
+            assert view.keys_target().replay, "the replay's own target carries the replay flag"
 
     asyncio.run(check())
 

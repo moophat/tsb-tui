@@ -440,7 +440,7 @@ class ReplayView(Widget):
             return KeysTarget("pan", (Hint("←", "Left", click + "pan_left"), Hint("→", "Right", click + "pan_right"),
                                       Hint("↑", "Up", click + "pan_up"), Hint("↓", "Down", click + "pan_down"),
                                       Hint("Esc", "Done", click + "pan_done")), self.status_note(), self.rows_note(),
-                              indicator, indicator_action)
+                              indicator, indicator_action, replay=True)
         hints: list[Hint] = []
         if player is not None and player.failure is None:
             hints.append(Hint("Space", "Pause" if player.playing else "Play", click + "replay_play"))
@@ -463,7 +463,7 @@ class ReplayView(Widget):
         hints.append(Hint("Esc", "Back", click + "replay_close"))
         stop = player is not None and (player.failure is not None or (player.notice is not None and player.notice.back))
         return KeysTarget("replay", tuple(hints), self.status_note(), self.rows_note(), indicator, indicator_action,
-                          "replay_close" if width < 120 and not stop else "")
+                          "replay_close" if width < 120 and not stop else "", replay=True)
 
     # -- keys --
 

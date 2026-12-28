@@ -137,6 +137,9 @@ class KeysTarget:
     # The action of a hint shown only when it fits, and the first to leave a narrow row (the replay's `Esc Back` when
     # it is not the way on from a stop: the 12-28 ruling on #228).
     first_to_leave: str = ""
+    # The replay view's own targets, its `replay` and its `pan`: either takes the row as the replay in front, so the row
+    # of a session behind it that ended or is reattaching does not replace it. The live view's pan has none.
+    replay: bool = False
 
 
 @dataclass(frozen=True)
@@ -546,7 +549,8 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     compact = is_compact(inputs.chrome, width)
     # The replay view in front takes the row: the session behind it, ended or reattaching, is not what it shows, and
     # Esc there goes back, so the session's own over or reattach row would name keys the view does not take.
-    replay_in_front = inputs.target is not None and inputs.target.name == "replay" and not inputs.input_notice
+    replay_in_front = (inputs.target is not None and (inputs.target.name == "replay" or inputs.target.replay)
+                       and not inputs.input_notice)
     special = None if replay_in_front else _special(inputs)
     left = special[0] if special is not None else _left(inputs, compact, keys_only)
     if inputs.input_notice:

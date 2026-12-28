@@ -537,6 +537,34 @@ def test_the_replay_row_is_the_replays_even_when_the_session_behind_it_ended_or_
         assert "New session here" not in row and "stops" not in row and "reattaching" not in row, (behind, row)
 
 
+PAN_HINTS = (Hint("←", "Left", "replay:pan_left"), Hint("→", "Right", "replay:pan_right"),
+             Hint("↑", "Up", "replay:pan_up"), Hint("↓", "Down", "replay:pan_down"), Hint("Esc", "Done", "replay:pan_done"))
+def _behind(kind: str) -> dict:
+    from tsb_tui.widgets.status_row import EndedStatus, ReattachStatus
+
+    if kind == "ended":
+        return {"ended": EndedStatus("✕ ended · rtr-core-01 · killed", False,
+                                     (Hint("n", "New session here", "new_session_here"),))}
+    return {"reattach": ReattachStatus(2, 3.0, "the connection dropped")}
+
+
+@pytest.mark.parametrize("behind", ["ended", "reattaching"])
+def test_the_replays_pan_takes_the_row_and_keeps_the_moved_words_over_a_session_that_ended_or_reattaches(behind):
+    """The 23:5x ruling on #243, (a): the replay's pan target carries the replay flag, so below the width its moved
+    words stay on the status row over a session behind it that ended or is reattaching, as its `replay` target's do."""
+    target = KeysTarget("pan", PAN_HINTS, "", indicator="input withheld", replay=True)
+    row = _text(None, 40, target=target, **_behind(behind))
+    assert row.startswith(("keys → pan · input withheld", "input withheld")), row
+    assert "New session here" not in row and "reattaching" not in row and "stops" not in row, row
+
+
+def test_the_live_pan_over_an_ended_session_still_shows_the_special_row():
+    """A pin: the live terminal's pan target carries no replay flag, and the ended session's row is its, as today."""
+    target = KeysTarget("pan", PAN_HINTS)
+    row = _text(None, 80, target=target, **_behind("ended"))
+    assert row.startswith("✕ ended · rtr-core-01 · killed") and "New session here" in row, row
+
+
 @pytest.mark.parametrize("width", [24, 22, 20])
 def test_on_a_very_narrow_stop_the_replays_words_go_before_esc_back_and_the_menu(width):
     """Ruling (a) of 12-24 15:45: a stop keeps Esc Back at every width, and the Menu goes last. Below 24 columns the
