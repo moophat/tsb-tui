@@ -37,10 +37,13 @@ from ..theme import role_colours
 from ..widgets.canvas import Canvas
 from ..widgets.status_row import Hint, KeysTarget
 from ..widgets.transport_row import (
+    NARROW,
     TransportRow,
     TransportState,
     end_text,
     transport_pieces,
+    withheld_moves,
+    withheld_words,
 )
 from .chrome_dialogs import _Dialog
 from .prompts import Choice
@@ -142,6 +145,7 @@ class ReplayView(Widget):
         self.origin: str | None = None
         self.permissions: frozenset[str] = frozenset()
         self.pan_mode = False
+        self._moved_last = ""  # the withheld-input words the status row carries (#228), "" while the transport row does
         self._tape: list[str] = []
         self._client: Any = None
         self._generation: int | None = None
@@ -331,13 +335,35 @@ class ReplayView(Widget):
             scanning=player.scanning, idle=player.idle, idle_cap_s=player.idle_cap_s, end_text=end_text(record),
             gap_stamps=tuple(frame.stamp_us for frame in player.history.gaps.values()))
 
+    def _transport_width(self) -> int:
+        """The cells the transport row is drawn in: its own width inside the frame, never the canvas or the window."""
+        return max(self.transport.size.width or self.size.width, 20)
+
+    def moved_indicator(self, state: TransportState | None = None) -> str:
+        """The withheld-input words the status row carries because the transport row cannot hold them whole (#228,
+        option (c)), or "" when they stay in the transport row or there are none: one place at a time."""
+        state = self.transport_state() if state is None else state
+        if state is None:
+            return ""
+        window = self.app.size.width
+        if not withheld_moves(state, self._transport_width(), window_width=window):
+            return ""
+        return withheld_words(state, window <= NARROW) or ""
+
     def _draw_transport(self) -> None:
         state = self.transport_state()
         if state is None:
             return
-        width = max(self.transport.size.width or self.size.width, 20)
-        self.transport.show(transport_pieces(state, width, window_width=self.app.size.width,
-                                             glyph_set=glyphs.check(self.app.cfg["glyphs.set"])))
+        moved = self.moved_indicator(state)
+        self.transport.show(transport_pieces(state, self._transport_width(), window_width=self.app.size.width,
+                                             glyph_set=glyphs.check(self.app.cfg["glyphs.set"]),
+                                             input_elsewhere=bool(moved)))
+        if moved != self._moved_last:
+            # The indicator changed rows: the status row redraws with it (on a resize the view's own refresh may not).
+            self._moved_last = moved
+            screen = self.screen if self.is_mounted else None
+            if screen is not None and hasattr(screen, "refresh_status"):
+                screen.refresh_status()
 
     def on_resize(self, event: events.Resize) -> None:
         if self.player is not None:
@@ -392,7 +418,11 @@ class ReplayView(Widget):
                  ended_words(record)]
         note = " · ".join(part for part in parts if part)
         if self.canvas is not None and self.canvas.size.width > 0:
-            label = self.canvas.view_range.label
+            view = self.canvas.view_range
+            label = view.label
+            if not label and (view.row_first != 1 or view.row_last != view.rows):
+                # Only the rows pan: their range takes the cols range's place, by the same rule (§0 item 4, §3.6).
+                label = f"rows {view.row_first}-{view.row_last} of {view.rows}"
             if label:
                 note = f"{note} · {label}" if self.app.size.width > 80 else label
         return note
@@ -402,10 +432,15 @@ class ReplayView(Widget):
         width = self.app.size.width
         player = self.player
         click = REPLAY_HINT
+        # The withheld-input words, when the transport row cannot hold them, and their click: input's toggle, only
+        # with `recording.input` (§6.3, H1). Pan is the view's own mode, so they stay there too.
+        indicator = self.moved_indicator()
+        indicator_action = click + "replay_input" if indicator and "recording.input" in self.permissions else None
         if self.pan_mode:
             return KeysTarget("pan", (Hint("←", "Left", click + "pan_left"), Hint("→", "Right", click + "pan_right"),
                                       Hint("↑", "Up", click + "pan_up"), Hint("↓", "Down", click + "pan_down"),
-                                      Hint("Esc", "Done", click + "pan_done")), self.status_note(), self.rows_note())
+                                      Hint("Esc", "Done", click + "pan_done")), self.status_note(), self.rows_note(),
+                              indicator, indicator_action)
         hints: list[Hint] = []
         if player is not None and player.failure is None:
             hints.append(Hint("Space", "Pause" if player.playing else "Play", click + "replay_play"))
@@ -422,11 +457,13 @@ class ReplayView(Widget):
                 hints.append(Hint("i", "Hide input" if player.input_on else "Input", click + "replay_input"))
         if facts is not None and facts.panned:
             hints.append(Hint("v", "Pan", click + "replay_pan"))
-        # Esc Back shows from 120 columns, and at every width where it is the way on from a stop (§3.11; ruling (a)).
-        if width >= 120 or (player is not None and (player.failure is not None
-                                                    or (player.notice is not None and player.notice.back))):
-            hints.append(Hint("Esc", "Back", click + "replay_close"))
-        return KeysTarget("replay", tuple(hints), self.status_note(), self.rows_note())
+        # Esc Back shows from 120 columns and at every width where it is the way on from a stop, as before (§3.11; ruling
+        # (a)); below 120 columns it now shows whenever it fits, the first hint to leave a narrow row (the 12-28 ruling
+        # on #228, which moves §6.1's 120-column threshold).
+        hints.append(Hint("Esc", "Back", click + "replay_close"))
+        stop = player is not None and (player.failure is not None or (player.notice is not None and player.notice.back))
+        return KeysTarget("replay", tuple(hints), self.status_note(), self.rows_note(), indicator, indicator_action,
+                          "replay_close" if width < 120 and not stop else "")
 
     # -- keys --
 
@@ -613,7 +650,7 @@ class GoToDialog(_Dialog):
     GoToDialog Input { height: 1; border: none; padding: 0; width: 1fr; background: $background; }
     GoToDialog .field { height: 1; }
     GoToDialog .label { width: 8; }
-    GoToDialog .note { width: 40; }
+    GoToDialog .note { width: 40; margin-left: 1; }
     """
     BINDINGS: ClassVar[list[Binding]] = [Binding("escape", "close", "Close")]
     KEYS_NAME = "go to"

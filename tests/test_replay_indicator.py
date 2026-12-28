@@ -1,0 +1,231 @@
+"""The replay's withheld-input words below the width where the transport row holds them whole (tsb-tui #228, option
+(c), the designer's verdict and the 12-28 rulings): they move to the status row, after `keys → replay ·`, in the muted
+role, never cut; the transport row is laid out again without them. And the ruled LOWs of the same pass: `Esc Back`
+whenever it fits, the rows range when only the rows pan, and a blank cell between a Go to… well and its note.
+
+The view plays the replay states gallery's `fixture-states` recording (an 80x24 screen, input withheld), held just past
+its gap."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from test_replay_states_gallery import (
+    PAST_THE_GAP,
+    app_for,
+    hold_at,
+    open_states,
+    serve_states,
+)
+from textual.widgets import Input
+
+from tsb_tui.screens.replay_view import GoToDialog, InputConsentDialog
+from tsb_tui.widgets.status_row import INDICATOR
+
+WITHHELD = "input withheld"
+
+
+async def held(app, pilot, wait_until, *, paused: bool = False):
+    screen, view = await open_states(app, pilot, wait_until, play=True)
+    await wait_until(pilot, lambda: view.player.position == PAST_THE_GAP and view.player.playing,
+                     "playing, held past the gap")
+    if paused:
+        await pilot.press("space")
+        await wait_until(pilot, lambda: not view.player.playing, "paused")
+    await settled(pilot)
+    return screen, view
+
+
+async def settled(pilot) -> None:
+    for _ in range(4):
+        await pilot.pause()
+
+
+def rows(screen, view) -> tuple[str, str, int]:
+    return view.transport.text, screen.status.text, view.transport.size.width
+
+
+@pytest.mark.parametrize("paused", (False, True), ids=("playing", "paused"))
+@pytest.mark.parametrize("width", (40, 46, 47, 48))
+def test_the_withheld_words_are_whole_in_exactly_one_row(serve, wait_until, monkeypatch, width, paused):
+    """Either `input withheld` is whole in the transport row and the row is at most the cells it is drawn in, or it is
+    absent there and whole in the status row; the transport row never ends in `input`. With today's frame the row is
+    drawn in 8 cells fewer than the window, so the words move below a 48-column window (a drawn row under 40)."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (width, 24))
+        async with app.run_test(size=(width, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until, paused=paused)
+            transport, status, drawn = rows(screen, view)
+            assert not transport.rstrip().endswith("input"), transport
+            assert (WITHHELD in transport) != (WITHHELD in status), (transport, status)
+            if WITHHELD in transport:
+                assert len(transport) <= drawn, (transport, drawn)
+            assert (WITHHELD in status) == (width < 48), (width, transport, status)
+
+    asyncio.run(check())
+
+
+def test_a_press_of_space_never_moves_the_indicator(serve, wait_until, monkeypatch):
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (47, 24))
+        async with app.run_test(size=(47, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            before = WITHHELD in screen.status.text
+            await pilot.press("space")
+            await wait_until(pilot, lambda: not view.player.playing, "paused")
+            await settled(pilot)
+            assert (WITHHELD in screen.status.text) == before and (WITHHELD in view.transport.text) != before
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("width, expected", (
+    (40, "input withheld     Space Pause   F1 Menu"),
+    (46, "input withheld           Space Pause   F1 Menu"),
+))
+def test_below_the_width_the_status_row_starts_with_the_indicator(serve, wait_until, monkeypatch, width, expected):
+    """No `keys →…` fragment: `keys → replay ·` gives way whole; Space Pause and F1 Menu stay."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (width, 24))
+        async with app.run_test(size=(width, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            assert screen.status.text == expected
+            assert "keys →" not in screen.status.text
+            assert view.transport.text.startswith(" ▶ ×1   ") and WITHHELD not in view.transport.text
+
+    asyncio.run(check())
+
+
+def test_an_open_sidebar_moves_the_indicator_on_a_window_that_holds_it(serve, wait_until, monkeypatch):
+    """The move is measured in the cells the transport row is drawn in, never the window: at 70 columns the row holds
+    the words with the sidebar closed, and an open sidebar narrows it below 40 cells, so they move to the status row,
+    after `keys → replay ·`."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (70, 24))
+        async with app.run_test(size=(70, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            assert WITHHELD in view.transport.text and WITHHELD not in screen.status.text
+            screen.open_sidebar(focus=False)
+            await wait_until(pilot, lambda: view.transport.size.width < 40 and "keys → replay · input withheld"
+                             in screen.status.text, "the sidebar open, the words on the status row")
+            assert WITHHELD not in view.transport.text
+
+    asyncio.run(check())
+
+
+def test_the_moved_words_are_muted_and_click_to_input_only_with_the_permission(serve, wait_until, monkeypatch):
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (40, 24))
+        async with app.run_test(size=(40, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            status = screen.status
+            pieces = [p for p in status._line if p.text == WITHHELD]
+            assert len(pieces) == 1 and pieces[0].role == INDICATOR
+            assert status._styles[INDICATOR] == status._styles["muted"] != status._styles["warn"]
+            assert pieces[0].action == "replay:replay_input"
+            await pilot.click(type(status), offset=(2, 0))
+            await wait_until(pilot, lambda: isinstance(app.screen, InputConsentDialog), "the input dialog")
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: not isinstance(app.screen, InputConsentDialog), "the dialog closed")
+            view.permissions = frozenset()
+            view.changed()
+            await settled(pilot)
+            pieces = [p for p in status._line if p.text == WITHHELD]
+            assert len(pieces) == 1 and pieces[0].action is None
+            await pilot.click(type(status), offset=(2, 0))
+            await settled(pilot)
+            assert not isinstance(app.screen, InputConsentDialog)
+
+    asyncio.run(check())
+
+
+def test_in_pan_the_indicator_stays(serve, wait_until, monkeypatch):
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (40, 24))
+        async with app.run_test(size=(40, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            await pilot.press("v")
+            await wait_until(pilot, lambda: view.pan_mode, "pan mode")
+            await settled(pilot)
+            status = screen.status.text
+            assert status.startswith("keys → pan") and WITHHELD in status and WITHHELD not in view.transport.text, status
+
+    asyncio.run(check())
+
+
+def test_esc_back_shows_when_it_fits_below_120_columns(serve, wait_until, monkeypatch):
+    """The 12-28 ruling on #228: `Esc Back` shows whenever it fits, at 80 columns too."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (80, 24))
+        async with app.run_test(size=(80, 24)) as pilot:
+            screen, _ = await held(app, pilot, wait_until)
+            assert "Esc Back" in screen.status.text, screen.status.text
+
+    asyncio.run(check())
+
+
+def test_when_only_the_rows_pan_the_status_row_names_their_range(serve, wait_until, monkeypatch):
+    """A window wide enough for the recording's 80 columns but not its 24 rows: the rows range takes the cols range's
+    place in the note."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (160, 20))
+        async with app.run_test(size=(160, 20)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            range_ = view.canvas.view_range
+            assert range_.label == "" and range_.row_last < range_.rows, range_
+            assert f"rows 1-{range_.row_last} of 24" in screen.status.text, screen.status.text
+
+    asyncio.run(check())
+
+
+def test_a_go_to_well_and_its_note_are_a_cell_apart(serve, wait_until, monkeypatch):
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (160, 45))
+        async with app.run_test(size=(160, 45)) as pilot:
+            await held(app, pilot, wait_until)
+            await pilot.press("g")
+            await wait_until(pilot, lambda: isinstance(app.screen, GoToDialog), "Go to…")
+            await settled(pilot)
+            for field in ("#goto-time", "#goto-frame"):
+                well = app.screen.query_one(field, Input)
+                note = next(w for w in well.parent.children if "note" in w.classes)
+                assert note.region.x - well.region.right == 1, (field, well.region, note.region)
+
+    asyncio.run(check())

@@ -230,3 +230,29 @@ def test_a_failure_takes_the_transport_row(serve, wait_until, monkeypatch, size)
             await picture(app, pilot, "replay-failure", size)
 
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("play", (True, False), ids=("playing", "paused"))
+@pytest.mark.parametrize("size", ((40, 24), (46, 24)))
+def test_below_its_width_input_withheld_is_on_the_status_row(serve, wait_until, monkeypatch, size, play):
+    """tsb-tui #228, option (c): below the width where the transport row holds `input withheld` whole, the words lead
+    the status row, muted, and the transport row keeps its play state, speed, time and timeline."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, size)
+        async with app.run_test(size=size) as pilot:
+            screen, view = await open_states(app, pilot, wait_until, play=True)
+            await wait_until(pilot, lambda: view.player.position == PAST_THE_GAP and view.player.playing,
+                             "playing, held past the gap")
+            if not play:
+                await pilot.press("space")
+            head = " ▶ ×1   " if play else " ▮▮ ×1   "
+            await wait_until(pilot, lambda: view.transport.text.startswith(head)
+                             and screen.status.text.startswith("input withheld"), "drawn")
+            assert "input withheld" not in view.transport.text
+            await picture(app, pilot, "replay-playing" if play else "replay-paused", size)
+
+    asyncio.run(check())

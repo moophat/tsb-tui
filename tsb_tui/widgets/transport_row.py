@@ -97,9 +97,11 @@ def size_text(size: tuple[int, int]) -> str:
 
 
 def _fraction(stamp_us: int, start_us: int, end_us: int) -> float:
-    """Where a stamp falls on the timeline; a stamp outside the record's span sits at the nearer end (§3.5)."""
+    """Where a stamp falls on the timeline; a stamp outside the record's span sits at the nearer end (§3.5). A record
+    whose end is not after its start (0 s long) maps every stamp to its end: the head and every mark sit at the right,
+    as the ruled end state puts the head at the record's end."""
     if end_us <= start_us:
-        return 1.0 if stamp_us >= end_us else 0.0
+        return 1.0
     return min(1.0, max(0.0, (stamp_us - start_us) / (end_us - start_us)))
 
 
@@ -156,11 +158,44 @@ def _width(pieces: Sequence[Piece]) -> int:
     return sum(len(piece.text) for piece in pieces)
 
 
+def withheld_words(state: TransportState, narrow: bool) -> str | None:
+    """The words the row draws for withheld input (P17), in the form the window takes, or None when it draws none:
+    `input withheld · N frames`, `input withheld` at 80 columns or less (N3); `input withheld by TSB for this
+    recording`, `input withheld by TSB` at 80 columns or less (the 12-28 ruling on #228)."""
+    word = state.input_word
+    if word == "withheld_by_tsb":
+        return "input withheld by TSB" if narrow else "input withheld by TSB for this recording"
+    if word == "withheld":
+        if narrow:
+            return "input withheld"
+        noun = "frame" if state.withheld_count == 1 else "frames"
+        return f"input withheld · {R.group(state.withheld_count)} {noun}"
+    return None
+
+
+def withheld_moves(state: TransportState, width: int, *, window_width: int | None = None) -> bool:
+    """Whether the row's withheld-input words leave it for the status row (#228, option (c)): the row draws them, and
+    they do not fit whole in its tightest form, measured with the paused head `▮▮` in both play states so a press of
+    Space never moves them: one-space gaps, the speed gone, the timeline at its 10-cell floor. `width` is the cells the
+    row is drawn in. In the states that draw no input word (the end, loading, a seek, a failure's sentence) nothing
+    moves."""
+    window = width if window_width is None else window_width
+    narrow = window <= NARROW
+    words = withheld_words(state, narrow)
+    if words is None or state.notice is not None or state.going is not None or state.at_end or state.loading:
+        return False
+    paused = replace(state, playing=False)
+    head = _without_speed([_state_pieces(paused, True), [Piece(clock_text(paused.clock_us), "text", "goto")]])
+    row = [Piece(" "), *_fit(paused, width, head, [(9, Piece(words, "text_muted"))], True)]
+    return _width(row) > width
+
+
 def transport_pieces(state: TransportState, width: int, *, window_width: int | None = None,
-                     glyph_set: str = glyphs.UNICODE) -> list[Piece]:
+                     glyph_set: str = glyphs.UNICODE, input_elsewhere: bool = False) -> list[Piece]:
     """The row for a canvas `width` cells wide; `window_width` (the operator's window) decides the compact forms.
     `glyph_set` is the one the row is drawn in: a glyph that draws wider in it is laid out as drawn, so the row's fit and
-    its clicks count the cells shown."""
+    its clicks count the cells shown. `input_elsewhere` lays the row out without the withheld-input words, which the
+    status row then carries (`withheld_moves`)."""
     window = width if window_width is None else window_width
     narrow = window <= NARROW
     lead = [Piece(" ")]
@@ -192,13 +227,14 @@ def transport_pieces(state: TransportState, width: int, *, window_width: int | N
         notes = ([] if narrow else [f" · idle {silence} shortened to {state.idle_cap_s:g} s"]) + [
             f" · idle {silence} {arrow} {state.idle_cap_s:g} s", ""]
     for note in notes:
-        row = lead + _timed(state, width, window, narrow, clock_text(state.clock_us) + note)
+        row = lead + _timed(state, width, window, narrow, clock_text(state.clock_us) + note, input_elsewhere)
         if _width(row) <= width or not note:
             return row
     return row
 
 
-def _timed(state: TransportState, width: int, window: int, narrow: bool, time: str) -> list[Piece]:
+def _timed(state: TransportState, width: int, window: int, narrow: bool, time: str,
+           input_elsewhere: bool = False) -> list[Piece]:
     """The row's parts after the lead, while it plays, pauses or loads, with `time` as the time piece."""
     if state.loading is not None:
         a, b = state.loading
@@ -219,15 +255,8 @@ def _timed(state: TransportState, width: int, window: int, narrow: bool, time: s
     command = "input" if state.input_clickable else None
     if word == "on":
         tail.append((1, Piece("input on · audited", "steel", command)))
-    elif word in ("withheld", "withheld_by_tsb"):
-        if word == "withheld_by_tsb":
-            text = "input withheld by TSB for this recording"
-        elif narrow:
-            text = "input withheld"
-        else:
-            noun = "frame" if state.withheld_count == 1 else "frames"
-            text = f"input withheld · {R.group(state.withheld_count)} {noun}"
-        tail.append((9, Piece(text, "text_muted", command)))
+    elif word in ("withheld", "withheld_by_tsb") and not input_elsewhere:
+        tail.append((9, Piece(withheld_words(state, narrow) or "", "text_muted", command)))
     return _fit(state, width, head, tail, narrow)
 
 

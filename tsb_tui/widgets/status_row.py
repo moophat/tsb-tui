@@ -130,6 +130,13 @@ class KeysTarget:
     # Words that follow the note only when the row has room for them whole beside the hints that stay: they never
     # push a hint off the row and are never cut (the replay's `rows a-b of N`, design §3.6).
     note_if_room: str = ""
+    # The replay's withheld-input words when its transport row cannot hold them whole (#228, option (c)): they follow
+    # `keys → <name> ·` and come before the note, never cut and never dropped; `indicator_action` is their click.
+    indicator: str = ""
+    indicator_action: str | None = None
+    # The action of a hint shown only when it fits, and the first to leave a narrow row (the replay's `Esc Back` when
+    # it is not the way on from a stop: the 12-28 ruling on #228).
+    first_to_leave: str = ""
 
 
 @dataclass(frozen=True)
@@ -303,6 +310,7 @@ NO_SESSION = "no session open"
 
 
 Left = list[Piece] | list[Item]  # the words before the hints: fixed pieces, or items laid out by `_lay`
+INDICATOR = "indicator"  # the role of the replay's withheld-input words on the row: drawn muted, never cut
 
 
 def _left(inputs: StatusInputs, compact: bool, keys_only: bool = False) -> Left:
@@ -311,6 +319,12 @@ def _left(inputs: StatusInputs, compact: bool, keys_only: bool = False) -> Left:
         return [Piece(inputs.login_status, "text")]
     if inputs.target is not None and inputs.keys_indicator:
         note = f" · {inputs.target.note}" if inputs.target.note else ""
+        if inputs.target.indicator:
+            # `keys → replay · input withheld · <note>`: the note gives way first, cut with `…`, then `keys → replay ·`
+            # whole, and the indicator never (`_fit`).
+            return [Piece(f"keys → {inputs.target.name} · ", "keys"),
+                    Piece(inputs.target.indicator, INDICATOR, inputs.target.indicator_action),
+                    *([Piece(note, "keys")] if note else [])]
         return [Piece(f"keys → {inputs.target.name}{note}", "keys")]
     if state is None:
         if not inputs.session and not inputs.attaching:
@@ -499,6 +513,19 @@ def _fit(left: Left, hints: list[tuple[str, list[Piece]]], drop_order: list[str]
     if items:
         return _lay(left, width - hints_width()), hints
     left = list(left)
+    kept = next((i for i, piece in enumerate(left) if piece.role == INDICATOR), None)
+    if kept is not None:
+        # The words after the indicator give way first, cut with `…`; then the words before it, whole; never it.
+        while total() > width and len(left) > kept + 1:
+            last = left[-1]
+            room = len(last.text) - (total() - width)
+            if room >= len(" · ") + 2:
+                left[-1] = Piece(last.text[:room - 1] + "…", last.role, last.action)
+                break
+            left.pop()
+        if total() > width and kept > 0:
+            left = left[kept:]
+        return left, hints
     while total() > width and left:
         last = left[-1]
         room = len(last.text) - (total() - width)
@@ -565,6 +592,9 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     if special is not None or target is not None:
         # Hints drop from the right on the replay row too (the replay design's P4).
         drop_order = list(reversed(ordinary)) if protected_row or replay_row else ordinary
+        if target is not None and target.first_to_leave:
+            first = [name for name, parts in hints if action_of((name, parts)) == target.first_to_leave]
+            drop_order = first + [name for name in drop_order if name not in first]
     else:
         rank = {name: i for i, name in enumerate(inputs.hint_priority)}
         drop_order = sorted(ordinary, key=lambda n: rank.get(n, len(rank)), reverse=True)
@@ -673,6 +703,7 @@ class StatusRow(Widget):
         self._styles: dict[str, Style] = {
             "text": base,
             "muted": base + Style(color=roles["text_muted"]),
+            INDICATOR: base + Style(color=roles["text_muted"]),
             "hint_key": base + Style(color=roles["text_muted"], bold=True),
             "hint": base,
             "glyph": base + Style(color=accent),
