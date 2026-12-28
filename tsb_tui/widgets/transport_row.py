@@ -175,18 +175,19 @@ def withheld_words(state: TransportState, narrow: bool) -> str | None:
 
 def withheld_moves(state: TransportState, width: int, *, window_width: int | None = None) -> bool:
     """Whether the row's withheld-input words leave it for the status row (#228, option (c)): the row draws them, and
-    they do not fit whole in its tightest form, measured with the paused head `▮▮` in both play states so a press of
-    Space never moves them: one-space gaps, the speed gone, the timeline at its 10-cell floor. `width` is the cells the
-    row is drawn in. In the states that draw no input word (the end, loading, a seek, a failure's sentence) nothing
-    moves."""
+    they do not fit whole in its tightest form, measured with the paused head in both play states so a press of Space
+    never moves them: one-space gaps, the speed gone, the timeline at its 10-cell floor. The head is the window's own
+    form, as the row draws it: `▮▮` at 80 columns or less, `▮▮ paused` above (as wide as `▶ playing`; the 12-28 23:50
+    ruling, A). `width` is the cells the row is drawn in. In the states that draw no input word (the end, loading, a
+    seek, a failure's sentence) nothing moves."""
     window = width if window_width is None else window_width
     narrow = window <= NARROW
     words = withheld_words(state, narrow)
     if words is None or state.notice is not None or state.going is not None or state.at_end or state.loading:
         return False
     paused = replace(state, playing=False)
-    head = _without_speed([_state_pieces(paused, True), [Piece(clock_text(paused.clock_us), "text", "goto")]])
-    row = [Piece(" "), *_fit(paused, width, head, [(9, Piece(words, "text_muted"))], True)]
+    head = _without_speed([_state_pieces(paused, narrow), [Piece(clock_text(paused.clock_us), "text", "goto")]])
+    row = [Piece(" "), *_fit(paused, width, head, [(9, Piece(words, "text_muted"))], True)]  # the timeline at its floor
     return _width(row) > width
 
 

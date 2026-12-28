@@ -95,6 +95,21 @@ def test_input_withheld_by_tsb_moves_by_its_own_words():
     assert withheld_moves(tsb, 46, window_width=54)
 
 
+@pytest.mark.parametrize("word", ("withheld", "withheld_by_tsb"))
+def test_above_80_columns_the_move_is_measured_on_the_row_as_drawn(word):
+    """Above 80 columns the row draws `▶ playing` / `▮▮ paused` (9 cells), so the move is measured with that head, never
+    `▮▮` alone (the 23:50 ruling, A): at every drawn width either the words move or the row that keeps them is whole
+    within its cells, and Space never changes the answer."""
+    for drawn in range(40, 90):
+        moves = {playing: withheld_moves(state(input_word=word, playing=playing), drawn, window_width=160)
+                 for playing in (True, False)}
+        assert moves[True] == moves[False], (word, drawn)
+        if not moves[True]:
+            for playing in (True, False):
+                row = plain(transport_pieces(state(input_word=word, playing=playing), drawn, window_width=160))
+                assert len(row) <= drawn and row.endswith(("frames", "this recording")), (word, drawn, row)
+
+
 def test_a_zero_second_record_draws_its_marks_at_the_right():
     """A record whose end is not after its start maps every stamp to its end: at `■ end` the timeline is full and a gap's
     mark sits in its last cell."""

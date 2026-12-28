@@ -155,6 +155,35 @@ def test_above_80_columns_the_status_row_carries_the_words_the_transport_row_wou
     asyncio.run(check())
 
 
+@pytest.mark.parametrize("word, window, words", (
+    ("withheld", 102, "input withheld · 2 frames"),
+    ("withheld_by_tsb", 118, "input withheld by TSB for this recording"),
+))
+def test_above_80_columns_a_sidebar_narrowed_row_never_crops_the_words(serve, wait_until, monkeypatch, word, window,
+                                                                       words):
+    """Above 80 columns with the sidebar open the transport row is drawn in the cells between the 2-cell head's tightest
+    width and the drawn head's: the words are whole in exactly one row, never cropped (the 23:50 ruling, A)."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (window, 24))
+        async with app.run_test(size=(window, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            if word == "withheld_by_tsb":
+                monkeypatch.setattr(view.player, "input_word", lambda: "withheld_by_tsb")
+            screen.open_sidebar(focus=False)
+            await settled(pilot)
+            view.changed()
+            await settled(pilot)
+            transport, status, drawn = rows(screen, view)
+            assert len(transport) <= drawn, (drawn, transport)
+            assert (words in transport) != (words in status), (drawn, transport, status)
+
+    asyncio.run(check())
+
+
 def test_a_dialog_owns_the_status_row_so_the_moved_words_wait_for_it_to_close(serve, wait_until, monkeypatch):
     """Ruling 3: below the width the words are on the status row; a dialog's keys take the row as everywhere (D14), so
     they are not shown while it is open, and they come back when it closes. The transport row never takes them."""
