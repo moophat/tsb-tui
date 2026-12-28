@@ -342,6 +342,10 @@ class ReplayView(Widget):
     def moved_indicator(self, state: TransportState | None = None) -> str:
         """The withheld-input words the status row carries because the transport row cannot hold them whole (#228,
         option (c)), or "" when they stay in the transport row or there are none: one place at a time."""
+        if not self.app.cfg["status.show"]:
+            # No status row is composed: the words stay on the transport row, as before #228 (the 12-29 02:00 ruling on
+            # #243, (a)); below about 47 columns that row crops them, the known limit of this opt-out.
+            return ""
         state = self.transport_state() if state is None else state
         if state is None:
             return ""
@@ -349,6 +353,13 @@ class ReplayView(Widget):
         if not withheld_moves(state, self._transport_width(), window_width=window):
             return ""
         return withheld_words(state, window <= NARROW) or ""
+
+    def moved_words(self) -> tuple[str, str | None]:
+        """The moved words and their click: input's toggle, only with `recording.input` (§6.3, H1). ("", None) while the
+        transport row holds them."""
+        indicator = self.moved_indicator()
+        toggles = bool(indicator) and "recording.input" in self.permissions
+        return indicator, (REPLAY_HINT + "replay_input" if toggles else None)
 
     def _draw_transport(self) -> None:
         state = self.transport_state()
@@ -432,10 +443,9 @@ class ReplayView(Widget):
         width = self.app.size.width
         player = self.player
         click = REPLAY_HINT
-        # The withheld-input words, when the transport row cannot hold them, and their click: input's toggle, only
-        # with `recording.input` (§6.3, H1). Pan is the view's own mode, so they stay there too.
-        indicator = self.moved_indicator()
-        indicator_action = click + "replay_input" if indicator and "recording.input" in self.permissions else None
+        # The withheld-input words, when the transport row cannot hold them, and their click. Pan is the view's own
+        # mode, so they stay there too.
+        indicator, indicator_action = self.moved_words()
         if self.pan_mode:
             return KeysTarget("pan", (Hint("←", "Left", click + "pan_left"), Hint("→", "Right", click + "pan_right"),
                                       Hint("↑", "Up", click + "pan_up"), Hint("↓", "Down", click + "pan_down"),

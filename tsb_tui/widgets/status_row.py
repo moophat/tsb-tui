@@ -320,6 +320,10 @@ def _left(inputs: StatusInputs, compact: bool, keys_only: bool = False) -> Left:
     state = inputs.state
     if inputs.login_status:
         return [Piece(inputs.login_status, "text")]
+    if inputs.target is not None and inputs.target.indicator and not inputs.keys_indicator:
+        # The moved words are drawn whatever `status.keys_indicator` says (the 12-29 02:00 ruling on #243, (a)): with
+        # the label off they are the row's left alone, never cut.
+        return [Piece(inputs.target.indicator, INDICATOR, inputs.target.indicator_action)]
     if inputs.target is not None and inputs.keys_indicator:
         note = f" · {inputs.target.note}" if inputs.target.note else ""
         if inputs.target.indicator:
@@ -616,7 +620,8 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
                 break
             hints = [h for h in hints if action_of(h) != action]
             left, hints = _fit(original_left, hints, [], width)
-    if target is not None and target.note_if_room and left and left == _left(inputs, compact, keys_only):
+    if (target is not None and target.note_if_room and left and left == _left(inputs, compact, keys_only)
+            and (inputs.keys_indicator or not target.indicator)):
         more = Piece(f" · {target.note_if_room}", left[-1].role)
         used = _width(left) + sum(_width(p) for _, p in hints) + len(GAP) * max(len(hints) - 1, 0)
         if used + len(more.text) + (MIN_GAP if hints else 0) <= width:

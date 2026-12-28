@@ -373,3 +373,74 @@ def test_a_go_to_well_and_its_note_are_a_cell_apart(serve, wait_until, monkeypat
                 assert note.region.x - well.region.right == 1, (field, well.region, note.region)
 
     asyncio.run(check())
+
+
+def _indicator(screen) -> list:
+    return [p for p in screen.status._line if p.role == INDICATOR]
+
+
+def test_with_the_keys_label_off_the_moved_words_are_the_status_rows_left_alone(serve, wait_until, monkeypatch):
+    """`status.keys_indicator` off (the 12-29 02:00 ruling on #243, (a)): the moved words are drawn all the same, the
+    row's left alone, muted, never cut, with their click; the `keys → …` label stays off."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+    monkeypatch.setenv("TSB_TUI_STATUS_KEYS_INDICATOR", "false")
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (40, 24))
+        async with app.run_test(size=(40, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            transport, status, _ = rows(screen, view)
+            assert WITHHELD not in transport, transport
+            assert status.startswith(WITHHELD) and "keys →" not in status, status
+            pieces = _indicator(screen)
+            assert [p.text for p in pieces] == [WITHHELD] and pieces[0].action == "replay:replay_input", pieces
+
+    asyncio.run(check())
+
+
+def test_with_the_sidebar_focused_the_status_row_keeps_the_replays_moved_words(serve, wait_until, monkeypatch):
+    """At 70 columns an open sidebar narrows the transport row below 40 cells, so the words move; when the sidebar
+    takes the keys its target holds the row, and the replay's words ride on it with the replay's click (the 12-29 02:00
+    ruling on #243, (a)): never in no row."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (70, 24))
+        async with app.run_test(size=(70, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            screen.open_sidebar(focus=True)
+            await wait_until(pilot, lambda: screen._sidebar_has_keys() and view.transport.size.width < 40
+                             and screen.status.text.startswith("keys → ") and "keys → replay" not in screen.status.text,
+                             "the sidebar open with the keys")
+            await settled(pilot)
+            transport, status, _ = rows(screen, view)
+            assert WITHHELD not in transport, transport
+            assert f" · {WITHHELD}" in status, status
+            pieces = _indicator(screen)
+            assert len(pieces) == 1 and pieces[0].text.startswith(WITHHELD), pieces
+            assert pieces[0].action == "replay:replay_input", pieces
+
+    asyncio.run(check())
+
+
+def test_with_the_status_row_hidden_the_words_stay_on_the_transport_row(serve, wait_until, monkeypatch):
+    """`status.show` off (the 12-29 02:00 ruling on #243, (a)): no status row is composed, so the words never move; they
+    stay on the transport row, as before #228."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+    monkeypatch.setenv("TSB_TUI_STATUS_SHOW", "false")
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (47, 24))
+        async with app.run_test(size=(47, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            assert screen.status is None
+            assert view.moved_indicator() == ""
+            assert "input" in view.transport.text, view.transport.text
+
+    asyncio.run(check())
