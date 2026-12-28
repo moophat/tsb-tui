@@ -12,6 +12,8 @@ import asyncio
 
 import pytest
 from test_replay_states_gallery import (
+    FAILS_FROM,
+    FRAMES,
     PAST_THE_GAP,
     app_for,
     hold_at,
@@ -79,11 +81,12 @@ def test_a_press_of_space_never_moves_the_indicator(serve, wait_until, monkeypat
         app = app_for(url, (47, 24))
         async with app.run_test(size=(47, 24)) as pilot:
             screen, view = await held(app, pilot, wait_until)
-            before = WITHHELD in screen.status.text
+            # At 47 the words are on the status row while it plays: the test fails when nothing moves.
+            assert WITHHELD in screen.status.text and WITHHELD not in view.transport.text
             await pilot.press("space")
             await wait_until(pilot, lambda: not view.player.playing, "paused")
             await settled(pilot)
-            assert (WITHHELD in screen.status.text) == before and (WITHHELD in view.transport.text) != before
+            assert WITHHELD in screen.status.text and WITHHELD not in view.transport.text
 
     asyncio.run(check())
 
@@ -285,6 +288,65 @@ def test_when_only_the_rows_pan_the_status_row_names_their_range(serve, wait_unt
             range_ = view.canvas.view_range
             assert range_.label == "" and range_.row_last < range_.rows, range_
             assert f"rows 1-{range_.row_last} of 24" in screen.status.text, screen.status.text
+
+    asyncio.run(check())
+
+
+def test_at_80_columns_or_less_the_rows_range_takes_the_facts_place(serve, wait_until, monkeypatch):
+    """A recording narrower than the canvas and taller than it, at 80 columns or less: only the rows pan, and their
+    range stands in the facts' place, by the cols range's rule."""
+    import test_replay_states_gallery as gallery
+    frames = list(gallery.FRAMES)
+    frames[0] = (0.0, 10, b"\r\n[TSB: size 60x30]\r\n")
+    monkeypatch.setattr(gallery, "FRAMES", tuple(frames))
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (80, 20))
+        async with app.run_test(size=(80, 20)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            range_ = view.canvas.view_range
+            assert range_.label == "" and range_.rows == 30 and range_.row_last < 30, range_
+            assert screen.status.text.startswith(f"keys → replay · rows 1-{range_.row_last} of 30"), screen.status.text
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("case", ("below 120", "a stop below 120", "160, not a stop"))
+def test_esc_back_leaves_first_below_120_and_keeps_its_place_elsewhere(serve, wait_until, monkeypatch, case):
+    """The 12-28 ruling on #228: below 120 columns `Esc Back` is the first hint to leave, before `v Pan`; at 120 columns
+    and over, and wherever it is a stop's way on, it keeps today's place (it stays while an ordinary hint leaves)."""
+    from tsb_tui.model.replay_player import Notice
+
+    size = (160, 45) if case.startswith("160") else (70, 24)
+    if case.startswith("160"):
+        monkeypatch.setenv("TSB_TUI_REPLAY_RANGE_FRAMES", str(FAILS_FROM))
+        hold_at(monkeypatch, len(FRAMES) + 1)
+    else:
+        hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server, fail_from=FAILS_FROM if case.startswith("160") else None)
+        app = app_for(url, size)
+        async with app.run_test(size=size) as pilot:
+            if case.startswith("160"):
+                screen, view = await open_states(app, pilot, wait_until, play=True)
+                await wait_until(pilot, lambda: "TSB cannot read recordings now" in view.transport.text, "the failure")
+                await settled(pilot)
+                status = screen.status.text
+                assert "Esc Back" in status and "g Go to…" not in status, status
+                return
+            screen, view = await held(app, pilot, wait_until)
+            if case == "a stop below 120":
+                view.player.notice = Notice(text="the recording is gone", error="recording_not_found", back=True)
+                view.changed()
+                await settled(pilot)
+                assert "Esc Back" in screen.status.text and "v Pan" not in screen.status.text, screen.status.text
+            else:
+                assert "v Pan" in screen.status.text and "Esc Back" not in screen.status.text, screen.status.text
 
     asyncio.run(check())
 
