@@ -86,6 +86,15 @@ def test_input_withheld_by_tsb_takes_its_short_form_at_80_columns_or_less():
     assert wide.endswith("input withheld by TSB for this recording"), wide
 
 
+def test_input_withheld_by_tsb_moves_by_its_own_words():
+    """Ruling 1's `input withheld by TSB` is 21 cells: its tightest row needs 47, so it stays in a row drawn in 47 cells
+    and moves from one drawn in 46, at 80 columns or less."""
+    tsb = state(input_word="withheld_by_tsb")
+    assert not withheld_moves(tsb, 47, window_width=55)
+    assert plain(transport_pieces(tsb, 47, window_width=55)).endswith("input withheld by TSB")
+    assert withheld_moves(tsb, 46, window_width=54)
+
+
 def test_a_zero_second_record_draws_its_marks_at_the_right():
     """A record whose end is not after its start maps every stamp to its end: at `■ end` the timeline is full and a gap's
     mark sits in its last cell."""

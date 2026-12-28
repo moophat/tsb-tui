@@ -126,6 +126,55 @@ def test_an_open_sidebar_moves_the_indicator_on_a_window_that_holds_it(serve, wa
             await wait_until(pilot, lambda: view.transport.size.width < 40 and "keys → replay · input withheld"
                              in screen.status.text, "the sidebar open, the words on the status row")
             assert WITHHELD not in view.transport.text
+            # The full form, its note (the cols range at 80 columns or less) cut with `…` while `keys → replay ·` stays:
+            # the note gives way before the prefix, and the words never.
+            status = screen.status.text
+            assert status.startswith("keys → replay · input withheld · cols 1-") and "…" in status, status
+            assert status.rstrip().endswith("Space Pause   F1 Menu"), status
+
+    asyncio.run(check())
+
+
+def test_above_80_columns_the_status_row_carries_the_words_the_transport_row_would_draw(serve, wait_until,
+                                                                                         monkeypatch):
+    """At 84 columns with the sidebar open the transport row is drawn in 36 cells, under the 51 that `input withheld ·
+    2 frames` needs in its tightest form: the status row carries those words, the long form, not the short."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (84, 24))
+        async with app.run_test(size=(84, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            screen.open_sidebar(focus=False)
+            await wait_until(pilot, lambda: "keys → replay · input withheld · 2 frames" in screen.status.text,
+                             "the long form on the status row")
+            assert WITHHELD not in view.transport.text
+
+    asyncio.run(check())
+
+
+def test_a_dialog_owns_the_status_row_so_the_moved_words_wait_for_it_to_close(serve, wait_until, monkeypatch):
+    """Ruling 3: below the width the words are on the status row; a dialog's keys take the row as everywhere (D14), so
+    they are not shown while it is open, and they come back when it closes. The transport row never takes them."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (40, 24))
+        async with app.run_test(size=(40, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            assert screen.status.text.startswith(WITHHELD)
+            await pilot.press("g")
+            await wait_until(pilot, lambda: isinstance(app.screen, GoToDialog), "Go to…")
+            await settled(pilot)
+            assert WITHHELD not in screen.status.text and WITHHELD not in view.transport.text, screen.status.text
+            await pilot.press("escape")
+            await wait_until(pilot, lambda: not isinstance(app.screen, GoToDialog), "Go to… closed")
+            await wait_until(pilot, lambda: screen.status.text.startswith(WITHHELD), "the words back")
+            assert WITHHELD not in view.transport.text
 
     asyncio.run(check())
 
