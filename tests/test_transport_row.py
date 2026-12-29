@@ -501,3 +501,27 @@ def test_the_end_head_toggles_play_and_the_loading_clock_opens_go_to_in_every_fo
     loading = transport_pieces(_states()["loading"][0], _laid(window), window_width=window)
     (clock,) = [p for p in loading if p.text == "14:14:40"]
     assert clock.command == "goto", loading
+
+
+def test_end_text_can_write_an_empty_reason():
+    """A record whose end reason is empty gives `killed ()`: one of the texts `end_forms` must read."""
+    from tsb_tui.widgets.transport_row import end_text
+
+    assert end_text({"end_state": "killed", "end_reason": ""}) == "killed ()"
+
+
+@pytest.mark.parametrize("text, forms", [
+    ("killed (idle)", ["■ end · killed (idle)", "■ end · killed", "■ end"]),
+    ("killed ()", ["■ end · killed ()", "■ end · killed", "■ end"]),
+    ("stopped (retry) at once", ["■ end · stopped (retry) at once"]),
+    ("done (part 1) and (part 2)", ["■ end · done (part 1) and (part 2)"]),
+    (" (idle) at 14:31:40", ["■ end ·  (idle) at 14:31:40"]),
+    ("  (idle) at 14:31:40", ["■ end ·   (idle) at 14:31:40"]),
+], ids=("no time", "an empty reason", "a word for a time", "two groups", "an empty state", "a state of a space"))
+def test_the_end_forms_read_only_what_end_text_writes(text, forms):
+    """The review of #246, ruled: `end_forms` steps down only `state (reason)` with an optional ` at HH:MM:SS`, a state
+    that starts with a non-space and holds no parenthesis, a reason that holds none; any other text keeps its single
+    form, so the row never shortens it into something it does not say."""
+    from tsb_tui.widgets.transport_row import end_forms
+
+    assert end_forms(text) == forms

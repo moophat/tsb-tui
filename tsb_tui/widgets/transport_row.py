@@ -272,8 +272,10 @@ def seek_forms(going: str, scanning: tuple[int, int] | None) -> list[str]:
     return [*forms, f"going to {going}", f"to {going}", going]
 
 
-# `killed (idle) at 14:31:40`, as `end_text` writes it: the state word, the reason, and the time when the end parses.
-_END_TEXT = re.compile(r"(?P<state>.+?) \((?P<reason>.*)\)(?: at (?P<time>\S+))?")
+# `killed (idle) at 14:31:40`, as `end_text` writes it, and nothing else: a state that starts with a non-space and holds
+# no parenthesis, a reason that holds none (the end reasons are enum words), and the time as `HH:MM:SS` when the end
+# parses. Any other text keeps its single form.
+_END_TEXT = re.compile(r"(?P<state>[^\s()][^()]*?) \((?P<reason>[^()]*)\)(?: at (?P<time>\d{2}:\d{2}:\d{2}))?")
 
 
 def end_forms(text: str) -> list[str]:
