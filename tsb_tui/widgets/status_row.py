@@ -630,10 +630,10 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
             used = _width(left) + sum(_width(p) for _, p in hints) + len(GAP) * max(len(hints) - 1, 0)
             if used + (MIN_GAP if hints and left else 0) <= width:
                 break
-            # The Menu is the last to go; on the replay row it stays only with MIN_GAP between it and the withheld-input
-            # words, which never go (tsb-tui #247): when the words, the gap and the hint do not all fit, it gives way.
-            if action == "menu" and width >= len("F1 Menu") and not replay_row:
-                break
+            # The Menu is the last to go, and on every row it stays only with MIN_GAP between it and the words before it
+            # (tsb-tui #247, #248): where those words never go (the keyboard pill, the replay's moved withheld-input
+            # words), the hint gives way when the words, the gap and the hint do not all fit. A row whose words give
+            # way keeps the hint alone, since the gap is owed only to words.
             hints = [h for h in hints if action_of(h) != action]
             left, hints = _fit(original_left, hints, [], width)
     if (target is not None and target.note_if_room and left and left == _left(inputs, compact, keys_only)

@@ -272,3 +272,41 @@ def test_a_reattach_row_keeps_when_the_next_try_comes_and_drops_the_reason_first
     assert "Esc stops" in narrow
     assert "F1 Menu" not in narrow and "? keys" not in narrow
     assert "broker" not in narrow and not _dangling(narrow)
+
+
+# -- tsb-tui #248 (ruled 12-29 16:5x, the designer's pick A): on every status row the Menu hint stays only while it
+# keeps the 2-cell gap from the words before it; the keyboard pill never goes, so below the pill + 9 cells the hint
+# gives way and the pill stands alone. The row the session view draws (keys-only) does not move. --
+
+PILLS = {"you type": _you_type, "view only": _read_only_right, "nobody types": _nobody_types}
+
+
+@pytest.mark.parametrize("chrome", ("auto", "full"), ids=("compact", "full"))
+@pytest.mark.parametrize("kind", PILLS)
+def test_the_menu_hint_keeps_two_cells_from_the_pill_or_gives_way(kind, chrome):
+    """#248 test 1: from the pill's own length to 40 columns, the pill row is exactly its width, starts with the
+    pill whole and once, holds `F1 Menu` exactly from the pill + 9 cells, and never sets anything closer than two
+    spaces after the pill."""
+    state = PILLS[kind]()
+    wide = "".join(p.text for p in build_pieces(_inputs(state, now=NOW, chrome=chrome), 40))
+    pill = wide[:wide.index("›") + 1]
+    assert pill.startswith("‹") and kind in pill, wide
+    for width in range(len(pill), 41):
+        row = "".join(p.text for p in build_pieces(_inputs(state, now=NOW, chrome=chrome), width))
+        assert len(row) == width, (width, row)
+        assert row.startswith(pill) and row.count(pill) == 1, (width, row)
+        assert ("F1 Menu" in row) == (width >= len(pill) + 9), (width, row)
+        after = row[len(pill):]
+        assert not after.strip() or after.startswith("  "), (width, row)
+
+
+@pytest.mark.parametrize("chrome", ("auto", "full"), ids=("compact", "full"))
+@pytest.mark.parametrize("kind", PILLS)
+def test_the_keys_only_row_the_session_view_draws_keeps_its_menu_hint(kind, chrome):
+    """#248 test 2, a guard: the row the session view draws (keys-only, no pill) holds `F1 Menu` whole at its end at
+    every width from 17 to 40, exactly its width: its words give way before the hint, so the rule changes nothing
+    there."""
+    state = PILLS[kind]()
+    for width in range(17, 41):
+        row = "".join(p.text for p in build_pieces(_inputs(state, now=NOW, chrome=chrome), width, keys_only=True))
+        assert len(row) == width and row.endswith("F1 Menu"), (width, row)

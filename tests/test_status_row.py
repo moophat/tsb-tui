@@ -687,3 +687,25 @@ def test_where_the_by_tsb_words_cannot_be_whole_the_row_shows_input_withheld():
     for width in range(21, 41):
         row = "".join(p.text for p in _replay_row("input withheld by TSB", width))
         assert "input withheld by TSB" in row, (width, row)
+
+
+@pytest.mark.parametrize("name", ("targets", "rail"))
+def test_the_targets_and_rail_rows_menu_keeps_two_cells_from_the_moved_words(name):
+    """#248 (ruling 2): the targets and rail rows carry the replay's moved withheld-input words, with the Menu
+    protected. From 14 to 40 columns the words lead the row, whole and once; `F1 Menu` is on the row only from 23
+    columns, where the words, two cells and the hint all fit; and the words are never followed by fewer than two
+    spaces."""
+    from tsb_tui.widgets.status_row import INDICATOR
+
+    hints = (Hint("⏎", "Open", "sidebar:pick"), Hint("/", "Filter", "sidebar:filter"), Hint("Esc", "Back", "sidebar:back"))
+    target = KeysTarget(name, hints, "", indicator="input withheld", indicator_action="replay:replay_input",
+                        replay=True)
+    for width in range(14, 41):
+        pieces = build_pieces(_inputs(None, target=target), width)
+        row = "".join(p.text for p in pieces)
+        assert len(row) == width, (width, row)
+        assert [p.text for p in pieces if p.role == INDICATOR] == ["input withheld"], (width, row)
+        assert row.count("input withheld") == 1, (width, row)
+        assert ("F1 Menu" in row) == (width >= 23), (width, row)
+        after = row[row.index("input withheld") + len("input withheld"):]
+        assert not after.strip() or after.startswith("  "), (width, row)
