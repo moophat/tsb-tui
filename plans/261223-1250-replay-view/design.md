@@ -160,6 +160,12 @@ Names, ids and times are examples.
 
 **NEW in r2 (for review) N3:** at 80 columns or less `input withheld` loses its count. *Why:* the words must stay (requirement 4), but the count does not fit beside the size, and the full count shows from 120 columns.
 
+**Known limit (tsb-tui #227, 2026-12-29).** The transport row's smallest form is the play state's glyph, the time, and the timeline at its 10-cell floor, one space apart. It is 24 cells playing and 25 paused, so it is whole in windows of 32 columns or more playing and 33 or more paused. Below that the row is cut at its right edge: first the timeline's closing `▏`, then its cells from the right. The glyph and the time stay whole down to 20 columns. Nothing gives way for it, for three reasons. These widths are under the TUI's 80×24 minimum. The withheld-input words are on the status row there (#228). Every cell still drawn is true and seeks where it points.
+
+**The row's other states at narrow widths (tsb-tui #246, 2026-12-29).** A seek, loading and the end give way as the playing row does: the notes after the timeline drop first, then the gaps narrow to one space, then the words step down through whole forms, the least informative first. A seek drops the scan's purpose, its frame numbers, the scan clause, `going`, then `to`. The end drops `at`, the reason, the state word, then `end ·`. Loading drops the frame range, then `loading`. A time (a seek's target, the end time, the clock) is never cut or shortened. The glyph never leaves, and the timeline never goes under its 10-cell floor. Each state's last form is its glyph, one time and the timeline, 24 cells, so the known limit above holds in every state.
+
+**The status row's Menu hint (tsb-tui #247, 2026-12-29).** On the replay row the Menu hint keeps a 2-cell gap from the withheld-input words or gives way. The words never go.
+
 **P18 (accepted):** a failure's sentence takes the place of the timeline and what follows it (§3.11). It also raises a 5 s toast and an event-log line (D22). The view never retries by itself; `r Retry` is the user's (OQ-8, ruled (a)). *Why:* the transport row is where the view's state lives, so its failures live there too.
 
 ### 1.5 The mockups
