@@ -537,6 +537,34 @@ def test_the_replay_row_is_the_replays_even_when_the_session_behind_it_ended_or_
         assert "New session here" not in row and "stops" not in row and "reattaching" not in row, (behind, row)
 
 
+PAN_HINTS = (Hint("←", "Left", "replay:pan_left"), Hint("→", "Right", "replay:pan_right"),
+             Hint("↑", "Up", "replay:pan_up"), Hint("↓", "Down", "replay:pan_down"), Hint("Esc", "Done", "replay:pan_done"))
+def _behind(kind: str) -> dict:
+    from tsb_tui.widgets.status_row import EndedStatus, ReattachStatus
+
+    if kind == "ended":
+        return {"ended": EndedStatus("✕ ended · rtr-core-01 · killed", False,
+                                     (Hint("n", "New session here", "new_session_here"),))}
+    return {"reattach": ReattachStatus(2, 3.0, "the connection dropped")}
+
+
+@pytest.mark.parametrize("behind", ["ended", "reattaching"])
+def test_the_replays_pan_takes_the_row_and_keeps_the_moved_words_over_a_session_that_ended_or_reattaches(behind):
+    """The 23:5x ruling on #243, (a): the replay's pan target carries the replay flag, so below the width its moved
+    words stay on the status row over a session behind it that ended or is reattaching, as its `replay` target's do."""
+    target = KeysTarget("pan", PAN_HINTS, "", indicator="input withheld", replay=True)
+    row = _text(None, 40, target=target, **_behind(behind))
+    assert row.startswith(("keys → pan · input withheld", "input withheld")), row
+    assert "New session here" not in row and "reattaching" not in row and "stops" not in row, row
+
+
+def test_the_live_pan_over_an_ended_session_still_shows_the_special_row():
+    """A pin: the live terminal's pan target carries no replay flag, and the ended session's row is its, as today."""
+    target = KeysTarget("pan", PAN_HINTS)
+    row = _text(None, 80, target=target, **_behind("ended"))
+    assert row.startswith("✕ ended · rtr-core-01 · killed") and "New session here" in row, row
+
+
 @pytest.mark.parametrize("width", [24, 22, 20])
 def test_on_a_very_narrow_stop_the_replays_words_go_before_esc_back_and_the_menu(width):
     """Ruling (a) of 12-24 15:45: a stop keeps Esc Back at every width, and the Menu goes last. Below 24 columns the
@@ -574,3 +602,51 @@ def test_the_rows_range_follows_the_cols_range_only_when_it_fits_whole():
         assert len(row) == width, (width, row)
         assert _hints(None, width, target=with_rows) == _hints(None, width, target=without), width
         assert "rows 5-24 of 24" in row or "rows" not in row, (width, row)
+
+
+def test_a_login_status_keeps_the_replays_moved_words_and_gives_way_first():
+    """The 12-29 07:01 ruling 3 on #243: the moved words are a protected piece beside a login status too; the login
+    text goes before them and gives way first, whole."""
+    from tsb_tui.widgets.status_row import INDICATOR
+
+    target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE, indicator="input withheld", replay=True)
+    for width in (80, 40):
+        pieces = build_pieces(_inputs(None, target=target, login_status="◐ logging in to rtr-core-01"), width)
+        assert [p.text for p in pieces if p.role == INDICATOR] == ["input withheld"], (width, pieces)
+    wide = _text(None, 80, target=target, login_status="◐ logging in to rtr-core-01")
+    assert wide.startswith("◐ logging in to rtr-core-01 · input withheld"), wide
+
+
+def test_an_input_notice_keeps_the_replays_moved_words_after_it():
+    """The 12-29 07:01 ruling 4 on #243: the notice, then ` · `, then the moved words; the notice gives way first."""
+    from tsb_tui.widgets.status_row import INDICATOR, ReattachStatus
+
+    target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE, indicator="input withheld", replay=True)
+    notice = "2 keys not sent while reattaching"
+    for width in (120, 40):
+        pieces = build_pieces(_inputs(None, target=target, input_notice=notice,
+                                      reattach=ReattachStatus(2, 3.0, "the connection dropped")), width)
+        assert [p.text for p in pieces if p.role == INDICATOR] == ["input withheld"], (width, pieces)
+    wide = _text(None, 120, target=target, input_notice=notice, reattach=ReattachStatus(2, 3.0, "the connection dropped"))
+    assert wide.startswith(f"{notice} · input withheld"), wide
+
+
+@pytest.mark.parametrize("width, moved", ((120, ""), (40, "input withheld")))
+def test_an_input_notice_behind_a_foreground_replay_keeps_the_replays_hints(width, moved):
+    """CodeRabbit round 4 on #243, ruled (12-29 08:00): an input notice does not hand a foreground replay's row to the
+    reattaching session behind it. The replay's hints stay (its Menu, and Esc Back where the row has room for it), the
+    session's `Esc stops` is not there, and the notice and the moved words stand as ruling 4 composes them: the notice,
+    ` · `, the words, the notice giving way first."""
+    from tsb_tui.widgets.status_row import INDICATOR, ReattachStatus
+
+    target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE, indicator=moved, replay=True)
+    notice = "2 keys not sent while reattaching"
+    pieces = build_pieces(_inputs(None, target=target, input_notice=notice,
+                                  reattach=ReattachStatus(2, 3.0, "the connection dropped")), width)
+    text = "".join(p.text for p in pieces)
+    assert len(text) == width, text
+    assert "stops" not in text and text.endswith("F1 Menu"), text
+    if moved:
+        assert [p.text for p in pieces if p.role == INDICATOR] == [moved], text
+    else:
+        assert text.startswith(notice) and "Esc Back" in text, text

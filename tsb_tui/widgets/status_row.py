@@ -130,6 +130,16 @@ class KeysTarget:
     # Words that follow the note only when the row has room for them whole beside the hints that stay: they never
     # push a hint off the row and are never cut (the replay's `rows a-b of N`, design §3.6).
     note_if_room: str = ""
+    # The replay's withheld-input words when its transport row cannot hold them whole (#228, option (c)): they follow
+    # `keys → <name> ·` and come before the note, never cut and never dropped; `indicator_action` is their click.
+    indicator: str = ""
+    indicator_action: str | None = None
+    # The action of a hint shown only when it fits, and the first to leave a narrow row (the replay's `Esc Back` when
+    # it is not the way on from a stop: the 12-28 ruling on #228).
+    first_to_leave: str = ""
+    # The replay view's own targets, its `replay` and its `pan`: either takes the row as the replay in front, so the row
+    # of a session behind it that ended or is reattaching does not replace it. The live view's pan has none.
+    replay: bool = False
 
 
 @dataclass(frozen=True)
@@ -303,14 +313,29 @@ NO_SESSION = "no session open"
 
 
 Left = list[Piece] | list[Item]  # the words before the hints: fixed pieces, or items laid out by `_lay`
+INDICATOR = "indicator"  # the role of the replay's withheld-input words on the row: drawn muted, never cut
 
 
 def _left(inputs: StatusInputs, compact: bool, keys_only: bool = False) -> Left:
     state = inputs.state
     if inputs.login_status:
+        if inputs.target is not None and inputs.target.indicator:
+            # The moved words stay protected: the login text goes before them and gives way first (`_fit`).
+            return [Piece(f"{inputs.login_status} · ", "text"),
+                    Piece(inputs.target.indicator, INDICATOR, inputs.target.indicator_action)]
         return [Piece(inputs.login_status, "text")]
+    if inputs.target is not None and inputs.target.indicator and not inputs.keys_indicator:
+        # The moved words are drawn whatever `status.keys_indicator` says (the 12-29 02:00 ruling on #243, (a)): with
+        # the label off they are the row's left alone, never cut.
+        return [Piece(inputs.target.indicator, INDICATOR, inputs.target.indicator_action)]
     if inputs.target is not None and inputs.keys_indicator:
         note = f" · {inputs.target.note}" if inputs.target.note else ""
+        if inputs.target.indicator:
+            # `keys → replay · input withheld · <note>`: the note gives way first, cut with `…`, then `keys → replay ·`
+            # whole, and the indicator never (`_fit`).
+            return [Piece(f"keys → {inputs.target.name} · ", "keys"),
+                    Piece(inputs.target.indicator, INDICATOR, inputs.target.indicator_action),
+                    *([Piece(note, "keys")] if note else [])]
         return [Piece(f"keys → {inputs.target.name}{note}", "keys")]
     if state is None:
         if not inputs.session and not inputs.attaching:
@@ -499,6 +524,19 @@ def _fit(left: Left, hints: list[tuple[str, list[Piece]]], drop_order: list[str]
     if items:
         return _lay(left, width - hints_width()), hints
     left = list(left)
+    kept = next((i for i, piece in enumerate(left) if piece.role == INDICATOR), None)
+    if kept is not None:
+        # The words after the indicator give way first, cut with `…`; then the words before it, whole; never it.
+        while total() > width and len(left) > kept + 1:
+            last = left[-1]
+            room = len(last.text) - (total() - width)
+            if room >= len(" · ") + 2:
+                left[-1] = Piece(last.text[:room - 1] + "…", last.role, last.action)
+                break
+            left.pop()
+        if total() > width and kept > 0:
+            left = left[kept:]
+        return left, hints
     while total() > width and left:
         last = left[-1]
         room = len(last.text) - (total() - width)
@@ -519,11 +557,16 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     compact = is_compact(inputs.chrome, width)
     # The replay view in front takes the row: the session behind it, ended or reattaching, is not what it shows, and
     # Esc there goes back, so the session's own over or reattach row would name keys the view does not take.
-    replay_in_front = inputs.target is not None and inputs.target.name == "replay" and not inputs.input_notice
+    replay_in_front = inputs.target is not None and (inputs.target.name == "replay" or inputs.target.replay)
     special = None if replay_in_front else _special(inputs)
     left = special[0] if special is not None else _left(inputs, compact, keys_only)
     if inputs.input_notice:
         left = [Piece(inputs.input_notice, "warn")]
+        if inputs.target is not None and inputs.target.indicator:
+            # The notice, then the moved words, as `keys → targets · input withheld` composes: the notice gives way
+            # first, whole, and the words are never cut (`_fit`).
+            left = [Piece(f"{inputs.input_notice} · ", "warn"),
+                    Piece(inputs.target.indicator, INDICATOR, inputs.target.indicator_action)]
     if special is not None:
         hints = special[1]
     elif inputs.target is not None:
@@ -548,7 +591,7 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     # The replay view's row ends with the Menu hint, the last to go (the replay design's P4, D43). A replay has no
     # typist, so it takes no other hint of the session's. Space shows always (§6.1), and a failure's way on, `r Retry`,
     # at every width (ruling (a) of 12-24 15:45): the other hints go before them.
-    replay_row = special is None and not inputs.input_notice and target is not None and target.name == "replay"
+    replay_row = special is None and target is not None and target.name == "replay"
     if protected_row:
         protected |= {"menu", "keys", "take_back", "scroll", "detach"}
         present = {action_of(h) for h in hints}
@@ -565,6 +608,9 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     if special is not None or target is not None:
         # Hints drop from the right on the replay row too (the replay design's P4).
         drop_order = list(reversed(ordinary)) if protected_row or replay_row else ordinary
+        if target is not None and target.first_to_leave:
+            first = [name for name, parts in hints if action_of((name, parts)) == target.first_to_leave]
+            drop_order = first + [name for name in drop_order if name not in first]
     else:
         rank = {name: i for i, name in enumerate(inputs.hint_priority)}
         drop_order = sorted(ordinary, key=lambda n: rank.get(n, len(rank)), reverse=True)
@@ -582,7 +628,8 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
                 break
             hints = [h for h in hints if action_of(h) != action]
             left, hints = _fit(original_left, hints, [], width)
-    if target is not None and target.note_if_room and left and left == _left(inputs, compact, keys_only):
+    if (target is not None and target.note_if_room and left and left == _left(inputs, compact, keys_only)
+            and (inputs.keys_indicator or not target.indicator)):
         more = Piece(f" · {target.note_if_room}", left[-1].role)
         used = _width(left) + sum(_width(p) for _, p in hints) + len(GAP) * max(len(hints) - 1, 0)
         if used + len(more.text) + (MIN_GAP if hints else 0) <= width:
@@ -673,6 +720,7 @@ class StatusRow(Widget):
         self._styles: dict[str, Style] = {
             "text": base,
             "muted": base + Style(color=roles["text_muted"]),
+            INDICATOR: base + Style(color=roles["text_muted"]),
             "hint_key": base + Style(color=roles["text_muted"], bold=True),
             "hint": base,
             "glyph": base + Style(color=accent),

@@ -7,7 +7,12 @@ import time
 import pytest
 
 from tsb_tui.model import replay as R
-from tsb_tui.widgets.transport_row import TransportState, plain, transport_pieces
+from tsb_tui.widgets.transport_row import (
+    TransportState,
+    plain,
+    transport_pieces,
+    withheld_moves,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -55,9 +60,64 @@ def test_on_a_phone_with_input_on_the_input_word_drops_first():
     assert "input on" not in row and "at frame" not in row and "80×24" in row and "+0:26/29:33" in row
 
 
-def test_input_withheld_never_drops_however_narrow():
-    row = plain(transport_pieces(state(), 40, window_width=44))
-    assert row.endswith("input withheld")
+@pytest.mark.parametrize("playing", (True, False))
+def test_input_withheld_stays_whole_in_the_row_or_moves_to_the_status_row(playing):
+    """#228, option (c): a row drawn in 40 cells holds `input withheld` whole in its tightest form, measured with the
+    paused head `▮▮` whatever the play state, so the words stay; in 39 cells they move, and the row is laid out again
+    without them, the speed and the 3-space gaps back. Neither row is ever wider than its cells."""
+    for drawn, window in ((40, 48), (39, 47)):
+        row = plain(transport_pieces(state(playing=playing), drawn, window_width=window))
+        moves = withheld_moves(state(playing=playing), drawn, window_width=window)
+        assert moves == (drawn < 40), (drawn, row)
+        if not moves:
+            assert row.endswith("input withheld") and len(row) <= drawn, row
+        else:
+            rest = plain(transport_pieces(state(playing=playing), drawn, window_width=window, input_elsewhere=True))
+            head = " ▶ ×1   14:14:40   " if playing else " ▮▮ ×1   14:14:40   "
+            assert rest.startswith(head) and "input" not in rest and len(rest) <= drawn, rest
+
+
+def test_input_withheld_by_tsb_takes_its_short_form_at_80_columns_or_less():
+    """The 12-28 ruling on #228, (i): `input withheld by TSB for this recording` reads `input withheld by TSB` at 80
+    columns or less."""
+    narrow = plain(transport_pieces(state(input_word="withheld_by_tsb"), 76, window_width=80))
+    wide = plain(transport_pieces(state(input_word="withheld_by_tsb"), 156, window_width=160))
+    assert narrow.endswith("input withheld by TSB"), narrow
+    assert wide.endswith("input withheld by TSB for this recording"), wide
+
+
+def test_input_withheld_by_tsb_moves_by_its_own_words():
+    """Ruling 1's `input withheld by TSB` is 21 cells: its tightest row needs 47, so it stays in a row drawn in 47 cells
+    and moves from one drawn in 46, at 80 columns or less."""
+    tsb = state(input_word="withheld_by_tsb")
+    assert not withheld_moves(tsb, 47, window_width=55)
+    assert plain(transport_pieces(tsb, 47, window_width=55)).endswith("input withheld by TSB")
+    assert withheld_moves(tsb, 46, window_width=54)
+
+
+@pytest.mark.parametrize("word", ("withheld", "withheld_by_tsb"))
+def test_above_80_columns_the_move_is_measured_on_the_row_as_drawn(word):
+    """Above 80 columns the row draws `▶ playing` / `▮▮ paused` (9 cells), so the move is measured with that head, never
+    `▮▮` alone (the 23:50 ruling, A): at every drawn width either the words move or the row that keeps them is whole
+    within its cells, and Space never changes the answer."""
+    for drawn in range(40, 90):
+        moves = {playing: withheld_moves(state(input_word=word, playing=playing), drawn, window_width=160)
+                 for playing in (True, False)}
+        assert moves[True] == moves[False], (word, drawn)
+        if not moves[True]:
+            for playing in (True, False):
+                row = plain(transport_pieces(state(input_word=word, playing=playing), drawn, window_width=160))
+                assert len(row) <= drawn and row.endswith(("frames", "this recording")), (word, drawn, row)
+
+
+def test_a_zero_second_record_draws_its_marks_at_the_right():
+    """A record whose end is not after its start maps every stamp to its end: at `■ end` the timeline is full and a gap's
+    mark sits in its last cell."""
+    zero = state(at_end=True, start_us=END, end_us=END, clock_us=END, gap_stamps=(END - 2_000_000,),
+                 end_text="killed (idle) at 14:31:40")
+    row = plain(transport_pieces(zero, 156, window_width=160))
+    timeline = row[row.index("▕") + 1:row.index("▏")]
+    assert timeline.endswith("╳") and set(timeline[:-1]) == {"█"}, timeline
 
 
 def test_after_an_index_seek_with_no_output_the_clock_and_head_are_unknown():
