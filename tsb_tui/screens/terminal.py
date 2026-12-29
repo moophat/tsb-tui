@@ -4370,14 +4370,19 @@ class TerminalScreen(Screen):
         state = self.pump.state if self.pump is not None else None
         session = self._target() if front is not None else ""
         target = self._keys_target()
-        if (target is not None and not target.indicator and not self.dialogs and self.replay_open
-                and self.replay_view is not None):
+        if not self.dialogs and self.replay_open and self.replay_view is not None:
             # The replay's moved words ride on whatever target holds the keys, the sidebar's, the rail's, the leader's
             # or the Menu's, with the replay's own click (the 12-29 rulings on #243, 2(a) and A): they are in no other
             # row. A dialog owns the row (ruling 3 of 12-28): the words wait for it to close.
-            indicator, indicator_action = self.replay_view.moved_words()
-            if indicator:
-                target = replace(target, indicator=indicator, indicator_action=indicator_action)
+            if target is None:
+                # Nothing holds the keys (a focused sidebar just closed): the replay's own target takes the row.
+                target = self.replay_view.keys_target()
+            elif not target.indicator:
+                indicator, indicator_action = self.replay_view.moved_words()
+                if indicator:
+                    # Marked as the replay's, so the row of a session behind it that ended or is reattaching does not
+                    # replace the words; the target's own hints stay.
+                    target = replace(target, indicator=indicator, indicator_action=indicator_action, replay=True)
         return StatusInputs(
             state=state, session=session,
             range_label=self.canvas.view_range.label if self.canvas is not None else "",

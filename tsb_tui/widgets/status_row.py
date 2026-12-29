@@ -319,6 +319,10 @@ INDICATOR = "indicator"  # the role of the replay's withheld-input words on the 
 def _left(inputs: StatusInputs, compact: bool, keys_only: bool = False) -> Left:
     state = inputs.state
     if inputs.login_status:
+        if inputs.target is not None and inputs.target.indicator:
+            # The moved words stay protected: the login text goes before them and gives way first (`_fit`).
+            return [Piece(f"{inputs.login_status} · ", "text"),
+                    Piece(inputs.target.indicator, INDICATOR, inputs.target.indicator_action)]
         return [Piece(inputs.login_status, "text")]
     if inputs.target is not None and inputs.target.indicator and not inputs.keys_indicator:
         # The moved words are drawn whatever `status.keys_indicator` says (the 12-29 02:00 ruling on #243, (a)): with
@@ -559,6 +563,11 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     left = special[0] if special is not None else _left(inputs, compact, keys_only)
     if inputs.input_notice:
         left = [Piece(inputs.input_notice, "warn")]
+        if inputs.target is not None and inputs.target.indicator:
+            # The notice, then the moved words, as `keys → targets · input withheld` composes: the notice gives way
+            # first, whole, and the words are never cut (`_fit`).
+            left = [Piece(f"{inputs.input_notice} · ", "warn"),
+                    Piece(inputs.target.indicator, INDICATOR, inputs.target.indicator_action)]
     if special is not None:
         hints = special[1]
     elif inputs.target is not None:

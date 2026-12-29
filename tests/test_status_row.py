@@ -602,3 +602,30 @@ def test_the_rows_range_follows_the_cols_range_only_when_it_fits_whole():
         assert len(row) == width, (width, row)
         assert _hints(None, width, target=with_rows) == _hints(None, width, target=without), width
         assert "rows 5-24 of 24" in row or "rows" not in row, (width, row)
+
+
+def test_a_login_status_keeps_the_replays_moved_words_and_gives_way_first():
+    """The 12-29 07:01 ruling 3 on #243: the moved words are a protected piece beside a login status too; the login
+    text goes before them and gives way first, whole."""
+    from tsb_tui.widgets.status_row import INDICATOR
+
+    target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE, indicator="input withheld", replay=True)
+    for width in (80, 40):
+        pieces = build_pieces(_inputs(None, target=target, login_status="◐ logging in to rtr-core-01"), width)
+        assert [p.text for p in pieces if p.role == INDICATOR] == ["input withheld"], (width, pieces)
+    wide = _text(None, 80, target=target, login_status="◐ logging in to rtr-core-01")
+    assert wide.startswith("◐ logging in to rtr-core-01 · input withheld"), wide
+
+
+def test_an_input_notice_keeps_the_replays_moved_words_after_it():
+    """The 12-29 07:01 ruling 4 on #243: the notice, then ` · `, then the moved words; the notice gives way first."""
+    from tsb_tui.widgets.status_row import INDICATOR, ReattachStatus
+
+    target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE, indicator="input withheld", replay=True)
+    notice = "2 keys not sent while reattaching"
+    for width in (120, 40):
+        pieces = build_pieces(_inputs(None, target=target, input_notice=notice,
+                                      reattach=ReattachStatus(2, 3.0, "the connection dropped")), width)
+        assert [p.text for p in pieces if p.role == INDICATOR] == ["input withheld"], (width, pieces)
+    wide = _text(None, 120, target=target, input_notice=notice, reattach=ReattachStatus(2, 3.0, "the connection dropped"))
+    assert wide.startswith(f"{notice} · input withheld"), wide

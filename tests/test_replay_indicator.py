@@ -444,3 +444,124 @@ def test_with_the_status_row_hidden_the_words_stay_on_the_transport_row(serve, w
             assert "input" in view.transport.text, view.transport.text
 
     asyncio.run(check())
+
+
+# -- CodeRabbit round 3 on #243 (the 12-29 07:01 rulings): the last corners, and the rule that closes the class --
+
+
+def _row(inputs, width: int = 40) -> list:
+    from tsb_tui.widgets.status_row import build_pieces
+
+    return build_pieces(inputs, width, keys_only=True)
+
+
+def _words_in(pieces) -> list[str]:
+    return [p.text for p in pieces if p.role == INDICATOR]
+
+
+def _behind(kind: str) -> dict:
+    from tsb_tui.widgets.status_row import EndedStatus, Hint, ReattachStatus
+
+    if kind == "ended":
+        return {"ended": EndedStatus("✕ ended · rtr-core-01 · killed", False,
+                                     (Hint("n", "New session here", "new_session_here"),))}
+    if kind == "reattaching":
+        return {"reattach": ReattachStatus(2, 3.0, "the connection dropped")}
+    return {}
+
+
+def test_with_nothing_holding_the_keys_the_replays_own_target_takes_the_row(serve, wait_until, monkeypatch):
+    """Ruling 1: a focused sidebar closed leaves no keys target; with the replay open the replay's target takes the
+    status row, and its moved words with it."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (40, 24))
+        async with app.run_test(size=(40, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            screen.open_sidebar(focus=True)
+            await wait_until(pilot, lambda: screen._sidebar_has_keys(), "the sidebar with the keys")
+            screen.close_sidebar()
+            await wait_until(pilot, lambda: screen._keys_target() is None, "nothing holding the keys")
+            await settled(pilot)
+            transport, status, _ = rows(screen, view)
+            assert WITHHELD not in transport, transport
+            assert _words_in(screen.status._line) == [WITHHELD], status
+
+    asyncio.run(check())
+
+
+def test_a_sidebar_target_over_an_ended_session_keeps_the_moved_words(serve, wait_until, monkeypatch):
+    """Ruling 2: the target the words ride on is marked the replay's, so the row of a session behind it that ended is
+    not drawn in its place; the sidebar's own hints stay."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        from dataclasses import replace
+
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (40, 24))
+        async with app.run_test(size=(40, 24)) as pilot:
+            screen, _view = await held(app, pilot, wait_until)
+            monkeypatch.setattr(screen, "_replay_has_keys", lambda: False)
+            monkeypatch.setattr(screen, "_sidebar_has_keys", lambda: True)
+            inputs = screen.status_inputs()
+            assert inputs.target.name in ("sessions", "targets") and inputs.target.indicator == WITHHELD
+            for kind in ("ended", "reattaching"):
+                pieces = _row(replace(inputs, **_behind(kind)))
+                assert _words_in(pieces) == [WITHHELD], (kind, "".join(p.text for p in pieces))
+
+    asyncio.run(check())
+
+
+HOLDERS = ("none", "replay", "sidebar", "rail", "leader", "Menu", "dialog")
+
+
+def test_below_the_move_width_the_words_are_in_exactly_one_row_but_under_a_dialog(serve, wait_until, monkeypatch):
+    """The rule that closes the class (the 12-29 07:01 ruling): at 40x24, with the status row shown, the moved words
+    are whole in exactly one row whatever holds the keys, whatever the session behind the replay is doing, with or
+    without a login status, an input notice or the keys label; only a dialog, which owns the row (ruling 3 of 12-28),
+    leaves them in no row until it closes. One replay, held past its gap with the words moved, walks all 168 states."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        import itertools
+        from dataclasses import replace
+
+        from tsb_tui.widgets.status_row import Hint, KeysTarget
+
+        class Dialog:
+            def status_target(self):
+                return KeysTarget("dialog", (Hint("Esc", "Cancel", None),))
+
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (40, 24))
+        async with app.run_test(size=(40, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            moved = view.moved_indicator()
+            assert moved == WITHHELD and WITHHELD not in view.transport.text
+            wrong = []
+            states = itertools.product(HOLDERS, ("live", "ended", "reattaching"), (False, True), (False, True),
+                                       (True, False))
+            for holder, behind, login, notice, label in states:
+                monkeypatch.setattr(screen, "_replay_has_keys", lambda h=holder: h == "replay")
+                monkeypatch.setattr(screen, "_sidebar_has_keys", lambda h=holder: h == "sidebar")
+                monkeypatch.setattr(screen, "_rail_has_keys", lambda h=holder: h == "rail")
+                monkeypatch.setattr(screen, "_leader_pending", holder == "leader")
+                monkeypatch.setattr(screen, "_menu_open", holder == "Menu")
+                monkeypatch.setattr(screen, "dialogs", [Dialog()] if holder == "dialog" else [])
+                inputs = replace(screen.status_inputs(), keys_indicator=label,
+                                 login_status="◐ logging in to rtr-core-01" if login else "",
+                                 input_notice="2 keys not sent while reattaching" if notice else "", **_behind(behind))
+                pieces = _row(inputs)
+                text = "".join(p.text for p in pieces)
+                expected = [] if holder == "dialog" else [moved]
+                if _words_in(pieces) != expected or len(text) != 40 or (holder == "dialog" and WITHHELD in text):
+                    wrong.append((holder, behind, f"login={login}", f"notice={notice}", f"label={label}", text))
+            assert not wrong, f"{len(wrong)} of 168 states break the rule:\n" + "\n".join(map(str, wrong))
+
+    asyncio.run(check())
