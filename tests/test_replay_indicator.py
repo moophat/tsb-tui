@@ -601,3 +601,33 @@ def test_below_the_move_width_the_words_are_in_exactly_one_row_but_under_a_dialo
             assert not wrong, f"{len(wrong)} of 168 states break the rule:\n" + "\n".join(map(str, wrong))
 
     asyncio.run(check())
+
+
+def test_below_40_columns_the_words_are_whole_on_the_status_row_alone(serve, wait_until, monkeypatch):
+    """tsb-tui #227's known limit (ruled 12-29 11:45): below 40 columns, where the transport row keeps its smallest
+    form and is cut at its right edge, `input withheld` is whole in exactly one row, the status row, and the transport
+    row does not hold it, playing and paused. 20 and 21 columns are left out: there the status row runs the words into
+    its Menu hint (tsb-tui #247)."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (39, 24))
+        async with app.run_test(size=(39, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            for paused in (False, True):
+                if paused:
+                    await pilot.press("space")
+                    await wait_until(pilot, lambda: not view.player.playing, "paused")
+                for width in (39, 33, 32, 31, 28, 24):
+                    await pilot.resize_terminal(width, 24)
+                    await settled(pilot)
+                    await settled(pilot)
+                    transport, status, _ = rows(screen, view)
+                    where = (width, "paused" if paused else "playing")
+                    assert WITHHELD not in transport, (where, transport)
+                    words = [p.text for p in _indicator(screen)]
+                    assert status.count(WITHHELD) == 1 and words == [WITHHELD], (where, status)
+
+    asyncio.run(check())
