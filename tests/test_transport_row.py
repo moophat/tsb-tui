@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import re
 import time
+from types import SimpleNamespace
 
 import pytest
 
+from tsb_tui import config as config_mod
 from tsb_tui.model import replay as R
 from tsb_tui.widgets.transport_row import (
+    TransportRow,
     TransportState,
+    clock_text,
     plain,
     transport_pieces,
     withheld_moves,
@@ -304,3 +309,53 @@ def test_the_row_keeps_its_speed_and_wide_gaps_while_it_fits():
     assert plain(transport_pieces(state(), 48, window_width=56)).startswith(" ▶ ×1   ")
     no_withheld = plain(transport_pieces(state(input_word=None), 39, window_width=47))
     assert no_withheld.startswith(" ▶ ×1   ") and len(no_withheld) <= 39, no_withheld
+
+
+# -- tsb-tui #227's known limit (ruled 12-29 11:45, the designer's option 3): below 32 columns playing (33 paused) the
+# row keeps its smallest form and is cut at its right edge. These pin it; nothing in the row is to change. --
+
+# The replay states gallery's shape past its gap: an 80x24 recording, input withheld, one gap mark on the timeline.
+PAST_GAP = {"size": (80, 24), "gap_stamps": (us("2026-12-10T07:10:00Z"),)}
+SMALLEST = re.compile(r" (▶|▮▮) \d\d:\d\d:\d\d ▕[█░╳]{10}▏")
+
+
+def _laid_out(window: int) -> int:
+    """The cells the replay view lays the row out in at `window` columns: the drawn width (window − 8), floored at 20
+    (`ReplayView._transport_width`)."""
+    return max(window - 8, 20)
+
+
+@pytest.mark.parametrize("playing, windows", [(True, range(32, 48)), (False, range(33, 48))],
+                         ids=("playing", "paused"))
+def test_the_transport_rows_known_limit_cannot_creep_up(playing, windows):
+    """At every window from 32 columns playing (33 paused) to 47, where the words have moved to the status row, the
+    row fits whole in the cells it is drawn in. It fails if any piece of the smallest form grows."""
+    for window in windows:
+        drawn = window - 8
+        row = plain(transport_pieces(state(playing=playing, **PAST_GAP), drawn, window_width=window,
+                                     input_elsewhere=True))
+        assert len(row) <= drawn, (window, drawn, row)
+
+
+@pytest.mark.parametrize("window", (31, 28, 24, 20))
+@pytest.mark.parametrize("playing", (True, False), ids=("playing", "paused"))
+def test_below_the_limit_the_row_keeps_its_smallest_form_and_only_the_timeline_is_cut(playing, window):
+    """Below the limit the laid-out row is exactly the play glyph, the whole clock and the 10-cell timeline, one
+    space apart, with no speed; the cells drawn (window − 8) hold the glyph and the whole clock, so the crop reaches
+    only the timeline. It fails if the clock shortens or moves, or the timeline goes under its floor."""
+    st = state(playing=playing, **PAST_GAP)
+    row = plain(transport_pieces(st, _laid_out(window), window_width=window, input_elsewhere=True))
+    assert SMALLEST.fullmatch(row), (window, row)
+    glyph = "▶" if playing else "▮▮"
+    assert row[:window - 8].startswith(f" {glyph} {clock_text(st.clock_us)}"), (window, row[:window - 8])
+
+
+def test_a_visible_cell_of_a_cut_timeline_seeks_to_its_true_point():
+    """At 28 columns playing the row is laid out in 20 cells and drawn in 20: a click on the third timeline cell
+    (x = 15) seeks a quarter of the way in, the point that cell stands for in the 10-cell timeline as laid out."""
+    row = TransportRow(config_mod.load())
+    row.show(transport_pieces(state(**PAST_GAP), _laid_out(28), window_width=28, input_elsewhere=True))
+    posted = []
+    row.post_message = posted.append
+    row.on_click(SimpleNamespace(x=15, stop=lambda: None))
+    assert [(m.command, m.fraction) for m in posted] == [("timeline", 0.25)], plain(row._pieces)
