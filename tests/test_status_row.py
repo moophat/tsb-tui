@@ -629,3 +629,24 @@ def test_an_input_notice_keeps_the_replays_moved_words_after_it():
         assert [p.text for p in pieces if p.role == INDICATOR] == ["input withheld"], (width, pieces)
     wide = _text(None, 120, target=target, input_notice=notice, reattach=ReattachStatus(2, 3.0, "the connection dropped"))
     assert wide.startswith(f"{notice} · input withheld"), wide
+
+
+@pytest.mark.parametrize("width, moved", ((120, ""), (40, "input withheld")))
+def test_an_input_notice_behind_a_foreground_replay_keeps_the_replays_hints(width, moved):
+    """CodeRabbit round 4 on #243, ruled (12-29 08:00): an input notice does not hand a foreground replay's row to the
+    reattaching session behind it. The replay's hints stay (its Menu, and Esc Back where the row has room for it), the
+    session's `Esc stops` is not there, and the notice and the moved words stand as ruling 4 composes them: the notice,
+    ` · `, the words, the notice giving way first."""
+    from tsb_tui.widgets.status_row import INDICATOR, ReattachStatus
+
+    target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE, indicator=moved, replay=True)
+    notice = "2 keys not sent while reattaching"
+    pieces = build_pieces(_inputs(None, target=target, input_notice=notice,
+                                  reattach=ReattachStatus(2, 3.0, "the connection dropped")), width)
+    text = "".join(p.text for p in pieces)
+    assert len(text) == width, text
+    assert "stops" not in text and text.endswith("F1 Menu"), text
+    if moved:
+        assert [p.text for p in pieces if p.role == INDICATOR] == [moved], text
+    else:
+        assert text.startswith(notice) and "Esc Back" in text, text

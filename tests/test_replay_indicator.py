@@ -560,7 +560,12 @@ def test_below_the_move_width_the_words_are_in_exactly_one_row_but_under_a_dialo
                 pieces = _row(inputs)
                 text = "".join(p.text for p in pieces)
                 expected = [] if holder == "dialog" else [moved]
-                if _words_in(pieces) != expected or len(text) != 40 or (holder == "dialog" and WITHHELD in text):
+                # Where the replay's target owns the row, no hint of the session behind it is on it (round 4, ruled):
+                # neither the reattach row's `Esc stops` nor the ended row's hints.
+                session_hint = inputs.target is not None and inputs.target.replay and any(
+                    p.text == " stops" or p.action == "new_session_here" for p in pieces)
+                if (_words_in(pieces) != expected or len(text) != 40 or (holder == "dialog" and WITHHELD in text)
+                        or session_hint):
                     wrong.append((holder, behind, f"login={login}", f"notice={notice}", f"label={label}", text))
             assert not wrong, f"{len(wrong)} of 168 states break the rule:\n" + "\n".join(map(str, wrong))
 

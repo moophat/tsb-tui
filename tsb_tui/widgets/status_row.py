@@ -557,8 +557,7 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     compact = is_compact(inputs.chrome, width)
     # The replay view in front takes the row: the session behind it, ended or reattaching, is not what it shows, and
     # Esc there goes back, so the session's own over or reattach row would name keys the view does not take.
-    replay_in_front = (inputs.target is not None and (inputs.target.name == "replay" or inputs.target.replay)
-                       and not inputs.input_notice)
+    replay_in_front = inputs.target is not None and (inputs.target.name == "replay" or inputs.target.replay)
     special = None if replay_in_front else _special(inputs)
     left = special[0] if special is not None else _left(inputs, compact, keys_only)
     if inputs.input_notice:
@@ -592,7 +591,7 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     # The replay view's row ends with the Menu hint, the last to go (the replay design's P4, D43). A replay has no
     # typist, so it takes no other hint of the session's. Space shows always (§6.1), and a failure's way on, `r Retry`,
     # at every width (ruling (a) of 12-24 15:45): the other hints go before them.
-    replay_row = special is None and not inputs.input_notice and target is not None and target.name == "replay"
+    replay_row = special is None and target is not None and target.name == "replay"
     if protected_row:
         protected |= {"menu", "keys", "take_back", "scroll", "detach"}
         present = {action_of(h) for h in hints}
