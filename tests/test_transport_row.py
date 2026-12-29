@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 from types import SimpleNamespace
@@ -319,42 +320,77 @@ PAST_GAP = {"size": (80, 24), "gap_stamps": (us("2026-12-10T07:10:00Z"),)}
 SMALLEST = re.compile(r" (▶|▮▮) \d\d:\d\d:\d\d ▕[█░╳]{10}▏")
 
 
-def _laid_out(window: int) -> int:
-    """The cells the replay view lays the row out in at `window` columns: the drawn width (window − 8), floored at 20
-    (`ReplayView._transport_width`)."""
-    return max(window - 8, 20)
+def _view_widths(serve, wait_until, monkeypatch, windows) -> dict[int, tuple[int, int]]:
+    """The replay view's own widths at each window, never a copied formula: the cells it lays the transport row out
+    in (`ReplayView._transport_width`) and the cells the row is drawn in (the row's own width). The replay states
+    gallery's recording, held past its gap, is resized through `windows`."""
+    from test_replay_states_gallery import (
+        PAST_THE_GAP,
+        app_for,
+        hold_at,
+        open_states,
+        serve_states,
+    )
+
+    hold_at(monkeypatch, PAST_THE_GAP)
+    widths: dict[int, tuple[int, int]] = {}
+
+    async def measure():
+        server, url = serve()
+        serve_states(server)
+        size = (max(windows), 24)
+        app = app_for(url, size)
+        async with app.run_test(size=size) as pilot:
+            _screen, view = await open_states(app, pilot, wait_until, play=True)
+            await wait_until(pilot, lambda: view.player.position == PAST_THE_GAP, "held past the gap")
+            for window in windows:
+                await pilot.resize_terminal(window, 24)
+                for _ in range(4):
+                    await pilot.pause()
+                widths[window] = (view._transport_width(), view.transport.size.width)
+
+    asyncio.run(measure())
+    return widths
 
 
 @pytest.mark.parametrize("playing, windows", [(True, range(32, 48)), (False, range(33, 48))],
                          ids=("playing", "paused"))
-def test_the_transport_rows_known_limit_cannot_creep_up(playing, windows):
+def test_the_transport_rows_known_limit_cannot_creep_up(serve, wait_until, monkeypatch, playing, windows):
     """At every window from 32 columns playing (33 paused) to 47, where the words have moved to the status row, the
-    row fits whole in the cells it is drawn in. It fails if any piece of the smallest form grows."""
+    row laid out in the view's own width fits whole in the cells the view draws it in. It fails if any piece of the
+    smallest form grows, or if the view lays the row out in more cells than it draws."""
+    widths = _view_widths(serve, wait_until, monkeypatch, windows)
     for window in windows:
-        drawn = window - 8
-        row = plain(transport_pieces(state(playing=playing, **PAST_GAP), drawn, window_width=window,
+        laid, drawn = widths[window]
+        row = plain(transport_pieces(state(playing=playing, **PAST_GAP), laid, window_width=window,
                                      input_elsewhere=True))
-        assert len(row) <= drawn, (window, drawn, row)
+        assert len(row) <= drawn, (window, laid, drawn, row)
 
 
-@pytest.mark.parametrize("window", (31, 28, 24, 20))
 @pytest.mark.parametrize("playing", (True, False), ids=("playing", "paused"))
-def test_below_the_limit_the_row_keeps_its_smallest_form_and_only_the_timeline_is_cut(playing, window):
-    """Below the limit the laid-out row is exactly the play glyph, the whole clock and the 10-cell timeline, one
-    space apart, with no speed; the cells drawn (window − 8) hold the glyph and the whole clock, so the crop reaches
-    only the timeline. It fails if the clock shortens or moves, or the timeline goes under its floor."""
+def test_below_the_limit_the_row_keeps_its_smallest_form_and_only_the_timeline_is_cut(serve, wait_until,
+                                                                                         monkeypatch, playing):
+    """At 31, 28, 24 and 20 columns the row laid out in the view's own width is exactly the play glyph, the whole
+    clock and the 10-cell timeline, one space apart, with no speed; the cells the view draws hold the glyph and the
+    whole clock, so the crop reaches only the timeline. It fails if the clock shortens or moves, or the timeline goes
+    under its floor."""
+    windows = (31, 28, 24, 20)
+    widths = _view_widths(serve, wait_until, monkeypatch, windows)
     st = state(playing=playing, **PAST_GAP)
-    row = plain(transport_pieces(st, _laid_out(window), window_width=window, input_elsewhere=True))
-    assert SMALLEST.fullmatch(row), (window, row)
     glyph = "▶" if playing else "▮▮"
-    assert row[:window - 8].startswith(f" {glyph} {clock_text(st.clock_us)}"), (window, row[:window - 8])
+    for window in windows:
+        laid, drawn = widths[window]
+        row = plain(transport_pieces(st, laid, window_width=window, input_elsewhere=True))
+        assert SMALLEST.fullmatch(row), (window, row)
+        assert row[:drawn].startswith(f" {glyph} {clock_text(st.clock_us)}"), (window, row[:drawn])
 
 
-def test_a_visible_cell_of_a_cut_timeline_seeks_to_its_true_point():
-    """At 28 columns playing the row is laid out in 20 cells and drawn in 20: a click on the third timeline cell
+def test_a_visible_cell_of_a_cut_timeline_seeks_to_its_true_point(serve, wait_until, monkeypatch):
+    """At 28 columns playing the row is laid out in the view's own width (20 cells): a click on the third timeline cell
     (x = 15) seeks a quarter of the way in, the point that cell stands for in the 10-cell timeline as laid out."""
+    laid, _ = _view_widths(serve, wait_until, monkeypatch, (28,))[28]
     row = TransportRow(config_mod.load())
-    row.show(transport_pieces(state(**PAST_GAP), _laid_out(28), window_width=28, input_elsewhere=True))
+    row.show(transport_pieces(state(**PAST_GAP), laid, window_width=28, input_elsewhere=True))
     posted = []
     row.post_message = posted.append
     row.on_click(SimpleNamespace(x=15, stop=lambda: None))
