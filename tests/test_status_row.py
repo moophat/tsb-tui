@@ -650,3 +650,40 @@ def test_an_input_notice_behind_a_foreground_replay_keeps_the_replays_hints(widt
         assert [p.text for p in pieces if p.role == INDICATOR] == [moved], text
     else:
         assert text.startswith(notice) and "Esc Back" in text, text
+
+
+# -- tsb-tui #247 (ruled 12-29 13:3x): on the replay row the Menu hint keeps a 2-cell gap from the withheld-input
+# words or gives way; the words never go. Where the by-TSB words cannot be whole, the row shows `input withheld`. --
+
+def _replay_row(words: str, width: int) -> list:
+    target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE, indicator=words, indicator_action="replay:replay_input",
+                        first_to_leave="replay_close", replay=True)
+    return build_pieces(_inputs(None, target=target), width)
+
+
+@pytest.mark.parametrize("words, menu_from", [("input withheld", 23), ("input withheld by TSB", 30)])
+def test_the_replay_rows_menu_keeps_two_cells_from_the_words_or_gives_way(words, menu_from):
+    """#247 test 1: from 14 to 40 columns (21 for the by-TSB words) the words lead the row, whole, once; `F1 Menu` is
+    on the row only from the width where the words, two cells and the hint all fit; and the words are never followed
+    by fewer than two spaces."""
+    from tsb_tui.widgets.status_row import INDICATOR
+
+    for width in range(14 if words == "input withheld" else 21, 41):
+        pieces = _replay_row(words, width)
+        row = "".join(p.text for p in pieces)
+        assert len(row) == width, (width, row)
+        assert [p.text for p in pieces if p.role == INDICATOR] == [words] and row.count(words) == 1, (width, row)
+        assert row.startswith((words, f"keys → replay · {words}")), (width, row)
+        assert ("F1 Menu" in row) == (width >= menu_from), (width, row)
+        after = row[row.index(words) + len(words):]
+        assert not after.strip() or after.startswith("  "), (width, row)
+
+
+def test_where_the_by_tsb_words_cannot_be_whole_the_row_shows_input_withheld():
+    """#247 test 5 (the sub-pick): at 20 columns `input withheld by TSB` (21 cells) cannot be whole, so the row reads
+    `input withheld`; from 21 columns up the by-TSB words are whole."""
+    narrow = "".join(p.text for p in _replay_row("input withheld by TSB", 20))
+    assert narrow.startswith("input withheld") and "by TSB" not in narrow and len(narrow) == 20, narrow
+    for width in range(21, 41):
+        row = "".join(p.text for p in _replay_row("input withheld by TSB", width))
+        assert "input withheld by TSB" in row, (width, row)

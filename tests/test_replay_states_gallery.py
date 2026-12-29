@@ -256,3 +256,103 @@ def test_below_its_width_input_withheld_is_on_the_status_row(serve, wait_until, 
             await picture(app, pilot, "replay-playing" if play else "replay-paused", size)
 
     asyncio.run(check())
+
+
+# -- tsb-tui #246 (ruled 12-29 13:3x): the seek, the end and loading at the gallery's narrowest sizes. --
+
+NARROW_SIZES = ((40, 24), (46, 24))
+
+
+def hold_answers(monkeypatch, position: int, *, screen: bool = False, frames_from: int | None = None) -> None:
+    """As `hold_at`, and TSB's answers held: a seek's screen answer (`screen`), or every frames read from index
+    `frames_from` on, so the transport row stays in its seek or loading state for the picture."""
+    real = replay_view.ReplayPlayer
+    players = []
+
+    async def sleep(_seconds):
+        if players and players[-1].position >= position:
+            await asyncio.Event().wait()
+
+    def player(*args, **kwargs):
+        fetch_frames, fetch_screen = kwargs["fetch_frames"], kwargs["fetch_screen"]
+
+        async def frames_held(a, b, include_input):
+            if frames_from is not None and a >= frames_from:
+                await asyncio.Event().wait()
+            return await fetch_frames(a, b, include_input)
+
+        async def screen_held(*args, **kwargs):
+            if screen:
+                await asyncio.Event().wait()
+            return await fetch_screen(*args, **kwargs)
+
+        players.append(real(*args, **{**kwargs, "sleep": sleep, "fetch_frames": frames_held,
+                                      "fetch_screen": screen_held}))
+        return players[-1]
+
+    monkeypatch.setattr(replay_view, "ReplayPlayer", player)
+
+
+@pytest.mark.parametrize("size", NARROW_SIZES)
+def test_a_seek_to_a_time_at_narrow_widths(serve, wait_until, monkeypatch, size):
+    """A Go to… time with TSB's screen answer held: `◐ going to 14:20:00` at 46 columns, `◐ to 14:20:00` at 40, the
+    target whole and the timeline at its floor."""
+    hold_answers(monkeypatch, PAST_THE_GAP, screen=True)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, size)
+        async with app.run_test(size=size) as pilot:
+            _screen, view = await open_states(app, pilot, wait_until, play=True)
+            await wait_until(pilot, lambda: view.player.position == PAST_THE_GAP, "held past the gap")
+            target = int(datetime.datetime.fromisoformat("2026-12-10T07:20:00+00:00").timestamp()) * 1_000_000
+            seek = asyncio.ensure_future(view.player.seek("time", target))
+            await wait_until(pilot, lambda: view.player.going is not None, "the seek under way")
+            words = "◐ going to 14:20:00" if size[0] == 46 else "◐ to 14:20:00"
+            await wait_until(pilot, lambda: view.transport.text.startswith(f" {words} "), "the seek's row")
+            await picture(app, pilot, "replay-seek", size)
+            seek.cancel()
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("size", NARROW_SIZES)
+def test_the_end_at_narrow_widths(serve, wait_until, monkeypatch, size):
+    """The recording played to its end: `■ end · killed 14:31:40` at 46 columns, `■ end · 14:31:40` at 40, the end
+    time whole."""
+    hold_at(monkeypatch, len(FRAMES) + 1)  # never held: it plays to its end
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, size)
+        async with app.run_test(size=size) as pilot:
+            _screen, view = await open_states(app, pilot, wait_until, play=True)
+            await wait_until(pilot, lambda: view.player.at_end, "the end")
+            words = "■ end · killed 14:31:40" if size[0] == 46 else "■ end · 14:31:40"
+            await wait_until(pilot, lambda: view.transport.text.startswith(f" {words} "), "the end's row")
+            await picture(app, pilot, "replay-end", size)
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("size", NARROW_SIZES)
+def test_loading_at_narrow_widths(serve, wait_until, monkeypatch, size):
+    """A frames read held (ranges of 6 frames, every read from index 6 on held): `◐ loading`, the clock whole and the
+    timeline, at both sizes."""
+    monkeypatch.setenv("TSB_TUI_REPLAY_RANGE_FRAMES", str(FAILS_FROM))
+    hold_answers(monkeypatch, len(FRAMES) + 1, frames_from=FAILS_FROM)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, size)
+        async with app.run_test(size=size) as pilot:
+            _screen, view = await open_states(app, pilot, wait_until, play=True)
+            await wait_until(pilot, lambda: view.player.position == FAILS_FROM and view.player.loading is not None,
+                             "frame 6 next, its frames read held")
+            await wait_until(pilot, lambda: view.transport.text.startswith(" ◐ loading "), "the loading row")
+            await picture(app, pilot, "replay-loading", size)
+
+    asyncio.run(check())

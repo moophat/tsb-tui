@@ -314,6 +314,9 @@ NO_SESSION = "no session open"
 
 Left = list[Piece] | list[Item]  # the words before the hints: fixed pieces, or items laid out by `_lay`
 INDICATOR = "indicator"  # the role of the replay's withheld-input words on the row: drawn muted, never cut
+# The withheld-input words the row shows where their by-TSB form cannot be whole, at 20 columns (tsb-tui #247's
+# sub-pick, ruled 12-29): whole and true, without `by TSB`.
+INDICATOR_SHORT = "input withheld"
 
 
 def _left(inputs: StatusInputs, compact: bool, keys_only: bool = False) -> Left:
@@ -614,6 +617,9 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     else:
         rank = {name: i for i, name in enumerate(inputs.hint_priority)}
         drop_order = sorted(ordinary, key=lambda n: rank.get(n, len(rank)), reverse=True)
+    # Where the by-TSB words cannot be whole, the row shows `input withheld` (tsb-tui #247's sub-pick).
+    left = [replace(p, text=INDICATOR_SHORT) if p.role == INDICATOR and len(p.text) > width
+            and p.text.startswith(INDICATOR_SHORT) else p for p in left]
     original_left = left
     left, hints = _fit(original_left, hints, drop_order, width)
     if protected and width < 80:
@@ -624,7 +630,9 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
             used = _width(left) + sum(_width(p) for _, p in hints) + len(GAP) * max(len(hints) - 1, 0)
             if used + (MIN_GAP if hints and left else 0) <= width:
                 break
-            if action == "menu" and width >= len("F1 Menu"):
+            # The Menu is the last to go; on the replay row it stays only with MIN_GAP between it and the withheld-input
+            # words, which never go (tsb-tui #247): when the words, the gap and the hint do not all fit, it gives way.
+            if action == "menu" and width >= len("F1 Menu") and not replay_row:
                 break
             hints = [h for h in hints if action_of(h) != action]
             left, hints = _fit(original_left, hints, [], width)
