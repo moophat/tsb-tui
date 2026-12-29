@@ -400,6 +400,37 @@ def test_with_the_keys_label_off_the_moved_words_are_the_status_rows_left_alone(
     asyncio.run(check())
 
 
+@pytest.mark.parametrize("label", (False, True), ids=("label off", "label on"))
+def test_where_the_keys_label_fits_the_setting_alone_decides_it_beside_the_moved_words(serve, wait_until, monkeypatch,
+                                                                                      label):
+    """#244: at 40 columns `keys → replay ·` gives way anyway, so the case above cannot see `status.keys_indicator`.
+    At 70 columns with the sidebar open but not focused, the transport row is drawn under 40 cells, so the words move
+    to the status row, and that row has room for the label: off, it starts with the words and has no `keys →`; on, it
+    starts `keys → replay · input withheld`."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+    monkeypatch.setenv("TSB_TUI_STATUS_KEYS_INDICATOR", "true" if label else "false")
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (70, 24))
+        async with app.run_test(size=(70, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            screen.open_sidebar(focus=False)
+            await wait_until(pilot, lambda: view.transport.size.width < 40 and WITHHELD in screen.status.text,
+                             "the sidebar open, the words on the status row")
+            await settled(pilot)
+            transport, status, _ = rows(screen, view)
+            assert WITHHELD not in transport, transport
+            assert [p.text for p in _indicator(screen)] == [WITHHELD], status
+            if label:
+                assert status.startswith(f"keys → replay · {WITHHELD}"), status
+            else:
+                assert status.startswith(WITHHELD) and "keys →" not in status, status
+
+    asyncio.run(check())
+
+
 def test_with_the_sidebar_focused_the_status_row_keeps_the_replays_moved_words(serve, wait_until, monkeypatch):
     """At 70 columns an open sidebar narrows the transport row below 40 cells, so the words move; when the sidebar
     takes the keys its target holds the row, and the replay's words ride on it with the replay's click (the 12-29 02:00
