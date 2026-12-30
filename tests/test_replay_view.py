@@ -508,6 +508,11 @@ def test_the_status_rows_enter_hint_follows_the_selected_row(serve, wait_until, 
         async with app.run_test(size=(160, 45)) as pilot:
             screen = await open_tab(app, pilot, wait_until)
             view = screen.fleet_view
+            # The tab's rows, and its `▾ more` row, come from the view's own model, which takes the loaded page a
+            # moment after the Recordings model has it: wait for that state, the one the row and its hint are
+            # laid out from, before selecting the row (tsb-tui #250).
+            await wait_until(pilot, lambda: view.model.recordings_more and len(view.model.recordings) > 0,
+                             "the page and its ▾ more row in the tab's model")
             view.selected = (GROUP_RECORDINGS, MORE_ROW)
             view._relayout()
             enter = screen._fleet_view_keys_target().hints[0]
