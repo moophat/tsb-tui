@@ -662,10 +662,11 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
 
 
 def _cut_at_the_right_edge(pieces: list[Piece], width: int) -> list[Piece]:
-    """The last rule of every status row (tsb-tui #251, on #227's known limit, under the 80x24 minimum): a row still
-    wider than its width after fitting, whatever survived (at width 1 a pill, or an Esc hint no rule drops), is cut
-    at its right edge to the width. Fitting is unchanged, so a row that fits is returned as it is."""
-    if sum(cell_len(p.text) for p in pieces) <= width:
+    """The last rule of every status row (tsb-tui #251, on #227's known limit, under the 80x24 minimum): below 80
+    columns, a row still wider than its width after fitting, whatever survived (at width 1 a pill, or an Esc hint no
+    rule drops), is cut at its right edge to the width. At 80 columns and more a row is what fitting made it, so the
+    ruled order in which protected hints leave holds there. Fitting is unchanged: a row that fits is returned as is."""
+    if width >= 80 or sum(cell_len(p.text) for p in pieces) <= width:
         return pieces
     out: list[Piece] = []
     used = 0

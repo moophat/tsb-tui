@@ -785,3 +785,24 @@ def test_no_status_row_is_ever_wider_than_its_width():
         for width in range(1, 31):
             row = "".join(p.text for p in build_pieces(inputs, width, keys_only=keys_only))
             assert cell_len(row) <= width, (kind, width, row)
+
+
+def test_no_status_row_is_cut_at_80_columns_or_more(monkeypatch):
+    """tsb-tui #251, the 16:05 ruling (A): the last cut applies only below the TUI's 80-column minimum, the #227
+    precedent's own words. At 80 columns and more every row is what fitting made it, the drawn ones and the pill row
+    alike (its 91 cells at 80-90 are tsb-tui #253's, not this rule's), so the ruled drop order holds there."""
+    from tsb_tui.widgets import status_row
+
+    def build(cut: bool, inputs, width: int, keys_only: bool) -> list:
+        if not cut:
+            monkeypatch.setattr(status_row, "_cut_at_the_right_edge", lambda pieces, width: pieces)
+        try:
+            return status_row.build_pieces(inputs, width, keys_only=keys_only)
+        finally:
+            monkeypatch.undo()
+
+    owner = state_of(me=(ME, ME_USER), owner=ME_USER, holder=(PEER, PEER_USER), clients=THREE)
+    rows = [*_every_row_kind(), ("session/they type/owner/pill", _inputs(owner, leader="Ctrl+\\"), False)]
+    for kind, inputs, keys_only in rows:
+        for width in range(80, 121):
+            assert build(True, inputs, width, keys_only) == build(False, inputs, width, keys_only), (kind, width)
