@@ -621,8 +621,12 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     left = [replace(p, text=INDICATOR_SHORT) if p.role == INDICATOR and len(p.text) > width
             and p.text.startswith(INDICATOR_SHORT) else p for p in left]
     # Below even that form's width (14 cells) the words are cut at their right edge to the row, and nothing else is
-    # drawn: the row is never wider than its width (tsb-tui #251, on #227's known limit, under the 80x24 minimum).
-    left = [replace(p, text=p.text[:width]) if p.role == INDICATOR and len(p.text) > width else p for p in left]
+    # drawn: the row is never wider than its width (tsb-tui #251, on #227's known limit, under the 80x24 minimum). This
+    # comes before any hint is fitted, since a hint no rule drops (an Esc on a row an input notice unprotects) would
+    # otherwise stay beside the cut words; the notice before the words goes too.
+    cut = next((p for p in left if p.role == INDICATOR and len(p.text) > width), None)
+    if cut is not None:
+        left, hints, drop_order, protected = [replace(cut, text=cut.text[:width])], [], [], set()
     original_left = left
     left, hints = _fit(original_left, hints, drop_order, width)
     if protected and width < 80:

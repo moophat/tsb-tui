@@ -719,3 +719,23 @@ def test_below_14_columns_the_moved_words_are_cut_at_the_rows_right_edge(words):
         row = "".join(p.text for p in _replay_row(words, width))
         assert len(row) == width, (width, row)
         assert "input withheld".startswith(row), (width, row)
+
+
+@pytest.mark.parametrize("name", ("targets", "rail", "replay"))
+@pytest.mark.parametrize("words", ("input withheld", "input withheld by TSB"))
+def test_below_14_columns_a_row_with_an_input_notice_draws_only_the_cut_words(name, words):
+    """tsb-tui #251, Codex's finding on 99e0307: an input notice turns the row's protection off, and the row's `Esc`
+    hint is never an ordinary one to drop, so below 14 columns the hint stayed beside the cut words, wider than the
+    width. The below-14 rule comes before any hint is fitted: the row is the words cut to its width and nothing else,
+    the notice and every hint gone."""
+    from tsb_tui.widgets.status_row import ReattachStatus
+
+    hints = (Hint("⏎", "Open", "sidebar:pick"), Hint("Esc", "Back", "sidebar:back"))
+    target = KeysTarget(name, hints, "", indicator=words, indicator_action="replay:replay_input", replay=True)
+    for width in range(1, 14):
+        pieces = build_pieces(_inputs(None, target=target, input_notice="2 keys not sent while reattaching",
+                                      reattach=ReattachStatus(2, 3.0, "the connection dropped")), width)
+        row = "".join(p.text for p in pieces)
+        assert len(row) == width, (width, row)
+        assert "input withheld".startswith(row), (width, row)
+        assert not [p for p in pieces if p.role in ("hint", "hint_key")], (width, pieces)
