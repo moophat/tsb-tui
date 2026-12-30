@@ -631,3 +631,51 @@ def test_below_40_columns_the_words_are_whole_on_the_status_row_alone(serve, wai
                     assert status.count(WITHHELD) == 1 and words == [WITHHELD], (where, status)
 
     asyncio.run(check())
+
+
+def test_at_20_to_23_columns_the_menu_hint_gives_way_to_the_words(serve, wait_until, monkeypatch):
+    """tsb-tui #247 test 2: at 20 to 23 columns, playing and paused, `input withheld` is whole in exactly one row, the
+    status row; `F1 Menu` is absent at 20 to 22, where it cannot keep two cells from the words, and the row reads
+    `input withheld  F1 Menu` at 23."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (23, 24))
+        async with app.run_test(size=(23, 24)) as pilot:
+            screen, view = await held(app, pilot, wait_until)
+            for paused in (False, True):
+                if paused:
+                    await pilot.press("space")
+                    await wait_until(pilot, lambda: not view.player.playing, "paused")
+                for width in (23, 22, 21, 20):
+                    await pilot.resize_terminal(width, 24)
+                    await settled(pilot)
+                    await settled(pilot)
+                    transport, status, _ = rows(screen, view)
+                    where = (width, "paused" if paused else "playing")
+                    assert WITHHELD not in transport and status.count(WITHHELD) == 1, (where, transport, status)
+                    if width == 23:
+                        assert status == "input withheld  F1 Menu", (where, status)
+                    else:
+                        assert "F1" not in status and status.rstrip() == WITHHELD, (where, status)
+
+    asyncio.run(check())
+
+
+def test_at_20_columns_f1_opens_the_menu_with_no_hint_drawn(serve, wait_until, monkeypatch):
+    """tsb-tui #247 test 3: the Menu hint has given way at 20 columns, and F1 still opens the Menu."""
+    hold_at(monkeypatch, PAST_THE_GAP)
+
+    async def check():
+        server, url = serve()
+        serve_states(server)
+        app = app_for(url, (20, 24))
+        async with app.run_test(size=(20, 24)) as pilot:
+            screen, _view = await held(app, pilot, wait_until)
+            assert "F1" not in screen.status.text, screen.status.text
+            await pilot.press("f1")
+            await wait_until(pilot, lambda: screen._menu_open, "the Menu open")
+
+    asyncio.run(check())

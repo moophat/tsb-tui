@@ -314,6 +314,9 @@ NO_SESSION = "no session open"
 
 Left = list[Piece] | list[Item]  # the words before the hints: fixed pieces, or items laid out by `_lay`
 INDICATOR = "indicator"  # the role of the replay's withheld-input words on the row: drawn muted, never cut
+# The withheld-input words the row shows where their by-TSB form cannot be whole, at 20 columns (tsb-tui #247's
+# sub-pick, ruled 12-29): whole and true, without `by TSB`.
+INDICATOR_SHORT = "input withheld"
 
 
 def _left(inputs: StatusInputs, compact: bool, keys_only: bool = False) -> Left:
@@ -614,6 +617,16 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
     else:
         rank = {name: i for i, name in enumerate(inputs.hint_priority)}
         drop_order = sorted(ordinary, key=lambda n: rank.get(n, len(rank)), reverse=True)
+    # Where the by-TSB words cannot be whole, the row shows `input withheld` (tsb-tui #247's sub-pick).
+    left = [replace(p, text=INDICATOR_SHORT) if p.role == INDICATOR and len(p.text) > width
+            and p.text.startswith(INDICATOR_SHORT) else p for p in left]
+    # Below even that form's width (14 cells) the words are cut at their right edge to the row, and nothing else is
+    # drawn: the row is never wider than its width (tsb-tui #251, on #227's known limit, under the 80x24 minimum). This
+    # comes before any hint is fitted, since a hint no rule drops (an Esc on a row an input notice unprotects) would
+    # otherwise stay beside the cut words; the notice before the words goes too.
+    cut = next((p for p in left if p.role == INDICATOR and len(p.text) > width), None)
+    if cut is not None:
+        left, hints, drop_order, protected = [replace(cut, text=cut.text[:width])], [], [], set()
     original_left = left
     left, hints = _fit(original_left, hints, drop_order, width)
     if protected and width < 80:
@@ -624,8 +637,10 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
             used = _width(left) + sum(_width(p) for _, p in hints) + len(GAP) * max(len(hints) - 1, 0)
             if used + (MIN_GAP if hints and left else 0) <= width:
                 break
-            if action == "menu" and width >= len("F1 Menu"):
-                break
+            # The Menu is the last to go, and on every row it stays only with MIN_GAP between it and the words before it
+            # (tsb-tui #247, #248): where those words never go (the keyboard pill, the replay's moved withheld-input
+            # words), the hint gives way when the words, the gap and the hint do not all fit. A row whose words give
+            # way keeps the hint alone, since the gap is owed only to words.
             hints = [h for h in hints if action_of(h) != action]
             left, hints = _fit(original_left, hints, [], width)
     if (target is not None and target.note_if_room and left and left == _left(inputs, compact, keys_only)
@@ -643,7 +658,27 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
         pieces.extend(parts)
     if inputs.glyph_set != glyphs.UNICODE:
         pieces = [replace(piece, text=glyphs.render(piece.text, inputs.glyph_set)) for piece in pieces]
-    return pieces
+    return _cut_at_the_right_edge(pieces, width)
+
+
+def _cut_at_the_right_edge(pieces: list[Piece], width: int) -> list[Piece]:
+    """The last rule of every status row (tsb-tui #251, on #227's known limit, under the 80x24 minimum): below 80
+    columns, a row still wider than its width after fitting, whatever survived (at width 1 a pill, or an Esc hint no
+    rule drops), is cut at its right edge to the width. At 80 columns and more a row is what fitting made it, so the
+    ruled order in which protected hints leave holds there. Fitting is unchanged: a row that fits is returned as is."""
+    if width >= 80 or sum(cell_len(p.text) for p in pieces) <= width:
+        return pieces
+    out: list[Piece] = []
+    used = 0
+    for piece in pieces:
+        cells = cell_len(piece.text)
+        if used + cells > width:
+            if width > used:
+                out.append(replace(piece, text=set_cell_size(piece.text, width - used)))
+            break
+        out.append(piece)
+        used += cells
+    return out
 
 
 def frame_title(inputs: StatusInputs, number: int, width: int) -> str:

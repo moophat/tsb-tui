@@ -8,6 +8,7 @@ draws them and turns a click into a `Clicked` message for the view.
 from __future__ import annotations
 
 import datetime
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -203,22 +204,19 @@ def transport_pieces(state: TransportState, width: int, *, window_width: int | N
     if state.notice is not None:
         return _with_notice(state, width, narrow)
     if state.going is not None:
-        head = [[_spin(f"going to {state.going}")]]
+        heads = [[[_spin(text)]] for text in seek_forms(state.going, state.scanning)]
         if state.scanning is not None:
-            a, b = state.scanning
-            head = [[_spin(f"going to {state.going} · reading frames {R.group(a)} to {R.group(b)} to learn the "
-                           f"screen's size")]]
             tail = [(4, Piece(_elapsed(state, narrow)))]
         else:
             tail = [(4, Piece("asking TSB for the screen at that time", "text_muted"))]
-        return lead + _fit(state, width, head, tail, narrow)
+        return lead + _fit(state, width, heads[0], tail, narrow, shorter=heads[1:])
     if state.at_end:
         # The end state draws the head at the record's end: the timeline fills, and the elapsed time, which follows the
         # head (§3.5), reads the length (the end row of §3.11's mockup; the designer's D4, ruled).
         state = replace(state, clock_us=state.end_us)
-        head = [[Piece(f"■ end · {state.end_text}" if state.end_text else "■ end", "text", "toggle")]]
+        heads = [[[Piece(text, "text", "toggle")]] for text in end_forms(state.end_text)]
         tail = [(4, Piece(_elapsed(state, narrow))), (1, Piece("Space plays it again", "text_muted", "toggle"))]
-        return lead + _fit(state, width, head, tail, narrow)
+        return lead + _fit(state, width, heads[0], tail, narrow, shorter=heads[1:])
     # The idle note (P9) has a short form at 80 columns or less and drops when even that does not fit: the timeline
     # never leaves the row for it, it only shrinks (ruling (b) of 12-24 15:45).
     notes = [""]
@@ -239,9 +237,11 @@ def _timed(state: TransportState, width: int, window: int, narrow: bool, time: s
     """The row's parts after the lead, while it plays, pauses or loads, with `time` as the time piece."""
     if state.loading is not None:
         a, b = state.loading
-        head = [[_spin(f"loading frames {R.group(a)} to {R.group(b)}")], [Piece(time, "text", "goto")]]
+        clock = [Piece(time, "text", "goto")]
+        heads = [[[_spin(f"loading frames {R.group(a)} to {R.group(b)}")], clock], [[_spin("loading")], clock],
+                 [[Piece("◐", "text")], clock]]
         tail = [(4, Piece(_elapsed(state, narrow))), (1, Piece("play waits for them", "text_muted"))]
-        return _fit(state, width, head, tail, narrow)
+        return _fit(state, width, heads[0], tail, narrow, shorter=heads[1:])
     head = [_state_pieces(state, narrow), [Piece(time, "text", "goto")]]
     # The parts after the timeline in their drawn order (§1.5's mockups), each with its drop rank (§1.4).
     tail: list[tuple[int, Piece]] = [(4, Piece(_elapsed(state, narrow)))]
@@ -258,7 +258,38 @@ def _timed(state: TransportState, width: int, window: int, narrow: bool, time: s
         tail.append((1, Piece("input on · audited", "steel", command)))
     elif word in ("withheld", "withheld_by_tsb") and not input_elsewhere:
         tail.append((9, Piece(withheld_words(state, narrow) or "", "text_muted", command)))
-    return _fit(state, width, head, tail, narrow)
+    return _fit(state, width, head, tail, narrow, shorter=[_without_speed(head)])
+
+
+def seek_forms(going: str, scanning: tuple[int, int] | None) -> list[str]:
+    """A seek's words, fullest first (tsb-tui #246): the scan's purpose, its frame numbers and the scan clause leave,
+    then `going`, then `to`. The target (`14:20:00`, `frame 4 812`) is never cut or shortened."""
+    forms = []
+    if scanning is not None:
+        a, b = R.group(scanning[0]), R.group(scanning[1])
+        forms = [f"going to {going} · reading frames {a} to {b} to learn the screen's size",
+                 f"going to {going} · reading frames {a} to {b}", f"going to {going} · reading frames"]
+    return [*forms, f"going to {going}", f"to {going}", going]
+
+
+# `killed (idle) at 14:31:40`, as `end_text` writes it, and nothing else: a state that starts with a non-space and holds
+# no parenthesis, a reason that holds none (the end reasons are enum words), and the time as `HH:MM:SS` when the end
+# parses. Any other text keeps its single form.
+_END_TEXT = re.compile(r"(?P<state>[^\s()][^()]*?) \((?P<reason>[^()]*)\)(?: at (?P<time>\d{2}:\d{2}:\d{2}))?")
+
+
+def end_forms(text: str) -> list[str]:
+    """The end head's words, fullest first (tsb-tui #246): `at`, the reason, the state word, then `end ·` leave. The
+    end time is never cut or shortened, and `end ·` leaves only when a time stays after it. The parts are read from
+    `end_text`'s own form."""
+    match = _END_TEXT.fullmatch(text) if text else None
+    if match is None:
+        return [f"■ end · {text}" if text else "■ end"]
+    state, reason, time = match["state"], match["reason"], match["time"]
+    if time:
+        return [f"■ end · {state} ({reason}) at {time}", f"■ end · {state} ({reason}) {time}",
+                f"■ end · {state} {time}", f"■ end · {time}", f"■ {time}"]
+    return [f"■ end · {state} ({reason})", f"■ end · {state}", "■ end"]
 
 
 def _spin(text: str) -> Piece:
@@ -287,13 +318,15 @@ def _without_speed(head: list[list[Piece]]) -> list[list[Piece]]:
 
 
 def _fit(state: TransportState, width: int, head: list[list[Piece]], tail: list[tuple[int, Piece]], narrow: bool,
-         *, keep: int = 9) -> list[Piece]:
+         *, keep: int = 9, shorter: Sequence[list[list[Piece]]] = ()) -> list[Piece]:
     """Lay out `head` (its parts, each a list of pieces), the timeline, then `tail` (each part a `(rank, piece)` in its
     drawn order), three spaces apart.
     The timeline shrinks to its 10-cell floor first (and holds the floor at 80 columns or less, N2); then parts drop by
     rank, lowest first: input on, the frame, the size, the elapsed time. A part of rank `keep` never drops: `input
-    withheld` (phase 23 requirement 4). When the row still does not fit, its gaps narrow to one space, and then the
-    speed leaves the head (the designer's pick), so `input withheld` stays whole down to a 39-cell row."""
+    withheld` (phase 23 requirement 4). When the row still does not fit, its gaps narrow to one space, and then the head
+    takes its `shorter` forms in turn, fullest first, until one fits or none is left: the playing head's is the glyph
+    without its speed (the designer's pick), so `input withheld` stays whole down to a 39-cell row; a seek's, the end's
+    and loading's step their words down and never cut a time (tsb-tui #246)."""
     room = width - 1
 
     def base_of(head: list[list[Piece]], parts: list[tuple[int, Piece]], gap: str) -> int:
@@ -312,8 +345,10 @@ def _fit(state: TransportState, width: int, head: list[list[Piece]], tail: list[
     gap = GAP
     if not fits:
         gap = " "
-        if base_of(head, parts, gap) + TIMELINE_FLOOR > room:
-            head = _without_speed(head)
+        for form in shorter:
+            if base_of(head, parts, gap) + TIMELINE_FLOOR <= room:
+                break
+            head = form
         base = base_of(head, parts, gap)
     cells = TIMELINE_FLOOR if narrow else max(TIMELINE_FLOOR, room - base)
     return _join([*head, timeline_pieces(state, cells), *[[piece] for _, piece in parts]], gap)

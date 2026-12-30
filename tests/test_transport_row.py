@@ -395,3 +395,133 @@ def test_a_visible_cell_of_a_cut_timeline_seeks_to_its_true_point(serve, wait_un
     row.post_message = posted.append
     row.on_click(SimpleNamespace(x=15, stop=lambda: None))
     assert [(m.command, m.fraction) for m in posted] == [("timeline", 0.25)], plain(row._pieces)
+
+
+# -- tsb-tui #246 (ruled 12-29 13:3x): the seek, end and loading rows step their words down through whole forms, the
+# least informative first; a time is never cut. Laid out as the app lays the row out (`max(window − 8, 20)`), and
+# read in the cells drawn (`window − 8`). --
+
+END_TEXT = "killed (idle) at 14:31:40"
+TARGET = "14:20:00"
+SCAN = (1204, 4812)
+
+
+def _laid(window: int) -> int:
+    return max(window - 8, 20)
+
+
+def _row(st: TransportState, window: int) -> str:
+    return plain(transport_pieces(st, _laid(window), window_width=window))
+
+
+def _states() -> dict[str, tuple[TransportState, str]]:
+    """Each narrow state and the time its row must keep whole."""
+    return {
+        "end": (state(at_end=True, end_text=END_TEXT), "14:31:40"),
+        "loading": (state(loading=SCAN), "14:14:40"),
+        "seek": (state(going=TARGET), TARGET),
+        "seek, scanning": (state(going=TARGET, scanning=SCAN), TARGET),
+    }
+
+
+def _forms(name: str) -> list[str]:
+    """The design's forms, fullest first, as the row's words before its timeline (one-space gaps)."""
+    if name == "end":
+        return ["■ end · killed (idle) at 14:31:40", "■ end · killed (idle) 14:31:40", "■ end · killed 14:31:40",
+                "■ end · 14:31:40", "■ 14:31:40"]
+    if name == "loading":
+        return ["◐ loading frames 1 204 to 4 812 14:14:40", "◐ loading 14:14:40", "◐ 14:14:40"]
+    scan = ["◐ going to 14:20:00 · reading frames 1 204 to 4 812 to learn the screen's size",
+            "◐ going to 14:20:00 · reading frames 1 204 to 4 812", "◐ going to 14:20:00 · reading frames"]
+    return (scan if name == "seek, scanning" else []) + ["◐ going to 14:20:00", "◐ to 14:20:00", "◐ 14:20:00"]
+
+
+def _words(row: str) -> str:
+    """The row's words before its timeline, its gaps read as one space."""
+    return re.sub(" {2,}", " ", row[:row.index("▕")]).strip()
+
+
+@pytest.mark.parametrize("name", ("end", "loading", "seek", "seek, scanning"))
+def test_a_narrow_states_time_is_never_cut(name):
+    """#246 test 1: for every window from 20 to 80 the cells drawn hold the state's time whole, once: the end time at
+    the end, the clock while loading, the target while seeking."""
+    st, time = _states()[name]
+    for window in range(20, 81):
+        drawn = _row(st, window)[:window - 8]
+        assert drawn.count(time) == 1, (window, drawn)
+
+
+@pytest.mark.parametrize("window", (80, 65))
+def test_a_scanning_seek_keeps_its_timeline(window):
+    """#246 test 2: at 80 and at the phone's 65 columns the cells drawn of the scanning seek's row hold the whole
+    10-cell timeline, and its words are one of the design's forms."""
+    st, _ = _states()["seek, scanning"]
+    drawn = _row(st, window)[:window - 8]
+    assert re.search(r"▕[█░╳┄]{10}▏", drawn), drawn
+    assert _words(drawn) in _forms("seek, scanning"), drawn
+
+
+@pytest.mark.parametrize("name", ("end", "loading", "seek", "seek, scanning", "seek to a frame"))
+def test_a_narrow_state_takes_the_fullest_form_that_fits(name):
+    """#246 test 3: from 32 columns (35 for a frame target) to 80, the row fits whole in the cells drawn, and its words
+    are the first form in the design's order that fits; never a word cut in half."""
+    if name == "seek to a frame":
+        st, forms, start = state(going="frame 4 812"), ["◐ going to frame 4 812", "◐ to frame 4 812", "◐ frame 4 812"], 35
+    else:
+        st, forms, start = _states()[name][0], _forms(name), 32
+    for window in range(start, 81):
+        drawn, row = window - 8, _row(st, window)
+        assert len(row) <= drawn, (window, row)
+        words = _words(row)
+        assert words in forms, (window, row)
+        fuller = forms[:forms.index(words)]
+        # Each fuller form fails in the tightest layout (one-space gaps, nothing after the timeline): ` form ▕…▏`.
+        assert all(1 + len(f) + 1 + 12 > drawn for f in fuller), (window, words, fuller)
+
+
+@pytest.mark.parametrize("window", (31, 28, 24, 20))
+@pytest.mark.parametrize("name", ("end", "loading", "seek", "seek, scanning"))
+def test_below_32_columns_a_narrow_state_keeps_its_last_form(name, window):
+    """#246 test 4: below the limit each state's laid-out row is its last form and the timeline; its first 11 drawn
+    cells hold the glyph and the whole time, so the crop reaches only the timeline (#227's limit)."""
+    st, time = _states()[name]
+    row = _row(st, window)
+    last = _forms(name)[-1]
+    assert re.fullmatch(rf" {re.escape(last)} ▕[█░╳┄]{{10}}▏", row), (window, row)
+    assert row[:11] == f" {last}" and time in row[:window - 8], (window, row)
+
+
+@pytest.mark.parametrize("window", (80, 46, 40, 24))
+def test_the_end_head_toggles_play_and_the_loading_clock_opens_go_to_in_every_form(window):
+    """#246 test 6: the end's words, whatever their form, are one piece whose click plays again; the loading clock,
+    whatever the words beside it, is a piece of its own whose click opens Go to…."""
+    end = transport_pieces(_states()["end"][0], _laid(window), window_width=window)
+    (head,) = [p for p in end if "■" in p.text]
+    assert head.command == "toggle" and "14:31:40" in head.text, end
+    loading = transport_pieces(_states()["loading"][0], _laid(window), window_width=window)
+    (clock,) = [p for p in loading if p.text == "14:14:40"]
+    assert clock.command == "goto", loading
+
+
+def test_end_text_can_write_an_empty_reason():
+    """A record whose end reason is empty gives `killed ()`: one of the texts `end_forms` must read."""
+    from tsb_tui.widgets.transport_row import end_text
+
+    assert end_text({"end_state": "killed", "end_reason": ""}) == "killed ()"
+
+
+@pytest.mark.parametrize("text, forms", [
+    ("killed (idle)", ["■ end · killed (idle)", "■ end · killed", "■ end"]),
+    ("killed ()", ["■ end · killed ()", "■ end · killed", "■ end"]),
+    ("stopped (retry) at once", ["■ end · stopped (retry) at once"]),
+    ("done (part 1) and (part 2)", ["■ end · done (part 1) and (part 2)"]),
+    (" (idle) at 14:31:40", ["■ end ·  (idle) at 14:31:40"]),
+    ("  (idle) at 14:31:40", ["■ end ·   (idle) at 14:31:40"]),
+], ids=("no time", "an empty reason", "a word for a time", "two groups", "an empty state", "a state of a space"))
+def test_the_end_forms_read_only_what_end_text_writes(text, forms):
+    """The review of #246, ruled: `end_forms` steps down only `state (reason)` with an optional ` at HH:MM:SS`, a state
+    that starts with a non-space and holds no parenthesis, a reason that holds none; any other text keeps its single
+    form, so the row never shortens it into something it does not say."""
+    from tsb_tui.widgets.transport_row import end_forms
+
+    assert end_forms(text) == forms

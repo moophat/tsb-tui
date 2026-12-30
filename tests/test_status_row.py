@@ -650,3 +650,159 @@ def test_an_input_notice_behind_a_foreground_replay_keeps_the_replays_hints(widt
         assert [p.text for p in pieces if p.role == INDICATOR] == [moved], text
     else:
         assert text.startswith(notice) and "Esc Back" in text, text
+
+
+# -- tsb-tui #247 (ruled 12-29 13:3x): on the replay row the Menu hint keeps a 2-cell gap from the withheld-input
+# words or gives way; the words never go. Where the by-TSB words cannot be whole, the row shows `input withheld`. --
+
+def _replay_row(words: str, width: int) -> list:
+    target = KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE, indicator=words, indicator_action="replay:replay_input",
+                        first_to_leave="replay_close", replay=True)
+    return build_pieces(_inputs(None, target=target), width)
+
+
+@pytest.mark.parametrize("words, menu_from", [("input withheld", 23), ("input withheld by TSB", 30)])
+def test_the_replay_rows_menu_keeps_two_cells_from_the_words_or_gives_way(words, menu_from):
+    """#247 test 1: from 14 to 40 columns (21 for the by-TSB words) the words lead the row, whole, once; `F1 Menu` is
+    on the row only from the width where the words, two cells and the hint all fit; and the words are never followed
+    by fewer than two spaces."""
+    from tsb_tui.widgets.status_row import INDICATOR
+
+    for width in range(14 if words == "input withheld" else 21, 41):
+        pieces = _replay_row(words, width)
+        row = "".join(p.text for p in pieces)
+        assert len(row) == width, (width, row)
+        assert [p.text for p in pieces if p.role == INDICATOR] == [words] and row.count(words) == 1, (width, row)
+        assert row.startswith((words, f"keys → replay · {words}")), (width, row)
+        assert ("F1 Menu" in row) == (width >= menu_from), (width, row)
+        after = row[row.index(words) + len(words):]
+        assert not after.strip() or after.startswith("  "), (width, row)
+
+
+def test_where_the_by_tsb_words_cannot_be_whole_the_row_shows_input_withheld():
+    """#247 test 5 (the sub-pick): at 20 columns `input withheld by TSB` (21 cells) cannot be whole, so the row reads
+    `input withheld`; from 21 columns up the by-TSB words are whole."""
+    narrow = "".join(p.text for p in _replay_row("input withheld by TSB", 20))
+    assert narrow.startswith("input withheld") and "by TSB" not in narrow and len(narrow) == 20, narrow
+    for width in range(21, 41):
+        row = "".join(p.text for p in _replay_row("input withheld by TSB", width))
+        assert "input withheld by TSB" in row, (width, row)
+
+
+@pytest.mark.parametrize("name", ("targets", "rail"))
+def test_the_targets_and_rail_rows_menu_keeps_two_cells_from_the_moved_words(name):
+    """#248 (ruling 2): the targets and rail rows carry the replay's moved withheld-input words, with the Menu
+    protected. From 14 to 40 columns the words lead the row, whole and once; `F1 Menu` is on the row only from 23
+    columns, where the words, two cells and the hint all fit; and the words are never followed by fewer than two
+    spaces."""
+    from tsb_tui.widgets.status_row import INDICATOR
+
+    hints = (Hint("⏎", "Open", "sidebar:pick"), Hint("/", "Filter", "sidebar:filter"), Hint("Esc", "Back", "sidebar:back"))
+    target = KeysTarget(name, hints, "", indicator="input withheld", indicator_action="replay:replay_input",
+                        replay=True)
+    for width in range(14, 41):
+        pieces = build_pieces(_inputs(None, target=target), width)
+        row = "".join(p.text for p in pieces)
+        assert len(row) == width, (width, row)
+        assert [p.text for p in pieces if p.role == INDICATOR] == ["input withheld"], (width, row)
+        assert row.count("input withheld") == 1, (width, row)
+        assert ("F1 Menu" in row) == (width >= 23), (width, row)
+        after = row[row.index("input withheld") + len("input withheld"):]
+        assert not after.strip() or after.startswith("  "), (width, row)
+
+
+@pytest.mark.parametrize("words", ("input withheld", "input withheld by TSB"))
+def test_below_14_columns_the_moved_words_are_cut_at_the_rows_right_edge(words):
+    """tsb-tui #251, ruled on #227's known limit: below 14 columns not even `input withheld` can be whole, so the row
+    draws the words cut at its right edge to its width and nothing else: never wider than its width, no hint."""
+    for width in range(1, 14):
+        row = "".join(p.text for p in _replay_row(words, width))
+        assert len(row) == width, (width, row)
+        assert "input withheld".startswith(row), (width, row)
+
+
+@pytest.mark.parametrize("name", ("targets", "rail", "replay"))
+@pytest.mark.parametrize("words", ("input withheld", "input withheld by TSB"))
+def test_below_14_columns_a_row_with_an_input_notice_draws_only_the_cut_words(name, words):
+    """tsb-tui #251, Codex's finding on 99e0307: an input notice turns the row's protection off, and the row's `Esc`
+    hint is never an ordinary one to drop, so below 14 columns the hint stayed beside the cut words, wider than the
+    width. The below-14 rule comes before any hint is fitted: the row is the words cut to its width and nothing else,
+    the notice and every hint gone."""
+    from tsb_tui.widgets.status_row import ReattachStatus
+
+    hints = (Hint("⏎", "Open", "sidebar:pick"), Hint("Esc", "Back", "sidebar:back"))
+    target = KeysTarget(name, hints, "", indicator=words, indicator_action="replay:replay_input", replay=True)
+    for width in range(1, 14):
+        pieces = build_pieces(_inputs(None, target=target, input_notice="2 keys not sent while reattaching",
+                                      reattach=ReattachStatus(2, 3.0, "the connection dropped")), width)
+        row = "".join(p.text for p in pieces)
+        assert len(row) == width, (width, row)
+        assert "input withheld".startswith(row), (width, row)
+        assert not [p for p in pieces if p.role in ("hint", "hint_key")], (width, pieces)
+
+
+def _every_row_kind():
+    """Every kind of status row with its states (tsb-tui #251's last rule): the session rows by who types, with and
+    without a notice, attaching, reattaching or ended; and the target rows (replay, targets, rail, a dialog with an Esc
+    hint), each with and without the moved withheld-input words and an input notice."""
+    from tsb_tui.widgets.status_row import EndedStatus, ReattachStatus
+
+    ended = EndedStatus("✕ ended · rtr-core-01 · killed", False, (Hint("n", "New session here", "new_session_here"),))
+    reattach = ReattachStatus(2, 3.0, "the connection dropped")
+    notice = "2 keys not sent while reattaching"
+    holders = {"you type": (ME, ME_USER), "they type": (PEER, PEER_USER), "nobody types": None}
+    for who, holder in holders.items():
+        state = state_of(me=(ME, ME_USER), owner=ME_USER, holder=holder, clients=THREE)
+        for name, extra in (("plain", {}), ("notice", {"input_notice": notice, "reattach": reattach}),
+                            ("reattach", {"reattach": reattach}), ("ended", {"ended": ended})):
+            for keys_only in (False, True):
+                yield f"session/{who}/{name}/keys_only={keys_only}", _inputs(state, **extra), keys_only
+    yield "session/attaching", _inputs(None, attaching=True), False
+    yield "session/none", _inputs(None), False
+    sidebar = (Hint("⏎", "Open", "sidebar:pick"), Hint("/", "Filter", "sidebar:filter"), Hint("Esc", "Back", "sidebar:back"))
+    targets = {
+        "replay": lambda words: KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE, indicator=words,
+                                           indicator_action="replay:replay_input", first_to_leave="replay_close",
+                                           replay=True),
+        "targets": lambda words: KeysTarget("targets", sidebar, "", indicator=words, replay=bool(words)),
+        "rail": lambda words: KeysTarget("rail", sidebar, "", indicator=words, replay=bool(words)),
+        "dialog": lambda words: KeysTarget("who's here", (Hint("↑↓", "choose"), Hint("t", "Take it"),
+                                                          Hint("Esc", "close")), indicator=words),
+    }
+    for kind, make in targets.items():
+        for words in ("", "input withheld", "input withheld by TSB"):
+            for name, extra in (("plain", {}), ("notice", {"input_notice": notice, "reattach": reattach})):
+                yield f"{kind}/{words or 'no words'}/{name}", _inputs(None, target=make(words), **extra), False
+
+
+def test_no_status_row_is_ever_wider_than_its_width():
+    """tsb-tui #251, Codex's full review of 82d2b00, ruled on #227's precedent: after fitting, a row still wider than its
+    width is cut at its right edge to the width, whatever row it is and whatever survived (at width 1 the pill, or an
+    Esc hint no rule drops, stayed whole). Fitting is unchanged, so a row that fits is not touched."""
+    from rich.cells import cell_len
+
+    for kind, inputs, keys_only in _every_row_kind():
+        for width in range(1, 31):
+            row = "".join(p.text for p in build_pieces(inputs, width, keys_only=keys_only))
+            assert cell_len(row) <= width, (kind, width, row)
+
+
+def test_no_status_row_is_cut_at_80_columns_or_more(monkeypatch):
+    """tsb-tui #251, the 16:05 ruling (A): the last cut applies only below the TUI's 80-column minimum, the #227
+    precedent's own words. At 80 columns and more every row is what fitting made it, the drawn ones and the pill row
+    alike (its 91 cells at 80-90 are tsb-tui #253's, not this rule's), so the ruled drop order holds there."""
+    from tsb_tui.widgets import status_row
+
+    def build(cut: bool, inputs, width: int, keys_only: bool) -> list:
+        if not cut:
+            monkeypatch.setattr(status_row, "_cut_at_the_right_edge", lambda pieces, width: pieces)
+        try:
+            return status_row.build_pieces(inputs, width, keys_only=keys_only)
+        finally:
+            monkeypatch.undo()
+
+    owner = state_of(me=(ME, ME_USER), owner=ME_USER, holder=(PEER, PEER_USER), clients=THREE)
+    rows = [*_every_row_kind(), ("session/they type/owner/pill", _inputs(owner, leader="Ctrl+\\"), False)]
+    for kind, inputs, keys_only in rows:
+        for width in range(80, 121):
+            assert build(True, inputs, width, keys_only) == build(False, inputs, width, keys_only), (kind, width)
