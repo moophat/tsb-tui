@@ -45,8 +45,12 @@ def _creates(serve_app: VaultServe) -> list:
 
 
 async def _prompt(app, pilot, wait_until, kind=PassphraseScreen):
+    """The prompt once it is up and painted. A screen is mounted, its controls queryable, before the compositor
+    draws its first frame, and on a slow runner a read of the screen between the two sees none of the prompt's
+    words; so the wait ends only when the panel's own region holds painted text."""
     await wait_until(pilot, lambda: isinstance(app.screen, kind) and app.screen.is_mounted
                      and bool(app.screen.query("#vault-continue")), "the passphrase prompt")
+    await wait_until(pilot, lambda: bool(_prompt_panel_text(app)), "the passphrase prompt painted")
     return app.screen
 
 
