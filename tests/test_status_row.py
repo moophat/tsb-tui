@@ -739,3 +739,49 @@ def test_below_14_columns_a_row_with_an_input_notice_draws_only_the_cut_words(na
         assert len(row) == width, (width, row)
         assert "input withheld".startswith(row), (width, row)
         assert not [p for p in pieces if p.role in ("hint", "hint_key")], (width, pieces)
+
+
+def _every_row_kind():
+    """Every kind of status row with its states (tsb-tui #251's last rule): the session rows by who types, with and
+    without a notice, attaching, reattaching or ended; and the target rows (replay, targets, rail, a dialog with an Esc
+    hint), each with and without the moved withheld-input words and an input notice."""
+    from tsb_tui.widgets.status_row import EndedStatus, ReattachStatus
+
+    ended = EndedStatus("✕ ended · rtr-core-01 · killed", False, (Hint("n", "New session here", "new_session_here"),))
+    reattach = ReattachStatus(2, 3.0, "the connection dropped")
+    notice = "2 keys not sent while reattaching"
+    holders = {"you type": (ME, ME_USER), "they type": (PEER, PEER_USER), "nobody types": None}
+    for who, holder in holders.items():
+        state = state_of(me=(ME, ME_USER), owner=ME_USER, holder=holder, clients=THREE)
+        for name, extra in (("plain", {}), ("notice", {"input_notice": notice, "reattach": reattach}),
+                            ("reattach", {"reattach": reattach}), ("ended", {"ended": ended})):
+            for keys_only in (False, True):
+                yield f"session/{who}/{name}/keys_only={keys_only}", _inputs(state, **extra), keys_only
+    yield "session/attaching", _inputs(None, attaching=True), False
+    yield "session/none", _inputs(None), False
+    sidebar = (Hint("⏎", "Open", "sidebar:pick"), Hint("/", "Filter", "sidebar:filter"), Hint("Esc", "Back", "sidebar:back"))
+    targets = {
+        "replay": lambda words: KeysTarget("replay", REPLAY_HINTS, REPLAY_NOTE, indicator=words,
+                                           indicator_action="replay:replay_input", first_to_leave="replay_close",
+                                           replay=True),
+        "targets": lambda words: KeysTarget("targets", sidebar, "", indicator=words, replay=bool(words)),
+        "rail": lambda words: KeysTarget("rail", sidebar, "", indicator=words, replay=bool(words)),
+        "dialog": lambda words: KeysTarget("who's here", (Hint("↑↓", "choose"), Hint("t", "Take it"),
+                                                          Hint("Esc", "close"))),
+    }
+    for kind, make in targets.items():
+        for words in ("", "input withheld", "input withheld by TSB"):
+            for name, extra in (("plain", {}), ("notice", {"input_notice": notice, "reattach": reattach})):
+                yield f"{kind}/{words or 'no words'}/{name}", _inputs(None, target=make(words), **extra), False
+
+
+def test_no_status_row_is_ever_wider_than_its_width():
+    """tsb-tui #251, Codex's full review of 82d2b00, ruled on #227's precedent: after fitting, a row still wider than its
+    width is cut at its right edge to the width, whatever row it is and whatever survived (at width 1 the pill, or an
+    Esc hint no rule drops, stayed whole). Fitting is unchanged, so a row that fits is not touched."""
+    from rich.cells import cell_len
+
+    for kind, inputs, keys_only in _every_row_kind():
+        for width in range(1, 31):
+            row = "".join(p.text for p in build_pieces(inputs, width, keys_only=keys_only))
+            assert cell_len(row) <= width, (kind, width, row)

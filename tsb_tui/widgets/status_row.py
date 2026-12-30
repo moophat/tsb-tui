@@ -658,7 +658,26 @@ def build_pieces(inputs: StatusInputs, width: int, *, keys_only: bool = False) -
         pieces.extend(parts)
     if inputs.glyph_set != glyphs.UNICODE:
         pieces = [replace(piece, text=glyphs.render(piece.text, inputs.glyph_set)) for piece in pieces]
-    return pieces
+    return _cut_at_the_right_edge(pieces, width)
+
+
+def _cut_at_the_right_edge(pieces: list[Piece], width: int) -> list[Piece]:
+    """The last rule of every status row (tsb-tui #251, on #227's known limit, under the 80x24 minimum): a row still
+    wider than its width after fitting, whatever survived (at width 1 a pill, or an Esc hint no rule drops), is cut
+    at its right edge to the width. Fitting is unchanged, so a row that fits is returned as it is."""
+    if sum(cell_len(p.text) for p in pieces) <= width:
+        return pieces
+    out: list[Piece] = []
+    used = 0
+    for piece in pieces:
+        cells = cell_len(piece.text)
+        if used + cells > width:
+            if width > used:
+                out.append(replace(piece, text=set_cell_size(piece.text, width - used)))
+            break
+        out.append(piece)
+        used += cells
+    return out
 
 
 def frame_title(inputs: StatusInputs, number: int, width: int) -> str:
