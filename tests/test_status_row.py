@@ -709,3 +709,13 @@ def test_the_targets_and_rail_rows_menu_keeps_two_cells_from_the_moved_words(nam
         assert ("F1 Menu" in row) == (width >= 23), (width, row)
         after = row[row.index("input withheld") + len("input withheld"):]
         assert not after.strip() or after.startswith("  "), (width, row)
+
+
+@pytest.mark.parametrize("words", ("input withheld", "input withheld by TSB"))
+def test_below_14_columns_the_moved_words_are_cut_at_the_rows_right_edge(words):
+    """tsb-tui #251, ruled on #227's known limit: below 14 columns not even `input withheld` can be whole, so the row
+    draws the words cut at its right edge to its width and nothing else: never wider than its width, no hint."""
+    for width in range(1, 14):
+        row = "".join(p.text for p in _replay_row(words, width))
+        assert len(row) == width, (width, row)
+        assert "input withheld".startswith(row), (width, row)

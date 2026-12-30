@@ -166,6 +166,8 @@ Names, ids and times are examples.
 
 **The status row's Menu hint (tsb-tui #247, 2026-12-29; every status row since #248, 2026-12-30).** On every status row (the replay row, the pill row, the targets and rail rows) the Menu hint keeps a 2-cell gap from the withheld-input words or gives way. The words never go.
 
+**Known limit (tsb-tui #251, 2026-12-30).** Below 14 columns, where not even `input withheld` can be whole, the status row draws the words cut at its right edge to its width and nothing else; it is never wider than its width. These widths are under the TUI's 80×24 minimum, as #227's are.
+
 **P18 (accepted):** a failure's sentence takes the place of the timeline and what follows it (§3.11). It also raises a 5 s toast and an event-log line (D22). The view never retries by itself; `r Retry` is the user's (OQ-8, ruled (a)). *Why:* the transport row is where the view's state lives, so its failures live there too.
 
 ### 1.5 The mockups
