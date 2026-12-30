@@ -767,7 +767,7 @@ def _every_row_kind():
         "targets": lambda words: KeysTarget("targets", sidebar, "", indicator=words, replay=bool(words)),
         "rail": lambda words: KeysTarget("rail", sidebar, "", indicator=words, replay=bool(words)),
         "dialog": lambda words: KeysTarget("who's here", (Hint("↑↓", "choose"), Hint("t", "Take it"),
-                                                          Hint("Esc", "close"))),
+                                                          Hint("Esc", "close")), indicator=words),
     }
     for kind, make in targets.items():
         for words in ("", "input withheld", "input withheld by TSB"):
