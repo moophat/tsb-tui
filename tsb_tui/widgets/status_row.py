@@ -69,15 +69,38 @@ REFUSAL_TEXT = {
     "stale": "your input was refused: the screen may be wrong",
     "replaying": "◐ restoring the data path · input refused for now",
     "unreachable": "◌ unreachable · TSB cannot reach its worker · input refused · not ended",
+    # The core could not write the input's seq reservation: the keys were refused, the recording kept.
+    "recording_unavailable": "your keys were not sent: TSB could not record them",
 }
+# recording_unavailable while the data path is lost is the other cause: the recording could not be saved, so the
+# core holds the session until it starts again (terminal-output-accounting §5.3: every attach then gets one
+# data_path lost). Nothing is restored before that start, so the restoring note is not shown beside it.
+RECORDING_HELD = ("your keys were not sent: TSB could not save the recording, so it holds this session until TSB's core "
+                  "starts again")
+RECORDING_HELD_SHORT = ("input refused · held until TSB's core restarts", "input refused · held", "input refused")
 RESTORING = "◐ restoring the data path · input refused for now"
 UNKNOWN_REFUSAL = "input was refused"
+
+
+def recording_held(reason: str | None, data_path: str | None) -> bool:
+    """A refusal of the recording hold: `recording_unavailable` while the data path is lost. The status row and the
+    refusal toast both decide by this, so they never say two things of one refusal."""
+    return reason == "recording_unavailable" and data_path == "lost"
+
+
+def refusal_text(reason: str | None, data_path: str | None) -> str:
+    """A refused input's whole wording, as the status row shows it: the hold's line during a recording hold, else the
+    reason's line, else the contract's words for a reason this build does not know."""
+    if recording_held(reason, data_path):
+        return RECORDING_HELD
+    return REFUSAL_TEXT.get(reason, UNKNOWN_REFUSAL)
 # The same refusals, shorter, for a row too narrow for the whole text: the fact that input is refused stays.
 REFUSAL_SHORT = {
     "not_typist": ("input refused",),
     "stale": ("input refused",),
     "replaying": ("◐ restoring · input refused", "◐ input refused"),
     "unreachable": ("◌ unreachable · input refused · not ended", "◌ unreachable · input refused"),
+    "recording_unavailable": ("input refused",),
 }
 
 # What survives when the row is too narrow, most important first (the Menu hint is a hint and outlasts the words
@@ -235,11 +258,12 @@ def _state_notes(inputs: StatusInputs, state: AttachmentState) -> list[Item]:
     reason = state.last_input_refused if state.refusal_active else None
     if reason == "replaying":
         restoring = True
-    if restoring:
+    held = recording_held(reason, state.data_path)
+    if restoring and not held:
         notes.append(Item("warn", (RESTORING, *REFUSAL_SHORT["replaying"]), RANK_WARN))
     if reason is not None and reason != "replaying" and not (reason == "stale" and stale):
-        full = REFUSAL_TEXT.get(reason, UNKNOWN_REFUSAL)
-        notes.append(Item("warn", (full, *REFUSAL_SHORT.get(reason, ())), RANK_WARN))
+        short = RECORDING_HELD_SHORT if held else REFUSAL_SHORT.get(reason, ())
+        notes.append(Item("warn", (refusal_text(reason, state.data_path), *short), RANK_WARN))
     if state.ending:
         parts = countdown_parts(state.ends_by, state.ends_at, inputs.now)
         if parts is not None:

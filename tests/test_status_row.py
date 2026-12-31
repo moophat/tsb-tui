@@ -806,3 +806,105 @@ def test_no_status_row_is_cut_at_80_columns_or_more(monkeypatch):
     for kind, inputs, keys_only in rows:
         for width in range(80, 121):
             assert build(True, inputs, width, keys_only) == build(False, inputs, width, keys_only), (kind, width)
+
+
+# tsb-tui #258: input refused recording_unavailable has two causes (ws-frames input_refused): a recording hold, which
+# loses every attach's data path (terminal-output-accounting §5.3), or a failed input-seq reservation write.
+HELD = ("your keys were not sent: TSB could not save the recording, so it holds this session until TSB's core starts "
+        "again")
+HELD_FORMS = (HELD, "input refused · held until TSB's core restarts", "input refused · held", "input refused")
+NOT_RECORDED = "your keys were not sent: TSB could not record them"
+NOT_RECORDED_FORMS = (NOT_RECORDED, "input refused")
+RESTORING_NOTE = "◐ restoring the data path · input refused for now"
+
+
+def _data_path(state, path: str, second: int = 0) -> None:
+    state.apply_frame({"t": "data_path", "v": 1, "session_id": state.session_id, "state": path,
+                       "at": f"2026-12-31T00:00:0{second}Z"})
+
+
+def _refused(reason: str, data_path: str | None = None):
+    state = state_of(me=(ME, ME_USER), owner=ME_USER, holder=(ME, ME_USER), clients=THREE)
+    if data_path is not None:
+        _data_path(state, data_path)
+    state.apply_frame({"t": "input_refused", "v": 1, "reason": reason})
+    return state
+
+
+def test_recording_unavailable_while_the_data_path_is_lost_says_the_session_is_held():
+    assert HELD in _text(_refused("recording_unavailable", "lost"), width=400)
+
+
+def test_recording_unavailable_with_the_data_path_up_says_the_keys_could_not_be_recorded():
+    text = _text(_refused("recording_unavailable"), width=400)
+    assert NOT_RECORDED in text and "holds this session" not in text
+
+
+def test_the_hold_line_follows_a_data_path_lost_after_the_refusal():
+    state = _refused("recording_unavailable")
+    assert NOT_RECORDED in _text(state, width=400)
+    _data_path(state, "lost", 1)
+    text = _text(state, width=400)
+    assert HELD in text and NOT_RECORDED not in text, "the hold's line once the data path is lost"
+
+
+def test_a_restore_clears_the_hold_and_a_later_refusal_reads_the_reservation_line():
+    # A restore ends every refusal (the model's rule, this reason too); one that comes after it has the data path up.
+    state = _refused("recording_unavailable", "lost")
+    _data_path(state, "restored", 1)
+    text = _text(state, width=400)
+    assert HELD not in text and NOT_RECORDED not in text, "the hold line once the data path is restored"
+    state.apply_frame({"t": "input_refused", "v": 1, "reason": "recording_unavailable"})
+    text = _text(state, width=400)
+    assert NOT_RECORDED in text and HELD not in text, "a refusal after the restore reads the reservation line"
+
+
+def test_the_restoring_note_is_hidden_while_the_hold_line_shows():
+    # Nothing is restored before TSB's core starts again, so "restoring the data path" would be false beside the hold.
+    text = _text(_refused("recording_unavailable", "lost"), width=400)
+    assert HELD in text and "restoring" not in text and "◐" not in text
+    lost = state_of(me=(ME, ME_USER), owner=ME_USER, holder=(ME, ME_USER), clients=THREE)
+    _data_path(lost, "lost")
+    assert RESTORING_NOTE in _text(lost, width=400), "the data path lost with no such refusal: the note as today"
+    assert RESTORING_NOTE in _text(_refused("not_typist", "lost"), width=400), "another refusal keeps the note"
+
+
+@pytest.mark.parametrize(("data_path", "forms"), [("lost", HELD_FORMS), (None, NOT_RECORDED_FORMS)])
+def test_a_recording_unavailable_row_never_overflows_and_shows_only_a_ruled_form(data_path, forms):
+    """The row's survival order decides whether the refusal fits beside the protected hints and REC; wherever it
+    shows, it is one of its ruled wordings, whole."""
+    from rich.cells import cell_len
+
+    state = _refused("recording_unavailable", data_path)
+    shown = 0
+    for width in range(20, 121):
+        pieces = build_pieces(_inputs(state), width)
+        text = "".join(p.text for p in pieces)
+        assert sum(cell_len(p.text) for p in pieces) <= width, (width, text)
+        if "refused" in text or "not sent" in text:
+            shown += 1
+            assert any(p.text in forms for p in pieces), (width, text)
+            assert "restoring" not in text, (width, text)
+    assert shown, "the refusal never showed between 20 and 120 columns"
+
+
+# Where each wording takes over, in this row (you type, the session name, REC, the protected hints): at each form's
+# narrowest width it is the one shown, and one column less the next shorter one is, so each is the longest that fits.
+HOLD_STEPS = [(400, HELD), (185, HELD), (184, HELD_FORMS[1]), (118, HELD_FORMS[1]), (117, HELD_FORMS[2]),
+              (92, HELD_FORMS[2]), (91, HELD_FORMS[3]), (85, HELD_FORMS[3]), (84, None)]
+RESERVATION_STEPS = [(400, NOT_RECORDED), (122, NOT_RECORDED), (121, NOT_RECORDED_FORMS[1]),
+                     (85, NOT_RECORDED_FORMS[1]), (84, None)]
+
+
+@pytest.mark.parametrize(("data_path", "forms", "steps"),
+                         [("lost", HELD_FORMS, HOLD_STEPS), (None, NOT_RECORDED_FORMS, RESERVATION_STEPS)])
+def test_each_recording_unavailable_form_is_chosen_where_it_is_the_longest_that_fits(data_path, forms, steps):
+    state = _refused("recording_unavailable", data_path)
+    for width, expected in steps:
+        pieces = build_pieces(_inputs(state), width)
+        shown = next((p.text for p in pieces if p.text in forms), None)
+        assert shown == expected, (width, "".join(p.text for p in pieces))
+
+
+def test_an_unknown_refusal_reason_still_reads_input_was_refused():
+    assert "input was refused" in _text(_refused("from_the_future"), width=400)

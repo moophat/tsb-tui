@@ -136,7 +136,6 @@ from ..widgets.sidebar import (
 )
 from ..widgets.stale_banner import StaleBanner
 from ..widgets.status_row import (
-    REFUSAL_TEXT,
     EndedStatus,
     Hint,
     KeysTarget,
@@ -145,6 +144,7 @@ from ..widgets.status_row import (
     StatusRow,
     frame_title,
     is_compact,
+    refusal_text,
 )
 from . import prompts
 from .chrome_dialogs import (
@@ -2651,7 +2651,7 @@ class TerminalScreen(Screen):
                 self._toast("The data path is restored.", "data path")
         elif kind == "input_refused":
             reason = state.last_input_refused
-            text = REFUSAL_TEXT.get(reason, "input was refused").lstrip("◐◌ ")
+            text = refusal_text(reason, state.data_path).lstrip("◐◌ ")
             self._toast(text[:1].upper() + text[1:] + ".", "refused", "warning")
 
     def _on_attached(self, slot: SessionSlot, state: AttachmentState, attempt: object) -> None:

@@ -124,6 +124,10 @@ STATES = [
     ("unreachable", _with(_you_type, _refused("unreachable")), "◌ unreachable · input refused", "input refused", ()),
     ("stale-someone-else", _with(_owner_view_only, _stale), "▲ stale · input refused", "input refused", ()),
     ("stale-holder", _with(_you_type, _stale), "▲ stale", "▲ stale", ()),
+    ("recording-held", _with(_you_type, _data_path, _refused("recording_unavailable")), "input refused",
+     "input refused", ()),
+    ("recording-not-reserved", _with(_you_type, _refused("recording_unavailable")), "input refused", "input refused",
+     ()),
 ]
 IDS = [s[0] for s in STATES]
 

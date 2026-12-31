@@ -74,3 +74,31 @@ def test_toasts_last_toasts_seconds_and_at_most_toasts_max_show(wait_until, monk
                 assert all(n.timeout == 7.0 for n in live)
 
     asyncio.run(_check())
+
+
+def test_a_recording_unavailable_refusal_toasts_the_same_words_as_the_status_row(wait_until, server_frame_validator):
+    """tsb-tui #261: the toast for input refused `recording_unavailable` takes the status row's rule. During a recording
+    hold (the data path lost, terminal-output-accounting §5.3) it says the session is held, not that the keys could not
+    be recorded; with the data path up it says the reservation's words."""
+    held = ("Your keys were not sent: TSB could not save the recording, so it holds this session until TSB's core "
+            "starts again.")
+    not_recorded = "Your keys were not sent: TSB could not record them."
+
+    async def _check(frames: list[dict], expected: str, absent: str) -> None:
+        for frame in frames:
+            server_frame_validator(frame)
+        with StubServer(SlowChunkedApp(delay_s=0.05, after_attach_frames=frames)) as url:
+            app = TsbTuiApp(url)
+            async with app.run_test(size=(160, 40)) as pilot:
+                screen = await open_stub_terminal(app, pilot, wait_until)
+                log = screen.pump.state.log
+                await wait_until(pilot, lambda: log.latest(KIND_REFUSED) is not None, "the refusal")
+                await wait_until(pilot, lambda: any("keys were not sent" in m for m in _messages(app)), "its toast")
+                shown = " | ".join(_messages(app))
+                assert expected in shown, shown
+                assert absent not in shown, shown
+
+    refused = {"t": "input_refused", "v": 1, "reason": "recording_unavailable"}
+    lost = {"t": "data_path", "v": 1, "session_id": "stub-session-1", "state": "lost", "at": iso(NOW)}
+    asyncio.run(_check([lost, refused], held, not_recorded))
+    asyncio.run(_check([refused], not_recorded, held))
