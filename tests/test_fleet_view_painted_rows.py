@@ -261,6 +261,35 @@ def test_a_tick_moves_the_clocks_of_the_open_view_and_builds_only_the_painted_ro
     asyncio.run(check())
 
 
+async def drain_fleet_rebuilds(rig: Rig, screen, counter: Counter, wait_until, rounds: int = 20) -> None:
+    """Run the app until nothing it holds can still rebuild the counted model (tsb-tui #266).
+
+    The paths that run `_fleet_view_model` (`tsb_tui/screens/terminal.py`), each one of:
+    - `_flush_fleet_widgets` (:1197), queued only by `_mark_fleet_dirty` (:1186) through `call_after_refresh`, with
+      `_fleet_dirty` and `_fleet_flush` set before it runs;
+    - `_tick` (:2706), which rebuilds only while `_fleet_dirty` is set;
+    - `open_sidebar` with a group (:725) and `open_needs_you` (:769), only while `_fleet_dirty` is set, and
+      `open_fleet_view` (:842): user actions, none of them after the count starts;
+    - `_refresh_view_clocks` (:2718), every tick while the view is open: the test replaces it.
+    So a round waits until both flags are clear and no one-shot timer of the screen is pending, then runs the pilot's
+    `pause()`, which waits until every widget of the screen and the app has run what its queue held
+    (`Pilot._wait_for_screen` puts a `call_later` behind each one). A rebuild queued by a callback has then run; one
+    queued by a timer is seen pending. It ends when a whole round changes nothing, so a rebuild queued by the last
+    one is still counted."""
+
+    def quiet() -> bool:
+        timers = [t for t in screen._timers if t._repeat is not None and t._task is not None and not t._task.done()]
+        return not screen._fleet_dirty and not screen._fleet_flush and not timers
+
+    for _ in range(rounds):
+        before = counter.models
+        await wait_until(rig.pilot, quiet, "nothing left to rebuild")
+        await rig.pilot.pause()
+        if counter.models == before and quiet():
+            return
+    raise AssertionError(f"the screen still rebuilt after {rounds} rounds: {counter.models} rebuilds")
+
+
 def test_triggers_before_a_refresh_run_one_rebuild(serve, tmp_path, monkeypatch, wait_until) -> None:
     """Poll, alerts and the pump each ask for the rail and the view to be rebuilt; three of them landing before a
     refresh of the screen must rebuild once, not three times."""
@@ -275,12 +304,12 @@ def test_triggers_before_a_refresh_run_one_rebuild(serve, tmp_path, monkeypatch,
             await rig.login(ME)
             screen = await open_view(rig, f"{TABLE} 1/5")
             screen._refresh_view_clocks = lambda: None  # the tick is not one of the triggers
-            await wait_until(rig.pilot, lambda: screen.app.alerts.count and not screen._fleet_dirty
-                             and not screen._fleet_flush, "the alert stream's first answer and its rebuild")
-            await rig.pilot.pause(0.1)
             # The fixture's alert stream raises and clears alerts on its own clock, each a rebuild of its own, not one
-            # of the three triggers': stop it, so only theirs is counted (tsb-tui #264).
+            # of the three triggers': once it has answered, stop it (an update already queued is dropped by
+            # `_apply_alerts`), and drain what it left, so only the triggers' rebuild is counted (tsb-tui #264).
+            await wait_until(rig.pilot, lambda: screen.app.alerts.count, "the alert stream's first answer")
             await rig.app_call(rig.app.stop_alerts)
+            await drain_fleet_rebuilds(rig, screen, counter, wait_until)
             instrument(screen, counter, monkeypatch)
             counter.reset()
 
@@ -291,11 +320,9 @@ def test_triggers_before_a_refresh_run_one_rebuild(serve, tmp_path, monkeypatch,
 
             await rig.app_call(fire)
             await wait_until(rig.pilot, lambda: counter.models >= 1, "the coalesced rebuild")
-            # Then the screen's own settled point, never a fixed pause: no rebuild still marked or scheduled. A second
-            # rebuild of the same triggers is one of those, so it has run and been counted before the assertion.
-            await wait_until(rig.pilot, lambda: not screen._fleet_dirty and not screen._fleet_flush,
-                             "nothing left to rebuild")
-            await rig.pilot.pause()
+            # Then drained, never a fixed pause: a second rebuild of the same triggers, by any path that can queue one,
+            # has run and been counted before the assertion.
+            await drain_fleet_rebuilds(rig, screen, counter, wait_until)
             assert counter.models == 1, f"the three triggers ran {counter.models} rebuilds, not one"
 
     asyncio.run(check())
