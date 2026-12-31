@@ -261,7 +261,8 @@ def test_a_tick_moves_the_clocks_of_the_open_view_and_builds_only_the_painted_ro
     asyncio.run(check())
 
 
-async def drain_fleet_rebuilds(rig: Rig, screen, counter: Counter, wait_until, rounds: int = 20) -> None:
+async def drain_fleet_rebuilds(rig: Rig, screen, counter: Counter, wait_until, rounds: int = 20,
+                               timeout_s: float = 60.0) -> None:
     """Run the app until nothing it holds can still rebuild the counted model (tsb-tui #266).
 
     The paths that run `_fleet_view_model` (`tsb_tui/screens/terminal.py`), each one of:
@@ -277,17 +278,27 @@ async def drain_fleet_rebuilds(rig: Rig, screen, counter: Counter, wait_until, r
     queued by a timer is seen pending. It ends when a whole round changes nothing, so a rebuild queued by the last
     one is still counted."""
 
+    # Residual: a rebuild queued outside the screen-owned paths above (another screen's or the app's timer, a worker)
+    # is not drained here.
+
     def quiet() -> bool:
         timers = [t for t in screen._timers if t._repeat is not None and t._task is not None and not t._task.done()]
         return not screen._fleet_dirty and not screen._fleet_flush and not timers
 
-    for _ in range(rounds):
-        before = counter.models
-        await wait_until(rig.pilot, quiet, "nothing left to rebuild")
-        await rig.pilot.pause()
-        if counter.models == before and quiet():
-            return
-    raise AssertionError(f"the screen still rebuilt after {rounds} rounds: {counter.models} rebuilds")
+    async def rounds_until_quiet() -> None:
+        for _ in range(rounds):
+            before = counter.models
+            await wait_until(rig.pilot, quiet, "nothing left to rebuild")
+            await rig.pilot.pause()
+            if counter.models == before and quiet():
+                return
+        raise AssertionError(f"the screen still rebuilt after {rounds} rounds: {counter.models} rebuilds")
+
+    try:
+        await asyncio.wait_for(rounds_until_quiet(), timeout=timeout_s)
+    except TimeoutError:
+        raise AssertionError(f"drain_fleet_rebuilds did not finish within {timeout_s:g}s, its last pause included: "
+                             f"{counter.models} rebuilds counted") from None
 
 
 def test_triggers_before_a_refresh_run_one_rebuild(serve, tmp_path, monkeypatch, wait_until) -> None:
