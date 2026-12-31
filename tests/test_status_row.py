@@ -888,5 +888,23 @@ def test_a_recording_unavailable_row_never_overflows_and_shows_only_a_ruled_form
     assert shown, "the refusal never showed between 20 and 120 columns"
 
 
+# Where each wording takes over, in this row (you type, the session name, REC, the protected hints): at each form's
+# narrowest width it is the one shown, and one column less the next shorter one is, so each is the longest that fits.
+HOLD_STEPS = [(400, HELD), (185, HELD), (184, HELD_FORMS[1]), (118, HELD_FORMS[1]), (117, HELD_FORMS[2]),
+              (92, HELD_FORMS[2]), (91, HELD_FORMS[3]), (85, HELD_FORMS[3]), (84, None)]
+RESERVATION_STEPS = [(400, NOT_RECORDED), (122, NOT_RECORDED), (121, NOT_RECORDED_FORMS[1]),
+                     (85, NOT_RECORDED_FORMS[1]), (84, None)]
+
+
+@pytest.mark.parametrize(("data_path", "forms", "steps"),
+                         [("lost", HELD_FORMS, HOLD_STEPS), (None, NOT_RECORDED_FORMS, RESERVATION_STEPS)])
+def test_each_recording_unavailable_form_is_chosen_where_it_is_the_longest_that_fits(data_path, forms, steps):
+    state = _refused("recording_unavailable", data_path)
+    for width, expected in steps:
+        pieces = build_pieces(_inputs(state), width)
+        shown = next((p.text for p in pieces if p.text in forms), None)
+        assert shown == expected, (width, "".join(p.text for p in pieces))
+
+
 def test_an_unknown_refusal_reason_still_reads_input_was_refused():
     assert "input was refused" in _text(_refused("from_the_future"), width=400)
