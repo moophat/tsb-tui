@@ -261,7 +261,7 @@ def test_a_tick_moves_the_clocks_of_the_open_view_and_builds_only_the_painted_ro
     asyncio.run(check())
 
 
-def test_triggers_before_a_refresh_run_one_rebuild(serve, tmp_path, monkeypatch) -> None:
+def test_triggers_before_a_refresh_run_one_rebuild(serve, tmp_path, monkeypatch, wait_until) -> None:
     """Poll, alerts and the pump each ask for the rail and the view to be rebuilt; three of them landing before a
     refresh of the screen must rebuild once, not three times."""
 
@@ -275,11 +275,12 @@ def test_triggers_before_a_refresh_run_one_rebuild(serve, tmp_path, monkeypatch)
             await rig.login(ME)
             screen = await open_view(rig, f"{TABLE} 1/5")
             screen._refresh_view_clocks = lambda: None  # the tick is not one of the triggers
-            for _ in range(400):  # the alert stream that opened the view has answered and its rebuild has run
-                if screen.app.alerts.count and not screen._fleet_dirty and not screen._fleet_flush:
-                    break
-                await rig.pilot.pause(0.01)
+            await wait_until(rig.pilot, lambda: screen.app.alerts.count and not screen._fleet_dirty
+                             and not screen._fleet_flush, "the alert stream's first answer and its rebuild")
             await rig.pilot.pause(0.1)
+            # The fixture's alert stream raises and clears alerts on its own clock, each a rebuild of its own, not one
+            # of the three triggers': stop it, so only theirs is counted (tsb-tui #264).
+            await rig.app_call(rig.app.stop_alerts)
             instrument(screen, counter, monkeypatch)
             counter.reset()
 
@@ -289,14 +290,13 @@ def test_triggers_before_a_refresh_run_one_rebuild(serve, tmp_path, monkeypatch)
                 screen._alerts_changed()
 
             await rig.app_call(fire)
-            for _ in range(50):
-                await rig.pilot.pause(0.01)
-                if counter.models:
-                    break
+            await wait_until(rig.pilot, lambda: counter.models >= 1, "the coalesced rebuild")
+            # Then the screen's own settled point, never a fixed pause: no rebuild still marked or scheduled. A second
+            # rebuild of the same triggers is one of those, so it has run and been counted before the assertion.
+            await wait_until(rig.pilot, lambda: not screen._fleet_dirty and not screen._fleet_flush,
+                             "nothing left to rebuild")
+            await rig.pilot.pause()
             assert counter.models == 1, f"the three triggers ran {counter.models} rebuilds, not one"
-            for _ in range(20):
-                await rig.pilot.pause(0.01)
-            assert counter.models == 1, "the coalesced rebuild ran more than once"
 
     asyncio.run(check())
 
