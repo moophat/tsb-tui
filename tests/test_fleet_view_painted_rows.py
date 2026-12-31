@@ -312,13 +312,26 @@ def test_triggers_before_a_refresh_run_one_rebuild(serve, tmp_path, monkeypatch,
         async with Rig(url, tmp_path=tmp_path, profile="harness", overrides=("fleet_view.refresh_s=0",),
                        size=(120, 40)) as rig:
             rig.app.client = FakeSessionsClient(url, records)
+            # The alert stream's changes reach the UI through `_apply_alerts`, looked up at each call
+            # (`call_from_thread(self._apply_alerts, …)`): count the ones the current stream applies, a signal that
+            # stays once it has happened, where `alerts.count` (the active alerts) is back to 0 when a change raises
+            # and clears an alert at once (tsb-tui #266).
+            applied = {"changes": 0}
+            apply = rig.app._apply_alerts
+
+            def counting_apply(streamer) -> None:
+                if streamer is rig.app._alert_streamer:
+                    applied["changes"] += 1
+                apply(streamer)
+
+            monkeypatch.setattr(rig.app, "_apply_alerts", counting_apply)
             await rig.login(ME)
             screen = await open_view(rig, f"{TABLE} 1/5")
             screen._refresh_view_clocks = lambda: None  # the tick is not one of the triggers
             # The fixture's alert stream raises and clears alerts on its own clock, each a rebuild of its own, not one
             # of the three triggers': once it has answered, stop it (an update already queued is dropped by
             # `_apply_alerts`), and drain what it left, so only the triggers' rebuild is counted (tsb-tui #264).
-            await wait_until(rig.pilot, lambda: screen.app.alerts.count, "the alert stream's first answer")
+            await wait_until(rig.pilot, lambda: applied["changes"] >= 1, "the alert stream's first applied change")
             await rig.app_call(rig.app.stop_alerts)
             await drain_fleet_rebuilds(rig, screen, counter, wait_until)
             instrument(screen, counter, monkeypatch)
