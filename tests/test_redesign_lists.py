@@ -1110,6 +1110,125 @@ def test_two_size_galleries(serve, wait_until, size, case):
     asyncio.run(check())
 
 
+def test_the_target_order_follows_open_numbers_that_come_after_their_sessions(serve, wait_until, monkeypatch):
+    """tsb-tui #263: a sidebar model can be built while a session is open here but before its rail chip has a
+    number. The target order computed then must not outlive it: once a later model brings the numbers, the targets
+    with sessions open here sort first by their lowest open number (ruled 2026-11-20), as their rows say."""
+    from tsb_tui.model.fleet import GROUP_OPEN_HERE
+    from tsb_tui.screens import terminal
+
+    original = terminal.TerminalScreen._sidebar_model
+    forced = {"done": False}
+
+    def chips_come_late(self, scan, live, rail_chips, stale, asks):
+        model = original(self, scan, live, rail_chips, stale, asks)
+        if not forced["done"] and len(dict(model.groups).get(GROUP_OPEN_HERE, ())) == 3:
+            forced["done"] = True
+            return original(self, scan, live, [], stale, asks)  # the three open, their chips not numbered yet
+        return model
+
+    monkeypatch.setattr(terminal.TerminalScreen, "_sidebar_model", chips_come_late)
+
+    async def check():
+        served, url = serve(InputRecordingApp())
+        _register_states_targets(served)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await fixture_login(app, pilot)
+            await wait_until(pilot, lambda: screen.targets.fetched, "the targets read")
+            screen.open_sidebar(pane="targets")
+            first, second, third = named_sessions(url, served, "sw-live", "sw-det", "sw-unreach")
+            await open_here(app, pilot, wait_until, first, second, third)
+            screen._refresh_fleet()
+            await wait_until(pilot, lambda: forced["done"] and "open 3" in screen.sidebar.text, "the numbers")
+            ids = [row.id for row in screen.sidebar.visible_targets()]
+            assert ids.index("sw-live") < ids.index("sw-det") < ids.index("sw-unreach") < ids.index("alt-screen"), ids
+    asyncio.run(check())
+
+
+def test_the_target_order_follows_open_numbers_that_change_within_one_model(tmp_path):
+    """tsb-tui #265: the order reads the open numbers on every call and never assumes them fixed for a model's
+    life. A model whose open session's number changes in place (its rows are references the screen formats when
+    painted) sorts the targets again, with no new model."""
+    from textual.app import App
+
+    from tsb_tui.model.fleet import GROUP_OPEN_HERE
+    from tsb_tui.model.targets import make_row
+    from tsb_tui.widgets.sidebar import SidebarEntry, SidebarModel
+
+    cfg = config.load(config_file=tmp_path / "absent", environ={})
+    sidebar = Sidebar(cfg, leader="Ctrl+\\")
+    sidebar.styles.display = "block"
+    rows = tuple(make_row({"id": name, "name": name, "host": "192.0.2.1", "group": "lab", "type": "ssh"})
+                 for name in ("alpha", "beta", "gamma"))
+    numbers: dict[str, int | None] = {"s-gamma": None}  # its rail chip not numbered yet
+    records = ({"id": "s-gamma", "target": "gamma"},)
+
+    def entry_for(record, group):
+        return SidebarEntry(record["id"], group, numbers[record["id"]], "●", record["target"], None, "you", False,
+                            False, None, None, None, None, record["target"])
+
+    model = SidebarModel(((GROUP_OPEN_HERE, records),), "mine", None, "Ctrl+\\ f", targets=rows,
+                         record_fields=lambda record: (record["target"], "you"),
+                         record_search=lambda record: record["target"], record_entry=entry_for)
+
+    class PanelApp(App):
+        def compose(self):
+            yield sidebar
+
+    async def check():
+        async with PanelApp().run_test(size=(160, 45)) as pilot:
+            sidebar.set_width(28)
+            sidebar.set_window_width(160)
+            sidebar.set_model(model)
+            await pilot.pause()
+            assert [row.id for row in sidebar.visible_targets()] == ["alpha", "beta", "gamma"]
+            numbers["s-gamma"] = 1  # the chip is numbered: the same model, its row now reads open 1
+            assert [row.id for row in sidebar.visible_targets()] == ["gamma", "alpha", "beta"]
+    asyncio.run(check())
+
+
+def test_the_target_order_follows_open_numbers_that_swap_within_one_model(tmp_path):
+    """tsb-tui #265: two targets open here swap their numbers within one model, as when the rail is reordered. The
+    same targets stay open, so only the numbers tell the order; it follows them."""
+    from textual.app import App
+
+    from tsb_tui.model.fleet import GROUP_OPEN_HERE
+    from tsb_tui.model.targets import make_row
+    from tsb_tui.widgets.sidebar import SidebarEntry, SidebarModel
+
+    cfg = config.load(config_file=tmp_path / "absent", environ={})
+    sidebar = Sidebar(cfg, leader="Ctrl+\\")
+    sidebar.styles.display = "block"
+    rows = tuple(make_row({"id": name, "name": name, "host": "192.0.2.1", "group": "lab", "type": "ssh"})
+                 for name in ("alpha", "beta", "gamma"))
+    numbers = {"s-alpha": 1, "s-beta": 2}
+    records = ({"id": "s-alpha", "target": "alpha"}, {"id": "s-beta", "target": "beta"})
+
+    def entry_for(record, group):
+        return SidebarEntry(record["id"], group, numbers[record["id"]], "●", record["target"], None, "you", False,
+                            False, None, None, None, None, record["target"])
+
+    model = SidebarModel(((GROUP_OPEN_HERE, records),), "mine", None, "Ctrl+\\ f", targets=rows,
+                         record_fields=lambda record: (record["target"], "you"),
+                         record_search=lambda record: record["target"], record_entry=entry_for)
+
+    class PanelApp(App):
+        def compose(self):
+            yield sidebar
+
+    async def check():
+        async with PanelApp().run_test(size=(160, 45)) as pilot:
+            sidebar.set_width(28)
+            sidebar.set_window_width(160)
+            sidebar.set_model(model)
+            await pilot.pause()
+            assert [row.id for row in sidebar.visible_targets()] == ["alpha", "beta", "gamma"]
+            numbers["s-alpha"], numbers["s-beta"] = 2, 1  # the rail reordered: the same targets open, swapped
+            assert [row.id for row in sidebar.visible_targets()] == ["beta", "alpha", "gamma"]
+    asyncio.run(check())
+
+
 def test_target_rows_show_broker_text_through_the_sanitizer(serve, wait_until):
     """Every text from a broker record is shown through the control-character sanitizer: a target id with an ESC
     and another login's owner with a bell paint their control pictures, never the raw control."""

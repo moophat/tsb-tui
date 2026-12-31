@@ -1423,10 +1423,12 @@ class Sidebar(Widget):
                     numbers.setdefault(entry.target, []).append(entry.number)
         return numbers
 
+
     def _filter_targets(self) -> tuple[TargetRow, ...]:
         """The raw filter over all targets (rule 1, 2026-11-21): the trimmed text is matched, case-insensitive,
         as one substring against the name, the host, the group, each tag and the label the row shows (the
-        fallback, so a typed id matches an unnamed target). Nothing is resolved: no DNS lookup, no socket call."""
+        fallback, so a typed id matches an unnamed target). Nothing is resolved: no DNS lookup, no socket call.
+        The rows come in the inventory's order; `visible_targets` orders them by the open numbers it reads."""
         needle = self.filter_text.strip().lower()
         cache = self._filter_cache
         if cache is not None and cache[0] == (self._model, needle):
@@ -1439,32 +1441,34 @@ class Sidebar(Widget):
                          or needle in row.group.lower()
                          or any(needle in tag.lower() for tag in row.tags)
                          or needle in _target_label(row).lower())
-        ordered = self._ordered_targets(rows)
-        self._filter_cache = ((self._model, needle), ordered)
-        return ordered
+        self._filter_cache = ((self._model, needle), rows)
+        return rows
 
-    def _ordered_targets(self, rows: tuple[TargetRow, ...]) -> tuple[TargetRow, ...]:
+    @staticmethod
+    def _ordered_targets(rows: tuple[TargetRow, ...], numbers: dict[str, list[int]]) -> tuple[TargetRow, ...]:
         """The ruled target order (2026-11-20): targets with a session open in this window first, by their
         lowest open number; then the rest in natural order of the label (case-insensitive, digit runs as
         numbers: rtr-2 before rtr-10)."""
-        numbers = self._open_numbers()
         here = [row for row in rows if row.id in numbers]
         here.sort(key=lambda row: min(numbers[row.id]))
         rest = [row for row in rows if row.id not in numbers]
         rest.sort(key=lambda row: natural_key(_target_label(row)))
         return (*here, *rest)
 
-    def visible_targets(self) -> tuple[TargetRow, ...]:
+    def visible_targets(self, numbers: dict[str, list[int]] | None = None) -> tuple[TargetRow, ...]:
         """The targets the filter leaves, in the ruled order, computed once per change: cached by the target
-        rows, the filter text and the open-here sessions (the order reads them), so painting N rows calls the
-        filter once, not N times. A change to any of the three recomputes it."""
-        open_key = tuple(item if isinstance(item, SidebarEntry) else item.get("id", "")
-                         for group, items in self._model.groups if group == GROUP_OPEN_HERE for item in items)
-        key = (self._model.targets, self.filter_text, open_key)
+        rows, the filter text and the open numbers (the order reads them), so painting N rows calls the filter
+        once, not N times. A change to any of the three recomputes it, whenever it comes: a session's rail chip
+        numbered after its row first painted sorts the targets again. The numbers are read on every call, never
+        assumed fixed; a caller that has just read them (a layout pass) hands them in."""
+        if numbers is None:
+            numbers = self._open_numbers()
+        key = (self._model.targets, self.filter_text,
+               tuple(sorted((target, tuple(numbers_of)) for target, numbers_of in numbers.items())))
         cache = self._targets_cache
         if cache is not None and cache[0] == key:
             return cache[1]
-        result = self._filter_targets()
+        result = self._ordered_targets(self._filter_targets(), numbers)
         self._targets_cache = (key, result)
         return result
 
@@ -1524,11 +1528,12 @@ class Sidebar(Widget):
         self._recent_cache = (key, rows)
         return rows
 
-    def painted_targets(self) -> tuple[TargetRow, ...]:
+    def painted_targets(self, numbers: dict[str, list[int]] | None = None) -> tuple[TargetRow, ...]:
         """Every target row the section paints: the Recent rows, then the filtered main list's. Cached beside
         the recent rows and the visible rows (rule 11, 2026-11-21): the spans cache keys on this tuple's
-        identity, so a key press reads the cached rows, never rebuilds them."""
-        key = (self._model, self._recent_targets(), self.visible_targets())
+        identity, so a key press reads the cached rows, never rebuilds them. `numbers`: the open numbers a
+        caller has just read, handed to `visible_targets`."""
+        key = (self._model, self._recent_targets(), self.visible_targets(numbers))
         if self._painted_cache is not None and self._painted_cache[0] == key:
             return self._painted_cache[1]
         rows = (*key[1], *key[2])
@@ -1638,7 +1643,7 @@ class Sidebar(Widget):
         numbers = self._open_numbers()
         others = self._model.others
         wide = self.wide
-        rows = self.painted_targets()
+        rows = self.painted_targets(numbers)
         inner = max(self.sidebar_width - 4, 1)
         key = (wide, inner)
         # The model object is in the key: a rebuild that compares equal to the old `others` mapping must not
