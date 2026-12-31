@@ -4,12 +4,19 @@ rulings G3 and R1) against `tsbc serve`'s replay answers, and against a recordin
 from __future__ import annotations
 
 import asyncio
+import urllib.parse
 
 from drive_support import Rig
 from recording_stub import RecordingStubApp, frames_body
 from tsbc import _serve
 
 from tsb_tui.model import replay as R
+
+
+def _replay_requests(server) -> list[tuple[str, str]]:
+    """The requests a replay step can send: the recordings routes. The TUI's own background refreshes (GET /targets,
+    GET /sessions) land whenever their timer fires, so a count of every request would read one as replay's."""
+    return [(m, p) for m, p, _ in server.requests if urllib.parse.urlsplit(p).path.startswith("/recordings")]
 
 
 def test_list_frames_and_seek_answer_the_designs_fields(serve, tmp_path) -> None:
@@ -52,11 +59,11 @@ def test_frames_at_the_end_sends_nothing(serve, tmp_path) -> None:
             await rig.login()
             whole = await rig.cmd("replay", step="frames", recording="fixture-recording")
             assert whole["ok"] and whole["end"] == "killed"
-            sent = len(server.requests)
+            before = _replay_requests(server)
             again = await rig.cmd("replay", step="frames", recording="fixture-recording")
             assert again["ok"] and again["served"] == 0 and again["end"] == "killed" and again["sent"] is False
             assert again["screen"]["lines"] == ["hello", "done"]
-            assert len(server.requests) == sent
+            assert _replay_requests(server) == before, "a frames step at the end sent a replay request"
     asyncio.run(check())
 
 
@@ -121,11 +128,11 @@ def test_a_target_name_resolves_and_an_ambiguous_one_sends_nothing(serve, tmp_pa
             assert "target=no-such-name" in [p for m, p, _ in server.requests if p.startswith("/recordings?")][-1]
             twin = dict(rig.driver.commands._loaded_targets[first["id"]], id="twin-target")
             rig.driver.commands._loaded_targets["twin-target"] = twin
-            sent = len(server.requests)
+            before = _replay_requests(server)
             refused = await rig.cmd("replay", step="list", target=first["name"])
             assert refused["error"] == "ambiguous_target" and refused["sent"] is False
             assert sorted(refused["ids"]) == sorted([first["id"], "twin-target"])
-            assert len(server.requests) == sent
+            assert _replay_requests(server) == before, "a refused list sent a replay request"
     asyncio.run(check())
 
 
@@ -170,12 +177,12 @@ def test_drives_refusals_name_tsbs_codes(serve, tmp_path) -> None:
             permanent = await rig.cmd("replay", step="frames", recording=stub.RECORDING, count=2)
             assert permanent["error"] == "answer_failed" and permanent["permanent"] is True
             assert permanent["index"] == 2
-            sent = len(server.requests)
+            before = _replay_requests(server)
             again = await rig.cmd("replay", step="seek", recording=stub.RECORDING, index=0)
             assert again["error"] == "answer_failed" and again["permanent"] is True and again["sent"] is False
             more = await rig.cmd("replay", step="frames", recording=stub.RECORDING)
             assert more["sent"] is False
-            assert len(server.requests) == sent
+            assert _replay_requests(server) == before, "a step after a permanent failure sent a replay request"
     asyncio.run(check())
 
 
