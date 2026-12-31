@@ -1002,6 +1002,8 @@ class Sidebar(Widget):
         self._recent_cache: tuple[object, tuple[TargetRow, ...]] | None = None
         self._painted_cache: tuple[object, tuple[TargetRow, ...]] | None = None
         self._filter_cache: tuple[object, tuple[TargetRow, ...]] | None = None
+        # The open numbers as `visible_targets`' cache key, once per model: `(model, key)`.
+        self._open_key_cache: tuple[object, tuple] | None = None
         # The row starts of the current row pairs, for the scroll's bisect (rule 11).
         # The selected rows' places, for rule 6 (2026-11-21): when a row disappears across a refresh, a page
         # arrival or a filter edit, the next surviving row below its place takes the highlight, else the last.
@@ -1423,6 +1425,16 @@ class Sidebar(Widget):
                     numbers.setdefault(entry.target, []).append(entry.number)
         return numbers
 
+    def _open_key(self) -> tuple:
+        """The open numbers as a hashable key, read once per model: the numbers are the rail's when the model was
+        built, so only a new model can change them."""
+        cache = self._open_key_cache
+        if cache is not None and cache[0] is self._model:
+            return cache[1]
+        key = tuple(sorted((target, tuple(numbers)) for target, numbers in self._open_numbers().items()))
+        self._open_key_cache = (self._model, key)
+        return key
+
     def _filter_targets(self) -> tuple[TargetRow, ...]:
         """The raw filter over all targets (rule 1, 2026-11-21): the trimmed text is matched, case-insensitive,
         as one substring against the name, the host, the group, each tag and the label the row shows (the
@@ -1456,11 +1468,10 @@ class Sidebar(Widget):
 
     def visible_targets(self) -> tuple[TargetRow, ...]:
         """The targets the filter leaves, in the ruled order, computed once per change: cached by the target
-        rows, the filter text and the open-here sessions (the order reads them), so painting N rows calls the
-        filter once, not N times. A change to any of the three recomputes it."""
-        open_key = tuple(item if isinstance(item, SidebarEntry) else item.get("id", "")
-                         for group, items in self._model.groups if group == GROUP_OPEN_HERE for item in items)
-        key = (self._model.targets, self.filter_text, open_key)
+        rows, the filter text and the open numbers (the order reads them), so painting N rows calls the filter
+        once, not N times. A change to any of the three recomputes it: a model built before a session's rail chip
+        had its number, then one with the number, sorts again."""
+        key = (self._model.targets, self.filter_text, self._open_key())
         cache = self._targets_cache
         if cache is not None and cache[0] == key:
             return cache[1]

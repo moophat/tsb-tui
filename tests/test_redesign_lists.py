@@ -1110,6 +1110,42 @@ def test_two_size_galleries(serve, wait_until, size, case):
     asyncio.run(check())
 
 
+def test_the_target_order_follows_open_numbers_that_come_after_their_sessions(serve, wait_until, monkeypatch):
+    """tsb-tui #263: a sidebar model can be built while a session is open here but before its rail chip has a
+    number. The target order computed then must not outlive it: once a later model brings the numbers, the targets
+    with sessions open here sort first by their lowest open number (ruled 2026-11-20), as their rows say."""
+    from tsb_tui.model.fleet import GROUP_OPEN_HERE
+    from tsb_tui.screens import terminal
+
+    original = terminal.TerminalScreen._sidebar_model
+    forced = {"done": False}
+
+    def chips_come_late(self, scan, live, rail_chips, stale, asks):
+        model = original(self, scan, live, rail_chips, stale, asks)
+        if not forced["done"] and len(dict(model.groups).get(GROUP_OPEN_HERE, ())) == 3:
+            forced["done"] = True
+            return original(self, scan, live, [], stale, asks)  # the three open, their chips not numbered yet
+        return model
+
+    monkeypatch.setattr(terminal.TerminalScreen, "_sidebar_model", chips_come_late)
+
+    async def check():
+        served, url = serve(InputRecordingApp())
+        _register_states_targets(served)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(160, 45)) as pilot:
+            screen = await fixture_login(app, pilot)
+            await wait_until(pilot, lambda: screen.targets.fetched, "the targets read")
+            screen.open_sidebar(pane="targets")
+            first, second, third = named_sessions(url, served, "sw-live", "sw-det", "sw-unreach")
+            await open_here(app, pilot, wait_until, first, second, third)
+            screen._refresh_fleet()
+            await wait_until(pilot, lambda: forced["done"] and "open 3" in screen.sidebar.text, "the numbers")
+            ids = [row.id for row in screen.sidebar.visible_targets()]
+            assert ids.index("sw-live") < ids.index("sw-det") < ids.index("sw-unreach") < ids.index("alt-screen"), ids
+    asyncio.run(check())
+
+
 def test_target_rows_show_broker_text_through_the_sanitizer(serve, wait_until):
     """Every text from a broker record is shown through the control-character sanitizer: a target id with an ESC
     and another login's owner with a bell paint their control pictures, never the raw control."""
