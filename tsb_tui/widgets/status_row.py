@@ -80,6 +80,20 @@ RECORDING_HELD = ("your keys were not sent: TSB could not save the recording, so
 RECORDING_HELD_SHORT = ("input refused · held until TSB's core restarts", "input refused · held", "input refused")
 RESTORING = "◐ restoring the data path · input refused for now"
 UNKNOWN_REFUSAL = "input was refused"
+
+
+def recording_held(reason: str | None, data_path: str | None) -> bool:
+    """A refusal of the recording hold: `recording_unavailable` while the data path is lost. The status row and the
+    refusal toast both decide by this, so they never say two things of one refusal."""
+    return reason == "recording_unavailable" and data_path == "lost"
+
+
+def refusal_text(reason: str | None, data_path: str | None) -> str:
+    """A refused input's whole wording, as the status row shows it: the hold's line during a recording hold, else the
+    reason's line, else the contract's words for a reason this build does not know."""
+    if recording_held(reason, data_path):
+        return RECORDING_HELD
+    return REFUSAL_TEXT.get(reason, UNKNOWN_REFUSAL)
 # The same refusals, shorter, for a row too narrow for the whole text: the fact that input is refused stays.
 REFUSAL_SHORT = {
     "not_typist": ("input refused",),
@@ -244,15 +258,12 @@ def _state_notes(inputs: StatusInputs, state: AttachmentState) -> list[Item]:
     reason = state.last_input_refused if state.refusal_active else None
     if reason == "replaying":
         restoring = True
-    held = reason == "recording_unavailable" and state.data_path == "lost"
+    held = recording_held(reason, state.data_path)
     if restoring and not held:
         notes.append(Item("warn", (RESTORING, *REFUSAL_SHORT["replaying"]), RANK_WARN))
     if reason is not None and reason != "replaying" and not (reason == "stale" and stale):
-        if held:
-            notes.append(Item("warn", (RECORDING_HELD, *RECORDING_HELD_SHORT), RANK_WARN))
-        else:
-            full = REFUSAL_TEXT.get(reason, UNKNOWN_REFUSAL)
-            notes.append(Item("warn", (full, *REFUSAL_SHORT.get(reason, ())), RANK_WARN))
+        short = RECORDING_HELD_SHORT if held else REFUSAL_SHORT.get(reason, ())
+        notes.append(Item("warn", (refusal_text(reason, state.data_path), *short), RANK_WARN))
     if state.ending:
         parts = countdown_parts(state.ends_by, state.ends_at, inputs.now)
         if parts is not None:
