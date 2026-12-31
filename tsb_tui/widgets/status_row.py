@@ -69,7 +69,15 @@ REFUSAL_TEXT = {
     "stale": "your input was refused: the screen may be wrong",
     "replaying": "◐ restoring the data path · input refused for now",
     "unreachable": "◌ unreachable · TSB cannot reach its worker · input refused · not ended",
+    # The core could not write the input's seq reservation: the keys were refused, the recording kept.
+    "recording_unavailable": "your keys were not sent: TSB could not record them",
 }
+# recording_unavailable while the data path is lost is the other cause: the recording could not be saved, so the
+# core holds the session until it starts again (terminal-output-accounting §5.3: every attach then gets one
+# data_path lost). Nothing is restored before that start, so the restoring note is not shown beside it.
+RECORDING_HELD = ("your keys were not sent: TSB could not save the recording, so it holds this session until TSB's core "
+                  "starts again")
+RECORDING_HELD_SHORT = ("input refused · held until TSB's core restarts", "input refused · held", "input refused")
 RESTORING = "◐ restoring the data path · input refused for now"
 UNKNOWN_REFUSAL = "input was refused"
 # The same refusals, shorter, for a row too narrow for the whole text: the fact that input is refused stays.
@@ -78,6 +86,7 @@ REFUSAL_SHORT = {
     "stale": ("input refused",),
     "replaying": ("◐ restoring · input refused", "◐ input refused"),
     "unreachable": ("◌ unreachable · input refused · not ended", "◌ unreachable · input refused"),
+    "recording_unavailable": ("input refused",),
 }
 
 # What survives when the row is too narrow, most important first (the Menu hint is a hint and outlasts the words
@@ -235,11 +244,15 @@ def _state_notes(inputs: StatusInputs, state: AttachmentState) -> list[Item]:
     reason = state.last_input_refused if state.refusal_active else None
     if reason == "replaying":
         restoring = True
-    if restoring:
+    held = reason == "recording_unavailable" and state.data_path == "lost"
+    if restoring and not held:
         notes.append(Item("warn", (RESTORING, *REFUSAL_SHORT["replaying"]), RANK_WARN))
     if reason is not None and reason != "replaying" and not (reason == "stale" and stale):
-        full = REFUSAL_TEXT.get(reason, UNKNOWN_REFUSAL)
-        notes.append(Item("warn", (full, *REFUSAL_SHORT.get(reason, ())), RANK_WARN))
+        if held:
+            notes.append(Item("warn", (RECORDING_HELD, *RECORDING_HELD_SHORT), RANK_WARN))
+        else:
+            full = REFUSAL_TEXT.get(reason, UNKNOWN_REFUSAL)
+            notes.append(Item("warn", (full, *REFUSAL_SHORT.get(reason, ())), RANK_WARN))
     if state.ending:
         parts = countdown_parts(state.ends_by, state.ends_at, inputs.now)
         if parts is not None:
