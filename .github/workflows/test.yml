@@ -21,7 +21,8 @@ jobs:
   test:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, tsb-tui-ci]
-    timeout-minutes: 90
+    # The unit suite alone took 1 h 25 m on 12-30 (3532 tests) on the one shared runner; 90 cancelled #257's run.
+    timeout-minutes: 150
     steps:
       - name: Mask package cache address
         env:
