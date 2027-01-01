@@ -1138,3 +1138,69 @@ def test_a_second_queued_esc_closes_new_session(serve, wait_until, monkeypatch) 
             await wait_until(pilot, lambda: app.screen is workspace, "the second Esc to close New session")
 
     asyncio.run(check())
+
+
+def test_a_create_whose_fields_caught_up_only_after_its_bound_sends_nothing(serve, wait_until, monkeypatch) -> None:
+    """Down queued with a long bound, then Create with a short one, both behind a held field that resumes after the
+    short bound but before Down is done: Create's fields have caught up by its turn, but past its deadline, so it
+    reads nothing and sends nothing. Checked only while a field still waited, the deadline was skipped, and it sent."""
+
+    async def check() -> None:
+        serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            dialog = await _open_dialog(app, pilot, wait_until, target="normal", target_type="ssh")
+            gate = await _queue_behind_a_held_filter(monkeypatch, dialog)
+            try:
+                monkeypatch.setattr(field_keys, "KEYS_HANDLED_WITHIN_S", 5.0)
+                dialog.action_row_down()  # waits for the field within its long bound
+                monkeypatch.setattr(field_keys, "KEYS_HANDLED_WITHIN_S", 0.3)
+                _create_pressed(dialog)
+                await asyncio.sleep(0.6)  # past Create's deadline; the field resumes now, before Down is done
+            finally:
+                gate.set()
+            await _until(lambda: dialog._actions.empty(), "the queue worked through")
+            await pilot.pause()
+            await asyncio.sleep(0.3)
+            assert not _creates(serve_app), "a Create that reached its turn past its deadline sent"
+            assert STILL_BUSY in str(dialog.query_one("#new-session-error").render())
+
+    asyncio.run(check())
+
+
+def test_an_edit_back_to_the_same_text_between_two_esc_is_cleared_again(serve, wait_until, monkeypatch) -> None:
+    """`xq` typed, Esc queued, then an edit to `xqz` and back to `xq`, then Esc again: the second Esc clears the text
+    typed after the first, and New session stays. Told apart by the text alone, the second Esc's `xq` read as the
+    first's, and it closed."""
+
+    async def check() -> None:
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await fixture_login(app, pilot)
+            await open_new_session(app, pilot, wait_until)
+            dialog = app.screen
+            box = dialog.query_one("#new-session-filter", Input)
+            await _append(app, pilot, wait_until, box, "xq", "")
+            await wait_until(pilot, lambda: dialog._filter_text == "xq", "the filter at xq")
+            cancelled = _record_runs(monkeypatch, NewSessionScreen, "_cancel")
+            gate = _held(monkeypatch, "login-user")
+            try:
+                _type_into(dialog.query_one("#login-user", Input), "o")  # held: both Esc wait for it
+                # In one step, as keys read together: Esc, an edit to `xqz` and back to `xq` in the filter's own order
+                # (queued on the field, as its keys are), then Esc. The second Esc's snapshot reads `xq` after the
+                # edit; the edit's changes reach the queue only after it.
+                dialog.action_cancel()
+                box.call_later(setattr, box, "value", "xqz")
+                box.call_later(setattr, box, "value", "xq")
+                dialog.action_cancel()
+                edited = asyncio.Event()
+                box.call_later(edited.set)  # after the edit and the second Esc's snapshot, in the field's order
+                await asyncio.wait_for(edited.wait(), 10.0)
+            finally:
+                gate.set()
+            await wait_until(pilot, lambda: len(cancelled) == 2 or app.screen is not dialog, "both Esc to run")
+            assert app.screen is dialog, "the second Esc closed New session over the text typed after the first"
+            assert box.value == "", "the second Esc did not clear the text typed after the first"
+
+    asyncio.run(check())

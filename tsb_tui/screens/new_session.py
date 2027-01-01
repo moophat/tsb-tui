@@ -163,6 +163,16 @@ def create_size(app: Any) -> tuple[int, int]:
     return app.workspace().fit_size()
 
 
+class FilterInput(Input):
+    """The filter, counting its edits in its own task, in the order its keys and the queue's snapshot callbacks run:
+    a snapshot tells an edit back to the same text from no edit at all."""
+
+    edits = 0
+
+    def watch_value(self, value: str) -> None:
+        self.edits += 1
+
+
 SNAPSHOT_CHOICES = "#conn-reuse, #conn-new, #login-remember"  # the choices an action reads, in its snapshot
 
 
@@ -246,7 +256,8 @@ class NewSessionScreen(Screen):
         self._actions: asyncio.Queue = asyncio.Queue()  # the actions, in the order they came (`_settled`)
         self._snap: dict[str, Any] | None = None  # while an action runs: the fields as they stood when it came
         self._actions_ended = False
-        self._filter_cleared_from: str | None = None  # the text an Esc cleared, until typing replaces it  # the runner has ended (New session closed): `_settled` queues nothing more
+        self._filter_cleared_at: int | None = None  # the filter's edit count an Esc cleared at, until an edit follows
+        self._snap_filter_edits: int | None = None  # while an action runs: the filter's edit count in its snapshot  # the runner has ended (New session closed): `_settled` queues nothing more
         self._sel = 0
         self._sel_id = self._initial_target or None
         self._ask: list[tuple[str, str]] = []
@@ -274,7 +285,7 @@ class NewSessionScreen(Screen):
     def compose(self) -> ComposeResult:
         with Vertical(id="new-session-panel"):
             yield Static("New session", id="new-session-title")
-            yield Input(placeholder="filter targets", id="new-session-filter")
+            yield FilterInput(placeholder="filter targets", id="new-session-filter")
             yield Static("", id="new-session-position", markup=False)
             yield Static("", id="target-rows", markup=False)
             yield Static("", id="no-match", markup=False)
@@ -618,7 +629,8 @@ class NewSessionScreen(Screen):
         screen's one queue: a later one never overtakes an earlier one."""
         if self._actions_ended:
             return  # New session has closed: nothing it would do can run, and no snapshot is taken for it
-        self._actions.put_nowait((act, settled_values([*self.query(Input), *self.query(SNAPSHOT_CHOICES)])))
+        self._actions.put_nowait((act, settled_values([*self.query(Input), *self.query(SNAPSHOT_CHOICES)],
+                                                      stamp=lambda field: getattr(field, "edits", None))))
 
     async def _run_actions(self) -> None:
         """The one queue's runner: each action with the fields as they stood when it came, the filter's text among
@@ -636,13 +648,15 @@ class NewSessionScreen(Screen):
                     if values is None:
                         self.query_one("#new-session-error", Static).update(STILL_BUSY)
                         continue
-                    self._snap = {field.id: value for field, value in values.items() if field.id}
+                    self._snap = {field.id: value for field, (value, _edits) in values.items() if field.id}
+                    self._snap_filter_edits = next((edits for field, (_value, edits) in values.items()
+                                                    if field.id == "new-session-filter"), None)
                     text = self._snap.get("new-session-filter", self._filter_applied)
-                    if self._filter_cleared_from is not None:
-                        if text == self._filter_cleared_from:
-                            text = ""  # taken before an earlier Esc's clear ran, with no typing since: the clear stands
+                    if self._filter_cleared_at is not None:
+                        if self._snap_filter_edits is not None and self._snap_filter_edits <= self._filter_cleared_at:
+                            text = ""  # no edit since the text an earlier Esc cleared: the clear stands
                         else:
-                            self._filter_cleared_from = None
+                            self._filter_cleared_at = None  # edited since, even back to the same text: it is new
                     if text != self._filter_applied:
                         self._apply_filter(text)
                     act()
@@ -650,7 +664,7 @@ class NewSessionScreen(Screen):
                     return  # its widgets are gone: New session is being torn down, as the app ends
                 finally:
                     # Nothing of the action's snapshot outlives it: a typed password is not kept between actions.
-                    self._snap = values = act = None
+                    self._snap = self._snap_filter_edits = values = act = None
         finally:
             self._actions_ended = True
             while not self._actions.empty():  # whatever ended the runner, what is still queued is dropped unread
@@ -707,7 +721,7 @@ class NewSessionScreen(Screen):
         if self._filter_text:
             # The clear is ordered filter state: an Esc queued behind this one sees the filter empty and closes, though
             # its snapshot, taken before this ran, still held the text.
-            self._filter_cleared_from = self._filter_text
+            self._filter_cleared_at = self._snap_filter_edits
             self.query_one("#new-session-filter", Input).value = ""
             self._apply_filter("")
             return

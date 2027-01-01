@@ -125,3 +125,26 @@ def test_the_wait_is_for_every_field_given(monkeypatch) -> None:
             assert sorted(handled) == ["first", "second"]
 
     asyncio.run(asyncio.wait_for(check(), GUARD_S))
+
+
+def test_a_snapshot_whose_fields_caught_up_after_its_bound_reads_nothing(monkeypatch) -> None:
+    """A field stuck past the bound, then caught up before the snapshot is awaited: the snapshot is None, as past
+    its bound from the call, though nothing is left to wait for."""
+    monkeypatch.setattr(field_keys, "KEYS_HANDLED_WITHIN_S", 0.3)
+
+    async def check() -> None:
+        app = OneField()
+        async with app.run_test() as pilot:
+            field = app.query_one("#field", Input)
+            await pilot.pause()
+            release = asyncio.Event()
+            field.call_later(release.wait)  # the field's loop waits in this handler
+            snapshot = field_keys.settled_values([field])
+            await asyncio.sleep(0.4)  # past the bound
+            release.set()
+            caught_up = asyncio.Event()
+            field.call_later(caught_up.set)
+            await asyncio.wait_for(caught_up.wait(), 2.0)  # the snapshot's callback has run, after the bound
+            assert await snapshot is None
+
+    asyncio.run(asyncio.wait_for(check(), GUARD_S))
