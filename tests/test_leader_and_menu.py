@@ -12,19 +12,23 @@ recording what each client sends (`input_server.py`, DT7).
 from __future__ import annotations
 
 import asyncio
+import time
 
 import pytest
 from input_server import InputRecordingApp, attached, flushed
 from stub_server import create_owner_session
+from textual import events
 from textual.command import CommandList, CommandPalette, SearchIcon
 from textual.content import Content
 from textual.css.query import NoMatches
-from textual.widgets import OptionList
+from textual.widgets import Input, OptionList
+from textual.worker import Worker, WorkerCancelled
 from tsbc import _serve
-from workspace_support import rail_row
+from workspace_support import fixture_login, rail_row
 
-from tsb_tui.app import MenuProvider, TsbTuiApp
+from tsb_tui.app import MenuPalette, MenuProvider, TsbTuiApp
 from tsb_tui.model import actions as A
+from tsb_tui.screens.login import LoginScreen
 from tsb_tui.screens.size_dialog import SizeDialog
 from tsb_tui.screens.terminal import TerminalScreen
 from tsb_tui.screens.whos_here import WhosHereScreen
@@ -529,5 +533,234 @@ def test_every_menu_action_is_reachable_by_a_click_alone(
                 await wait_until(pilot, lambda: app.screen is screen and "keys →" not in screen.status.text,
                                  "the dialog to close")
             assert serve_app.received(client_id) == [], "a click reached the session"
+
+    asyncio.run(_check())
+
+
+# -- Enter right after the text: it runs what the text finds --
+
+
+def _typed_at_once(app: TsbTuiApp, text: str) -> None:
+    """`text` then Enter as one read of the terminal delivers them (a paste, or a script's `send-keys`): every key
+    posted at once, none awaited. Pilot's `press` waits for the app to go idle after each key, so the Menu's search
+    has always answered before the Enter, and the race never shows."""
+    for char in text:
+        app.post_message(events.Key("space" if char == " " else char, char))
+    app.post_message(events.Key("enter", "\r"))
+
+
+def _hold_the_menu_search(monkeypatch, *, first_list_too: bool, until_enter: bool = True) -> tuple[asyncio.Event, list]:
+    """A slow search, as on a cold first run: the Menu's search (with `first_list_too`, its first, unfiltered list too)
+    answers nothing until the Menu takes the Enter. It is released as the Menu takes it, before it acts on it, so the
+    Menu decides what Enter runs with the search not yet answered, every run. Without `until_enter` it is held until the
+    test sets the event returned; the list returned holds the Enter once the Menu has taken it."""
+    gate, taken = asyncio.Event(), []
+    for name in ("search", "discover") if first_list_too else ("search",):
+        real = getattr(MenuProvider, name)
+
+        def held(real=real):
+            async def method(self, *args):
+                await gate.wait()
+                async for hit in real(self, *args):
+                    yield hit
+
+            return method
+
+        monkeypatch.setattr(MenuProvider, name, held())
+    dispatch = MenuPalette._dispatch_message
+
+    async def releasing(self, message) -> None:
+        if isinstance(message, Input.Submitted):
+            taken.append(message)
+            if until_enter:
+                gate.set()
+        await dispatch(self, message)
+
+    monkeypatch.setattr(MenuPalette, "_dispatch_message", releasing)
+    return gate, taken
+
+
+async def _until(predicate, what: str, timeout_s: float = 10.0) -> None:
+    """`wait_until` for the moments the Menu's Enter is held on purpose. Pilot's pause waits for every widget on the
+    screen to take a callback, which the held Menu cannot do until it is released, so this polls the event loop alone,
+    bounded the same way."""
+    deadline = time.monotonic() + timeout_s
+    while not predicate():
+        if time.monotonic() > deadline:
+            raise AssertionError(f"timed out after {timeout_s:g}s waiting for {what}")
+        await asyncio.sleep(0.01)
+
+
+def _record_actions(monkeypatch) -> list[str]:
+    ran: list[str] = []
+    run_action_id = TerminalScreen.run_action_id
+
+    async def recorded(self, action_id, *args, **kwargs):
+        ran.append(action_id)
+        return await run_action_id(self, action_id, *args, **kwargs)
+
+    monkeypatch.setattr(TerminalScreen, "run_action_id", recorded)
+    return ran
+
+
+async def _sign_out_typed_at_once(serve, monkeypatch, wait_until, size, *, first_list_too: bool) -> None:
+    ran = _record_actions(monkeypatch)
+    _serve_app, url = serve()
+    app = TsbTuiApp(url)
+    async with app.run_test(size=size) as pilot:
+        await fixture_login(app, pilot)
+        _hold_the_menu_search(monkeypatch, first_list_too=first_list_too)
+        await pilot.press("f1")
+        await wait_until(pilot, lambda: isinstance(app.screen, MenuPalette), "the Menu")
+        if not first_list_too:
+            await wait_until(pilot, lambda: len(_menu_texts(app.screen)) > 1, "the Menu's unfiltered list")
+        _typed_at_once(app, "Sign out")
+        await wait_until(pilot, lambda: ran, "Enter to run an action")  # the Menu closes just before it runs it
+        assert ran == ["sign_out"], f"Enter ran {ran}, not Sign out"
+        await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), "Login after Sign out")
+
+
+@pytest.mark.parametrize("size", [(80, 24), (160, 45)])
+def test_enter_right_after_the_text_runs_it_before_the_menu_has_listed_anything(
+        serve, monkeypatch, wait_until, size) -> None:
+    """tsb-tui #191, as staging showed it at 80x24 on a day's first run: F1, then `Sign out` and Enter at once, with
+    the Menu's first list and its search both unanswered. Enter ran nothing, and the Menu stayed open on its one row,
+    Sign out. Enter runs what the text finds once its search answers, at any size."""
+    _env(monkeypatch)
+    asyncio.run(_sign_out_typed_at_once(serve, monkeypatch, wait_until, size, first_list_too=True))
+
+
+@pytest.mark.parametrize("size", [(80, 24), (160, 45)])
+def test_enter_right_after_the_text_never_runs_a_row_from_the_list_before_it(
+        serve, monkeypatch, wait_until, size) -> None:
+    """With the Menu's unfiltered list up and the search for the text not yet answered, Enter ran that list's top row
+    (Auto size), not Sign out. Enter runs the row the text finds."""
+    _env(monkeypatch)
+    asyncio.run(_sign_out_typed_at_once(serve, monkeypatch, wait_until, size, first_list_too=False))
+
+
+
+def test_esc_while_enter_waits_for_the_search_closes_the_menu_and_runs_nothing(serve, monkeypatch, wait_until) -> None:
+    """Enter taken before the search for the text has answered, then Esc: the Menu closes, and nothing runs, not even
+    once the search answers. Esc closes the Menu, whatever it was about to do."""
+    _env(monkeypatch)
+
+    async def _check() -> None:
+        ran = _record_actions(monkeypatch)
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(80, 24)) as pilot:
+            workspace = await fixture_login(app, pilot)
+            gate, taken = _hold_the_menu_search(monkeypatch, first_list_too=False, until_enter=False)
+            await pilot.press("f1")
+            await wait_until(pilot, lambda: isinstance(app.screen, MenuPalette), "the Menu")
+            menu = app.screen
+            await wait_until(pilot, lambda: len(_menu_texts(menu)) > 1, "the Menu's unfiltered list")
+            _typed_at_once(app, "Sign out")
+            try:
+                await _until(lambda: taken, "the Menu to take the Enter")
+                app.post_message(events.Key("escape", "\x1b"))
+                await wait_until(pilot, lambda: app.screen is workspace, "Esc to close the Menu")
+            finally:
+                gate.set()  # never left held: Enter would wait on it for ever
+            await wait_until(pilot, lambda: not any(worker.node is menu for worker in app.workers),
+                             "the Menu's search to end")
+            await pilot.pause()
+            assert ran == [], f"Esc closed the Menu, then {ran} ran"
+            assert app.screen is workspace
+
+    asyncio.run(_check())
+
+
+def _cancelled_wait_ends(monkeypatch, how: str) -> list[bool]:
+    """How the wait on the Menu's cancelled search ends, pinned to one of the two ways Textual's `Worker.wait` can end
+    for a cancelled worker: `raising` WorkerCancelled (the task itself was cancelled), or `returning` with
+    `is_cancelled` set (the search caught the cancellation and returned early, as Textual's own search does). The
+    search is still really cancelled; only the way its wait ends is chosen. Returns, per wait, whether the search was
+    cancelled when it ended."""
+    seen: list[bool] = []
+    wait = Worker.wait
+
+    async def ending(self):
+        if self.group != MenuPalette._GATHER_COMMANDS_GROUP:
+            return await wait(self)
+        try:
+            result = await wait(self)
+        except WorkerCancelled:
+            seen.append(self.is_cancelled)
+            if how == "returning":
+                return None
+            raise
+        seen.append(self.is_cancelled)
+        if how == "raising" and self.is_cancelled:
+            raise WorkerCancelled("Worker was cancelled, and did not complete.")
+        return result
+
+    monkeypatch.setattr(Worker, "wait", ending)
+    return seen
+
+
+@pytest.mark.parametrize("wait_ends", ["raising", "returning"])
+def test_a_search_cancelled_while_enter_waits_for_it_runs_nothing(serve, monkeypatch, wait_until, wait_ends) -> None:
+    """Enter taken while the search for the text has not answered, then that search is cancelled with the Menu still
+    open: its list never comes, the one up is an earlier text's, and Enter runs nothing from it. The Menu stays open.
+    Either way the wait on the cancelled search ends, raising or returning with the search marked cancelled."""
+    _env(monkeypatch)
+
+    async def _check() -> None:
+        ran = _record_actions(monkeypatch)
+        seen = _cancelled_wait_ends(monkeypatch, wait_ends)
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await fixture_login(app, pilot)
+            gate, taken = _hold_the_menu_search(monkeypatch, first_list_too=False, until_enter=False)
+            await pilot.press("f1")
+            await wait_until(pilot, lambda: isinstance(app.screen, MenuPalette), "the Menu")
+            menu = app.screen
+            await wait_until(pilot, lambda: len(_menu_texts(menu)) > 1, "the Menu's unfiltered list")
+            _typed_at_once(app, "Sign out")
+            try:
+                await _until(lambda: taken, "the Menu to take the Enter")
+                menu._cancel_gather_commands()  # as anything that cancels the search would, the Menu still open
+            finally:
+                gate.set()  # never left held: Enter would wait on it for ever
+            await wait_until(pilot, lambda: not any(worker.node is menu for worker in app.workers),
+                             "the Menu's search to end")
+            await pilot.pause()
+            assert seen and all(seen), f"Enter never waited on a cancelled search: {seen}"
+            assert ran == [], f"the search for the text was cancelled, and Enter ran {ran} from the list before it"
+            assert app.screen is menu, "the Menu closed"
+
+    asyncio.run(_check())
+
+
+def test_a_key_typed_after_enter_while_it_waits_never_changes_what_enter_runs(serve, monkeypatch, wait_until) -> None:
+    """Enter commits the text as it stood when Enter was pressed. A key typed after it, while it waits for the search,
+    is applied after it, as it was typed: the submitted text's match runs, once."""
+    _env(monkeypatch)
+
+    async def _check() -> None:
+        ran = _record_actions(monkeypatch)
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await fixture_login(app, pilot)
+            gate, taken = _hold_the_menu_search(monkeypatch, first_list_too=False, until_enter=False)
+            await pilot.press("f1")
+            await wait_until(pilot, lambda: isinstance(app.screen, MenuPalette), "the Menu")
+            menu = app.screen
+            await wait_until(pilot, lambda: len(_menu_texts(menu)) > 1, "the Menu's unfiltered list")
+            _typed_at_once(app, "Sign out")
+            try:
+                await _until(lambda: taken, "the Menu to take the Enter")
+                app.post_message(events.Key("x", "x"))  # typed after Enter: `Sign outx` finds nothing
+                await _until(lambda: menu.query_one(Input).value == "Sign outx", "the key after Enter typed")
+            finally:
+                gate.set()  # never left held: Enter would wait on it for ever
+            await wait_until(pilot, lambda: ran, "Enter to run an action")
+            await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), "Login after Sign out")
+            await pilot.pause()
+            assert ran == ["sign_out"], f"Enter ran {ran}, not Sign out once"
 
     asyncio.run(_check())
