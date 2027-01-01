@@ -599,14 +599,27 @@ class TargetFormScreen(ModalScreen[dict | None]):
         result.update(self._prompt_fields())
         return result
 
+    async def _fields_settled(self) -> None:
+        """Every field has handled the keys already handed to it. A Save that comes right after the last key, before
+        the field has handled it (keys read together, the Save from a Tab and Enter typed with them), would read the
+        field as it was: an edited pattern then equals the one the form opened with, and the write sends no change
+        (tsb-tui #197). A callback queued on each field runs once what was queued before it has been handled."""
+        settled = []
+        for field in self.query(Input):
+            done = asyncio.Event()
+            if field.call_later(done.set):  # False for a field that is closing: nothing is queued there any more
+                settled.append(done.wait())
+        await asyncio.gather(*settled)
+
     async def save(self) -> dict:
-        """Submit once; a refusal leaves all controls and the core's message on screen."""
+        """Submit once, with every field as typed; a refusal leaves all controls and the core's message on screen."""
         if self.busy:
             raise ValueError("A target save is already pending.")
         self.busy = True
         button = self.query_one("#target-save", Button)
         button.disabled = True
         try:
+            await self._fields_settled()
             definition = self.definition()
             self._check_pattern(definition.get("prompt_pattern"))
             client, generation = self.app.client, self.app._login_gen
