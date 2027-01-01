@@ -22,6 +22,7 @@ from textual.command import CommandList, CommandPalette, SearchIcon
 from textual.content import Content
 from textual.css.query import NoMatches
 from textual.widgets import Input, OptionList
+from textual.worker import Worker, WorkerCancelled
 from tsbc import _serve
 from workspace_support import fixture_login, rail_row
 
@@ -671,13 +672,44 @@ def test_esc_while_enter_waits_for_the_search_closes_the_menu_and_runs_nothing(s
     asyncio.run(_check())
 
 
-def test_a_search_cancelled_while_enter_waits_for_it_runs_nothing(serve, monkeypatch, wait_until) -> None:
+def _cancelled_wait_ends(monkeypatch, how: str) -> list[bool]:
+    """How the wait on the Menu's cancelled search ends, pinned to one of the two ways Textual's `Worker.wait` can end
+    for a cancelled worker: `raising` WorkerCancelled (the task itself was cancelled), or `returning` with
+    `is_cancelled` set (the search caught the cancellation and returned early, as Textual's own search does). The
+    search is still really cancelled; only the way its wait ends is chosen. Returns, per wait, whether the search was
+    cancelled when it ended."""
+    seen: list[bool] = []
+    wait = Worker.wait
+
+    async def ending(self):
+        if self.group != MenuPalette._GATHER_COMMANDS_GROUP:
+            return await wait(self)
+        try:
+            result = await wait(self)
+        except WorkerCancelled:
+            seen.append(self.is_cancelled)
+            if how == "returning":
+                return None
+            raise
+        seen.append(self.is_cancelled)
+        if how == "raising" and self.is_cancelled:
+            raise WorkerCancelled("Worker was cancelled, and did not complete.")
+        return result
+
+    monkeypatch.setattr(Worker, "wait", ending)
+    return seen
+
+
+@pytest.mark.parametrize("wait_ends", ["raising", "returning"])
+def test_a_search_cancelled_while_enter_waits_for_it_runs_nothing(serve, monkeypatch, wait_until, wait_ends) -> None:
     """Enter taken while the search for the text has not answered, then that search is cancelled with the Menu still
-    open: its list never comes, the one up is an earlier text's, and Enter runs nothing from it. The Menu stays open."""
+    open: its list never comes, the one up is an earlier text's, and Enter runs nothing from it. The Menu stays open.
+    Either way the wait on the cancelled search ends, raising or returning with the search marked cancelled."""
     _env(monkeypatch)
 
     async def _check() -> None:
         ran = _record_actions(monkeypatch)
+        seen = _cancelled_wait_ends(monkeypatch, wait_ends)
         _serve_app, url = serve()
         app = TsbTuiApp(url)
         async with app.run_test(size=(80, 24)) as pilot:
@@ -696,6 +728,7 @@ def test_a_search_cancelled_while_enter_waits_for_it_runs_nothing(serve, monkeyp
             await wait_until(pilot, lambda: not any(worker.node is menu for worker in app.workers),
                              "the Menu's search to end")
             await pilot.pause()
+            assert seen and all(seen), f"Enter never waited on a cancelled search: {seen}"
             assert ran == [], f"the search for the text was cancelled, and Enter ran {ran} from the list before it"
             assert app.screen is menu, "the Menu closed"
 
