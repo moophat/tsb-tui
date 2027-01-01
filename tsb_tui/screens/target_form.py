@@ -31,6 +31,7 @@ from ..drive.prompt_pattern import ParseError, compile_pattern
 from ..model.targets import as_text
 from .field_keys import keys_handled
 
+STILL_BUSY = "The form is still busy; press Save again."
 CREDENTIAL_NOTE = ("After you save the target, press l on the Targets tab to save a login for it; "
                    "otherwise you will be asked at connect.")
 FIELDS = ("id", "type", "name", "group", "tags", "host", "port", "user")
@@ -608,7 +609,8 @@ class TargetFormScreen(ModalScreen[dict | None]):
         button = self.query_one("#target-save", Button)
         button.disabled = True
         try:
-            await keys_handled(self.query(Input))  # a Save right after the last key reads what was typed
+            if not await keys_handled(self.query(Input)):  # a Save right after the last key reads what was typed
+                raise ValueError(STILL_BUSY)  # never a read of fields that have not handled their keys
             definition = self.definition()
             self._check_pattern(definition.get("prompt_pattern"))
             client, generation = self.app.client, self.app._login_gen

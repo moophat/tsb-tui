@@ -15,12 +15,13 @@ from workspace_support import fixture_login
 
 from tsb_tui.app import TsbTuiApp
 from tsb_tui.drive.prompt_pattern import ParseError, compile_pattern
-from tsb_tui.screens import target_details, target_form
+from tsb_tui.screens import field_keys, target_details, target_form
 from tsb_tui.screens.fleet_view import TAB_TARGETS
 from tsb_tui.screens.login import LoginScreen
 from tsb_tui.screens.target_details import TargetDetailsScreen
 from tsb_tui.screens.target_form import (
     CREDENTIAL_NOTE,
+    STILL_BUSY,
     ConfirmTargetDeleteScreen,
     TargetFormScreen,
 )
@@ -1858,3 +1859,52 @@ def test_a_save_right_after_the_pattern_is_typed_sends_the_typed_pattern(serve, 
             body = last_body(server, "PUT", f"/targets/{target}")
             assert body.get("prompt_pattern") == "^lab#$", f"the write sent {body}"
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("then", ["save_again", "form_dismissed", "app_exits"])
+def test_a_save_whose_wait_for_the_fields_runs_out_reads_nothing_and_sends_nothing(serve, wait_until, monkeypatch, then):
+    """The pattern field takes the wait's callback and never runs it (torn down after taking it, or its loop ended):
+    the wait runs out at its bound, the save reads nothing and sends nothing, and the form says it is still busy. Save
+    pressed again, with the field running again, sends the pattern. The form dismissed, or the app exiting, while the
+    save waits: nothing hangs and nothing is sent. Each check is bounded well under the run's own limit."""
+    serve_one_vendor(monkeypatch)
+    monkeypatch.setattr(field_keys, "KEYS_HANDLED_WITHIN_S", 0.3)
+
+    async def check():
+        server, url = serve()
+        target = seed_shared(url, "t", vendor="fixture-vendor", prompt_pattern="old#")["id"]
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, view = await open_targets(app, pilot, wait_until)
+            form = await open_editor(app, pilot, wait_until, view, target)
+            await vendor_ready(form, pilot, wait_until)
+            field = form.query_one("#target-prompt-pattern", Input)
+            field.value = "^lab#$"
+            real_call_later = field.call_later
+
+            def takes_and_drops_the_wait(callback, *args, **kwargs) -> bool:
+                """The wait's callback (an event's `set`) is taken and never queued; any other, the pilot's own,
+                runs as ever."""
+                if isinstance(getattr(callback, "__self__", None), asyncio.Event):
+                    return True
+                return real_call_later(callback, *args, **kwargs)
+
+            field.call_later = takes_and_drops_the_wait
+            form.query_one("#target-save", Button).press()
+            if then == "save_again":
+                await wait_until(pilot, lambda: STILL_BUSY in str(form.query_one("#target-error", Static).content),
+                                 "the busy line")
+                assert not posted(server, "PUT", f"/targets/{target}"), "a save that ran out sent a write"
+                assert app.screen is form, "a save that ran out closed the form"
+                del field.call_later
+                await press_save(app, pilot, wait_until, screen, form, "Save pressed again")
+                assert last_body(server, "PUT", f"/targets/{target}")["prompt_pattern"] == "^lab#$"
+            elif then == "form_dismissed":
+                form.dismiss(None)
+                await wait_until(pilot, lambda: app.screen is screen, "the form dismissed")
+                await wait_for_target_workers(app, pilot, "the save after the form was dismissed")
+                assert not posted(server, "PUT", f"/targets/{target}"), "a save that ran out sent a write"
+            else:
+                app.exit()
+        assert not posted(server, "PUT", f"/targets/{target}") or then == "save_again"
+    asyncio.run(asyncio.wait_for(check(), 45.0))
