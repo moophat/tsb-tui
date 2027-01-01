@@ -329,13 +329,17 @@ class MenuPalette(CommandPalette):
         out` and Enter, the Enter can come before the search for the text has answered: the list is then still the one
         from before the text, and Textual's own Enter ran its top row, or there is no list yet and it did nothing
         (tsb-tui #191). So the search still running for the text is waited for, and then Textual's Enter acts on the
-        list it leaves, picking the row it always picks."""
+        list it leaves, picking the row it always picks. Enter commits the text as it stood when it was pressed: a key
+        typed after it is applied after it. A search cancelled while Enter waits leaves no list of its own, only an
+        earlier text's, so Enter then runs nothing."""
         event.stop()
         event.prevent_default()  # Textual's own handler would act on the list as it stands now
         for worker in list(self.workers):
             if worker.node is self and worker.group == self._GATHER_COMMANDS_GROUP and not worker.is_cancelled:
                 with contextlib.suppress(WorkerCancelled):
                     await worker.wait()
+                if worker.is_cancelled:  # raised, or returned early with the flag set: its list never came
+                    return
         self._select_or_command()
 
     def _action_escape(self) -> None:
