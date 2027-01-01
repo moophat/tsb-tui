@@ -15,7 +15,8 @@ the handler, and the handler on the queue.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterable
+from collections.abc import Awaitable, Iterable
+from typing import Any
 
 from textual.widget import Widget
 
@@ -26,15 +27,48 @@ KEYS_HANDLED_WITHIN_S = 10.0
 """How long a submit waits for its fields. Past it the submit reads nothing (its caller says the form is still busy)."""
 
 
+def settled_values(fields: Iterable[Widget]) -> Awaitable[dict[Widget, Any] | None]:
+    """Each field's value as it stood once it had handled the keys handed to it before this call, read in that
+    field's own callback, so a key handed to it after this call is not in it. The callbacks are queued now, at the
+    call; await the result for the values, or None if a field did not get there within `KEYS_HANDLED_WITHIN_S` (the
+    caller then reads nothing and sends nothing). A field that runs no callbacks takes no keys either, and is read as
+    it is: in Textual 8.2.8 one whose pump is not running (`is_running`, true only while its `_process_messages`
+    runs), or is closing or closed (`_closing`, set by `_close_messages`; `_closed`, set once its queue is done)."""
+    values: dict[Widget, Any] = {}
+    taken = []
+    for field in fields:
+        if _runs_no_callbacks(field):
+            values[field] = getattr(field, "value", None)
+            continue
+        done = asyncio.Event()
+
+        def take(field: Widget = field, done: asyncio.Event = done) -> None:
+            values[field] = getattr(field, "value", None)
+            done.set()
+
+        if field.call_later(take):
+            taken.append(done.wait())
+        else:  # closing since the check: it takes no more keys
+            values[field] = getattr(field, "value", None)
+
+    async def settled() -> dict[Widget, Any] | None:
+        if taken:
+            try:
+                await asyncio.wait_for(asyncio.gather(*taken), KEYS_HANDLED_WITHIN_S)
+            except TimeoutError:
+                return None
+        return values
+
+    return settled()
+
+
 async def keys_handled(fields: Iterable[Widget]) -> bool:
     """True once every field in `fields` has handled the keys handed to it before this call; False if that did not
     happen within `KEYS_HANDLED_WITHIN_S`, and the caller then reads nothing. A field that runs no callbacks is not
-    waited for. In Textual 8.2.8 that is one whose pump is not running (`is_running`, true only while its
-    `_process_messages` runs), or is closing or closed (`_closing`, set by `_close_messages`; `_closed`, set once its
-    queue is done): one never mounted, not yet started, or being torn down."""
+    waited for (`_runs_no_callbacks`). `settled_values` is the same wait, with each field's value read as it ends."""
     handled = []
     for field in fields:
-        if not field.is_running or field._closing or field._closed:
+        if _runs_no_callbacks(field):
             continue
         done = asyncio.Event()
         if field.call_later(done.set):
@@ -46,3 +80,10 @@ async def keys_handled(fields: Iterable[Widget]) -> bool:
     except TimeoutError:
         return False
     return True
+
+
+def _runs_no_callbacks(field: Widget) -> bool:
+    """In Textual 8.2.8: its pump is not running (`is_running`, true only while its `_process_messages` runs), or it is
+    closing or closed (`_closing`, set by `_close_messages`; `_closed`, set once its queue is done). It takes no keys
+    either: one never mounted, not yet started, or being torn down."""
+    return not field.is_running or field._closing or field._closed

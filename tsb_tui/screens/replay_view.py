@@ -664,6 +664,7 @@ class GoToDialog(_Dialog):
     GoToDialog .label { width: 8; }
     GoToDialog .note { width: 40; margin-left: 1; }
     """
+    _pending = False  # a Go pressed, its fields not yet read
     BINDINGS: ClassVar[list[Binding]] = [*TAB_AT_ONCE, Binding("escape", "close", "Close")]
     KEYS_NAME = "go to"
 
@@ -710,9 +711,22 @@ class GoToDialog(_Dialog):
         if message.choice.key == "go":
             await self._go()
         else:
+            self.action_close()
+
+    def action_close(self) -> None:
+        if not self._pending:  # a Go pressed before it completes first
             self.dismiss(None)
 
     async def _go(self) -> None:
+        if self._pending:
+            return
+        self._pending = True  # from the press: Esc and Cancel wait until it has read the fields
+        try:
+            await self._go_read()
+        finally:
+            self._pending = False
+
+    async def _go_read(self) -> None:
         if not await keys_handled(self.query(Input)):
             self.query_one("#goto-error", Static).update(STILL_BUSY)  # nothing read, nothing sent
             return

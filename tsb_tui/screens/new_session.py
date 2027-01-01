@@ -22,6 +22,8 @@ both fields whatever the answer. The recording warning and the host-key acknowle
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import re
 from collections.abc import Callable, Mapping
 from typing import Any, ClassVar
@@ -33,6 +35,7 @@ from textual.containers import (
     Vertical,
 )
 from textual.content import Content
+from textual.css.query import NoMatches
 from textual.screen import Screen
 from textual.widgets import (
     Button,
@@ -48,7 +51,7 @@ from tsb_contract_client import ApiError
 from .._transport import HttpError
 from ..model.targets import as_text
 from ..widgets.sidebar import _target_facts, _target_label, target_title
-from .field_keys import STILL_BUSY, keys_handled
+from .field_keys import STILL_BUSY, settled_values
 from .tab_keys import TAB_AT_ONCE
 
 TERM = "xterm-256color"
@@ -228,6 +231,8 @@ class NewSessionScreen(Screen):
         # not in the loaded list keeps its own id until the operator moves onto a row.
         self._filter_text = ""
         self._filter_applied: str | None = None  # the filter value last applied; None until the first
+        self._actions: asyncio.Queue = asyncio.Queue()  # the actions, in the order they came (`_settled`)
+        self._snap: dict[str, Any] | None = None  # while an action runs: the fields as they stood when it came
         self._sel = 0
         self._sel_id = self._initial_target or None
         self._ask: list[tuple[str, str]] = []
@@ -292,6 +297,7 @@ class NewSessionScreen(Screen):
     def on_mount(self) -> None:
         # The children mount as the screen mounts; every work that touches widget ids runs once they are in the
         # DOM, in this handler, which Textual dispatches after the compose.
+        self.run_worker(self._run_actions(), group="new-session-actions", exclusive=True)
         self._login_inputs = tuple(self.query("#login-user, #login-password"))
         self._hide_credential_choice()
         # The reuse box and its picker show only when reuse is asked for; hidden at rest so the dialog fits a 24-row window.
@@ -350,8 +356,10 @@ class NewSessionScreen(Screen):
             self._settled(self._password_enter)
 
     def _password_enter(self) -> None:
+        """In its own step: the create, directly, with the fields as they stood at the Enter (never a Create press,
+        which would be another action, with its own later values)."""
         if self._typed_login():
-            self.query_one("#create-button", Button).press()
+            self._create_pressed()
 
     def _follow_selection(self) -> None:
         """The highlight follows the entity: a filter that leaves rows puts the mark on the first match. The
@@ -551,19 +559,6 @@ class NewSessionScreen(Screen):
         if self._rights():
             self._settled(self._open_form)
 
-    async def _keys_in(self) -> bool:
-        """The fields have handled every key typed before this submit, and what they hold can be read and decided on:
-        the filter's picks the row, the login fields choose between the ask and the create and are what it sends. On
-        a wait that ran out nothing is read or sent, and the form says it is still busy. The filter's text is applied
-        from the field itself: its change event can still sit in this screen's queue, behind this very submit."""
-        if not await keys_handled(self.query(Input)):
-            self.query_one("#new-session-error", Static).update(STILL_BUSY)
-            return False
-        text = self.query_one("#new-session-filter", Input).value
-        if text != self._filter_applied:
-            self._apply_filter(text)
-        return True
-
     def _apply_filter(self, text: str) -> None:
         """The filter's text, applied: the rows it matches, the highlight following them, the target line, and any ask
         dropped. Once per value: a change event still queued after a submit applied that value changes nothing then,
@@ -576,15 +571,41 @@ class NewSessionScreen(Screen):
         self._show_type()
 
     def _settled(self, act: Callable[[], None]) -> None:
-        """The one way an action that reads the selection or a field runs: once every field has handled the keys typed
-        before it and the filter's settled text is applied (`_keys_in`), in the order the actions came (each one's
-        callbacks queue behind the one before on the same fields). Create session, the Device login button, Enter in the
-        password, Enter on a row or an ask option, `a` (Add target), the row moves and Esc all come here."""
-        self.run_worker(self._settle_then(act), group="new-session-settled", exclusive=False)
+        """The one way an action that reads the selection or a field runs: Create session, the Device login button,
+        Enter in the password, Enter on a row or an ask option, `a` (Add target), the row moves, Esc. The fields are
+        read as they stood after the keys typed before it and before any typed after it (`settled_values`, whose
+        callbacks are queued now, as it comes), and the actions run one at a time, in the order they came, on this
+        screen's one queue: a later one never overtakes an earlier one."""
+        self._actions.put_nowait((act, settled_values(self.query(Input))))
 
-    async def _settle_then(self, act: Callable[[], None]) -> None:
-        if await self._keys_in():
-            act()
+    async def _run_actions(self) -> None:
+        """The one queue's runner: each action with the fields as they stood when it came, the filter's text among
+        them applied first. On a wait that ran out it reads nothing and sends nothing, and the form says it is still
+        busy. After it, the filter's text is applied as the field now holds it (keys typed after the action)."""
+        while True:
+            act, snapshot = await self._actions.get()
+            values = await snapshot
+            if values is None:
+                self.query_one("#new-session-error", Static).update(STILL_BUSY)
+                continue
+            self._snap = {field.id: value for field, value in values.items() if field.id}
+            try:
+                text = self._snap.get("new-session-filter", self._filter_applied)
+                if text != self._filter_applied:
+                    self._apply_filter(text)
+                act()
+            finally:
+                self._snap = None
+            with contextlib.suppress(NoMatches):  # the action may have closed the screen
+                now = self.query_one("#new-session-filter", Input).value
+                if now != self._filter_applied:
+                    self._apply_filter(now)
+
+    def _value(self, field_id: str) -> str:
+        """A field's text: for the action running, as it stood when the action came; otherwise as it is now."""
+        if self._snap is not None and field_id in self._snap:
+            return self._snap[field_id]
+        return self.query_one(f"#{field_id}", Input).value
 
     def action_act_row(self) -> None:
         """`⏎` acts on the highlighted row: an ask option, the Add row, or open-direct on a target row, once the fields
@@ -819,7 +840,7 @@ class NewSessionScreen(Screen):
     # -- the create (unchanged machinery, now keyed on the selected row) --
 
     def _typed_login(self) -> bool:
-        return bool(self.query_one("#login-user", Input).value or self.query_one("#login-password", Input).value)
+        return bool(self._value("login-user") or self._value("login-password"))
 
     def _clear_login(self) -> None:
         """Both fields empty, and the dialog holds no other copy: the values live in the two inputs and in the one call
@@ -923,14 +944,14 @@ class NewSessionScreen(Screen):
         asked, because which login was meant would be its guess."""
         if self._is_telnet(target_id):
             return False
-        return bool(self.query_one("#login-user", Input).value) != bool(self.query_one("#login-password", Input).value)
+        return bool(self._value("login-user")) != bool(self._value("login-password"))
 
     def _login_to_send(self, target_id: str) -> dict | None:
         """The create's `login`, built from the fields as they are now; None for empty fields (what TSB holds) and for
         a telnet target (its login is typed in the session, and the core refuses one here). The acknowledgement is sent
         only when the operator was shown the warning, which is when `_show_type` showed it."""
-        user = self.query_one("#login-user", Input).value
-        password = self.query_one("#login-password", Input).value
+        user = self._value("login-user")
+        password = self._value("login-password")
         if self._is_telnet(target_id) or not user or not password:
             return None
         login: dict = {"user": user, "auth": {"kind": "password", "password": password}}
@@ -952,7 +973,7 @@ class NewSessionScreen(Screen):
             connection_id = reuse_connection if connection_mode == "reuse" else None
         else:
             connection = "reuse" if self.query_one("#conn-reuse", RadioButton).value else "new"
-            connection_id = self.query_one("#connection-id", Input).value.strip() or None
+            connection_id = self._value("connection-id").strip() or None
         if self._is_telnet(target_id):
             connection, connection_id = "new", None  # a telnet connection carries one session (DEFAULT 22)
         if connection_id and connection != "reuse":

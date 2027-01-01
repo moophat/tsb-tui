@@ -17,7 +17,7 @@ import asyncio
 import inspect
 
 import pytest
-from device_login_support import opened, shape_frames, start
+from device_login_support import opened, pane_for, shape_frames, start
 from import_support import open_import
 from test_accounts_screen import AccountServe
 from test_device_login_pane import _use_list_stub
@@ -39,7 +39,13 @@ from tsb_contract_client import Client
 from workspace_support import fixture_login, open_new_session
 
 from tsb_tui.app import TsbTuiApp
-from tsb_tui.screens import credentials
+from tsb_tui.screens import (
+    credentials,
+    device_login,
+    replay_view,
+    target_import,
+    vault_prompts,
+)
 from tsb_tui.screens.accounts import AccountFormScreen
 from tsb_tui.screens.credentials import KeyField, SaveLoginScreen
 from tsb_tui.screens.new_session import HALF_LOGIN, NEW_CONNECTION, NewSessionScreen
@@ -524,5 +530,265 @@ def test_a_row_move_after_a_filter_typed_moves_in_the_rows_the_filter_finds(serv
             await wait_until(pilot, lambda: dialog._filter_text == "qq-x", "the filter applied")
             await pilot.pause()
             assert dialog._selected_id() == "qqq-x3", f"the highlight is on {dialog._selected_id()}: Down was lost"
+
+    asyncio.run(check())
+
+
+# -- New session's actions: the fields as they stood when each came, one at a time, in order --
+
+
+def test_a_key_typed_after_create_never_reaches_what_create_sends(serve, wait_until, monkeypatch) -> None:
+    """The login typed, then Create session, then one more key typed into the password: the create carries the password
+    as it stood at Create. Read once the fields had caught up, it carried the later key too."""
+    real = NewSessionScreen.on_button_pressed
+
+    def pressed_then_typed(self, event) -> None:
+        real(self, event)
+        if event.button.id == "create-button":
+            _type_into(self.query_one("#login-password", Input), "X")  # typed after the action came
+
+    monkeypatch.setattr(NewSessionScreen, "on_button_pressed", pressed_then_typed)
+
+    async def check() -> None:
+        serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            dialog = await _open_dialog(app, pilot, wait_until, target="normal", target_type="ssh")
+            dialog.query_one("#login-user", Input).value = "oper"
+            dialog.query_one("#login-password", Input).value = "secret"
+            await pilot.pause()
+            dialog.query_one("#create-button", Button).press()
+            await wait_until(pilot, lambda: bool(_creates(serve_app)), "the create")
+            assert _creates(serve_app)[-1]["login"]["auth"]["password"] == "secret"
+
+    asyncio.run(check())
+
+
+def test_enter_in_the_password_then_esc_creates_then_closes(serve, wait_until, monkeypatch) -> None:
+    """Enter in the password, then Esc, both before the user field has its keys: the create runs first, with the login
+    as typed, then Esc. Esc overtook it: the create Enter asked for was never made."""
+
+    async def check() -> None:
+        serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            dialog = await _open_dialog(app, pilot, wait_until, target="normal", target_type="ssh")
+            password = dialog.query_one("#login-password", Input)
+            password.value = "secret"
+            password.focus()
+            await wait_until(pilot, lambda: app.focused is password, "the password focused")
+            _hold_keys_until(monkeypatch, "login-user", NewSessionScreen, "action_cancel")
+            _type_into(dialog.query_one("#login-user", Input), "oper")
+            app.post_message(events.Key("enter", "\r"))
+            app.post_message(events.Key("escape", "\x1b"))
+            await wait_until(pilot, lambda: bool(_creates(serve_app)), "the create Enter asked for")
+            assert [body["login"]["user"] for body in _creates(serve_app)] == ["oper"]
+
+    asyncio.run(check())
+
+
+def test_down_then_enter_back_to_back_open_the_row_down_moved_to_once(serve, wait_until) -> None:
+    """Down and Enter typed together: Down moves the highlight, then Enter opens the row it moved to, once."""
+
+    async def check() -> None:
+        serve_app, url = serve()
+        for name in ("ns-alpha", "ns-beta"):
+            seed_shared(url, name)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            dialog = await _new_session_filtered(app, pilot, wait_until, ("ns-alpha", "ns-beta"), "ns-")
+            await wait_until(pilot, lambda: dialog._selected_id() == "ns-alpha", "ns-alpha highlighted")
+            app.post_message(events.Key("down", None))
+            app.post_message(events.Key("enter", "\r"))
+            await wait_until(pilot, lambda: bool(_creates(serve_app)), "the create")
+            await pilot.pause()
+            assert [body["target_id"] for body in _creates(serve_app)] == ["ns-beta"]
+
+    asyncio.run(check())
+
+
+# -- a submit pressed, then Esc or Back before it has read its fields: the submit completes, Esc waits --
+
+
+def _held(monkeypatch, *field_ids: str) -> asyncio.Event:
+    """The fields hold the keys handed to them until the event returned is set."""
+    gate = asyncio.Event()
+    dispatch = Input._dispatch_message
+
+    async def held(self, message) -> None:
+        if isinstance(message, events.Key) and self.id in field_ids:
+            await gate.wait()
+        await dispatch(self, message)
+
+    monkeypatch.setattr(Input, "_dispatch_message", held)
+    return gate
+
+
+def _waiting(monkeypatch, module) -> list:
+    """Filled once the form's submit is in its wait for the fields (`module.keys_handled` called)."""
+    started: list = []
+    wait = module.keys_handled
+
+    async def waiting(fields):
+        started.append(True)
+        return await wait(fields)
+
+    monkeypatch.setattr(module, "keys_handled", waiting)
+    return started
+
+
+async def _until(predicate, what: str, timeout_s: float = 10.0) -> None:
+    """Bounded polling of the event loop alone: while a field is held, Pilot's pause waits on it."""
+    deadline = asyncio.get_running_loop().time() + timeout_s
+    while not predicate():
+        if asyncio.get_running_loop().time() > deadline:
+            raise AssertionError(f"timed out after {timeout_s:g}s waiting for {what}")
+        await asyncio.sleep(0.01)
+
+
+def test_save_login_back_while_save_waits_keeps_the_save(serve, wait_until, monkeypatch) -> None:
+    """Save pressed, then Back before the password field has its keys: Back waits, the form stays, and the save goes
+    on with the password as typed. Back went first and closed the form under the save still reading it."""
+    sent: list[dict] = []
+
+    def recording(app, targets, username, **kwargs):
+        sent.append({"username": username, "password": kwargs.get("password")})
+
+        async def saving():
+            await asyncio.Event().wait()
+
+        return saving()
+
+    monkeypatch.setattr(credentials, "save_login", recording)
+
+    async def body(app, pilot, _workspace) -> None:
+        app.push_screen(SaveLoginScreen(["normal"]))
+        await wait_until(pilot, lambda: isinstance(app.screen, SaveLoginScreen) and bool(app.screen.query("#save-send")),
+                         "the save login form")
+        form = app.screen
+        form.query_one("#save-username", Input).value = "oper"
+        form.query_one("#save-reference", Input).value = "mine"
+        gate, started = _held(monkeypatch, "save-password"), _waiting(monkeypatch, credentials)
+        try:
+            _type_into(form.query_one("#save-password", Input), "secret")
+            form.query_one("#save-send", Button).press()
+            await _until(lambda: started, "the save waiting for its fields")
+            form.action_back()
+        finally:
+            gate.set()
+        await wait_until(pilot, lambda: bool(sent), "the login handed to save")
+        assert sent == [{"username": "oper", "password": "secret"}]
+        assert app.screen is form, "Back closed the form while its Save waited"
+
+    _logged_in(serve, body)
+
+
+def test_import_esc_while_preview_waits_keeps_the_preview(serve, wait_until, monkeypatch) -> None:
+    """Preview pressed, then Esc before the path field has its keys: the preview runs and answers. Esc went first and
+    closed the import, and the preview was dropped."""
+
+    async def body(app, pilot, _workspace) -> None:
+        screen = await open_import(app, pilot, wait_until, login=False)
+        screen.query_one("#import-format RadioButton", RadioButton).value = True
+        await wait_until(pilot, lambda: not screen.query_one("#import-preview", Button).disabled, "Preview enabled")
+        answers = screen.answers
+        gate, started = _held(monkeypatch, "import-path"), _waiting(monkeypatch, target_import)
+        try:
+            _type_into(screen.query_one("#import-path", Input), "/nonexistent/export.csv")
+            screen.query_one("#import-preview", Button).press()
+            await _until(lambda: started, "the preview waiting for its fields")
+            screen.action_leave()
+        finally:
+            gate.set()
+        await wait_until(pilot, lambda: screen.answers == answers + 1, "the preview answered")
+        assert app.screen is screen, "Esc closed the import while a preview waited"
+
+    _logged_in(serve, body)
+
+
+def test_the_vault_passphrase_esc_while_continue_waits_keeps_continue(serve, wait_until, monkeypatch) -> None:
+    """Continue pressed, then Esc before the fields have their keys: the passphrase typed is the answer. Esc went
+    first, and the prompt answered nothing."""
+    phrase = "correct horse battery staple"
+
+    async def body(app, pilot, _workspace) -> None:
+        screen = InitScreen()
+        app.push_screen(screen)
+        await wait_until(pilot, lambda: app.screen is screen and bool(screen.query("#vault-passphrase-again")),
+                         "the passphrase form")
+        answer = asyncio.ensure_future(screen.submitted())
+        await pilot.pause()
+        gate, started = _held(monkeypatch, "vault-passphrase", "vault-passphrase-again"), _waiting(monkeypatch,
+                                                                                                vault_prompts)
+        try:
+            _type_into(screen.query_one("#vault-passphrase", Input), phrase)
+            _type_into(screen.query_one("#vault-passphrase-again", Input), phrase)
+            screen.query_one("#vault-continue", Button).press()
+            await _until(lambda: started, "Continue waiting for its fields")
+            screen.action_cancel()
+        finally:
+            gate.set()
+        assert await asyncio.wait_for(answer, 10.0) == phrase
+
+    _logged_in(serve, body)
+
+
+def test_go_to_esc_while_go_waits_keeps_go(serve, wait_until, monkeypatch) -> None:
+    """Enter in the time, then Esc before the frame field has its keys: Go to goes to the frame typed. Esc went first,
+    closed the dialog with nothing, and Go then dismissed it a second time."""
+
+    async def body(app, pilot, workspace) -> None:
+        chosen: list = []
+        dialog = GoToDialog(workspace, {"start": "2027-01-15T08:00:00Z", "end": "2027-01-15T09:00:00Z"})
+        app.push_screen(dialog, chosen.append)
+        await wait_until(pilot, lambda: app.screen is dialog and bool(dialog.query("#goto-frame")), "Go to…")
+        field = dialog.query_one("#goto-time", Input)
+        field.focus()
+        await wait_until(pilot, lambda: app.focused is field, "the time field focused")
+        gate, started = _held(monkeypatch, "goto-frame"), _waiting(monkeypatch, replay_view)
+        try:
+            _type_into(dialog.query_one("#goto-frame", Input), "4")  # held: Enter comes from the time field
+            app.post_message(events.Key("enter", "\r"))
+            await _until(lambda: started, "Go waiting for its fields")
+            dialog.action_close()
+        finally:
+            gate.set()
+        await wait_until(pilot, lambda: bool(chosen), "Go to answered")
+        await pilot.pause()
+        assert chosen == [("index", 4)], chosen
+
+    _logged_in(serve, body)
+
+
+@pytest.mark.parametrize("then", ["esc", "login_ended"])
+def test_the_device_login_user_submitted_keeps_its_place_or_sends_nothing_once_ended(wait_until, monkeypatch, then):
+    """The user submitted before the field has its keys. Esc meanwhile waits: the login goes on, and Esc works once it
+    has. If the login ends meanwhile (the core can end it), nothing is sent. Esc went first and cancelled, and the
+    user was still sent; and an ended login was sent the user too, its state checked only before the wait."""
+    round_ = next(frame for frame in shape_frames("device_login_prompt", method="keyboard-interactive")
+                  if frame["prompts"])
+
+    async def check() -> None:
+        _use_list_stub(monkeypatch)
+        async with opened(wait_until, rounds=[round_]) as (_app, pilot, _screen, dialog, _stub):
+            pane = await pane_for(dialog, pilot, wait_until)
+            gate, started = _held(monkeypatch, "device-user"), _waiting(monkeypatch, device_login)
+            try:
+                _type_into(pane.query_one("#device-user", Input), "fixture-account")
+                submitting = asyncio.ensure_future(pane.submit_user())
+                await _until(lambda: started, "the user waiting for its field")
+                if then == "esc":
+                    pane.post_message(events.Key("escape", "\x1b"))
+                    await asyncio.sleep(0.05)
+                else:
+                    monkeypatch.setattr(pane, "_live", lambda: False)  # the core ended the login meanwhile
+            finally:
+                gate.set()
+            await asyncio.wait_for(submitting, 10.0)
+            if then == "esc":
+                assert not pane.cancelled, "Esc cancelled the login while the user it was sent waited"
+                assert pane._login_task is not None, "the user was not sent"
+            else:
+                assert pane._login_task is None, "an ended login was sent the user"
 
     asyncio.run(check())

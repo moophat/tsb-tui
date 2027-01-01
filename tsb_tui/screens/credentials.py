@@ -334,6 +334,7 @@ class SaveLoginScreen(Screen):
     SaveLoginScreen Button { margin-right: 2; }
     SaveLoginScreen RadioSet { height: auto; }
     """
+    _submitting = False  # a Save pressed, its fields not yet read and handed on
     BINDINGS: ClassVar[list[Binding]] = [*TAB_AT_ONCE, Binding("escape", "back", "Back")]
 
     def __init__(self, targets: Sequence[str]) -> None:
@@ -385,11 +386,16 @@ class SaveLoginScreen(Screen):
     def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
         if event.button.id == "save-send":
+            if self._submitting:
+                return  # the first Save completes; a second press while it waits is nothing
+            self._submitting = True  # from the press: Back waits until the fields are read and handed on
             self.run_worker(self._save(), exclusive=True)
         elif event.button.id == "save-cancel":
             self.action_back()
 
     def action_back(self) -> None:
+        if self._submitting:
+            return  # a Save pressed before it is still reading the fields: it completes first
         if self._saving is not None and not self._saving.is_finished:
             if self._progress.store_sent:
                 self._progress.left = True      # the credential may land: the save finishes its steps and says so
@@ -411,6 +417,12 @@ class SaveLoginScreen(Screen):
             self.query_one("#save-result", Static).update(text)
 
     async def _save(self) -> None:
+        try:
+            await self._save_read()
+        finally:
+            self._submitting = False
+
+    async def _save_read(self) -> None:
         if self._stored:
             self._say("This login is already stored; map it or delete it from the credentials list.")
             return

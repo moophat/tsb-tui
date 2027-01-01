@@ -585,6 +585,7 @@ class TargetImportScreen(Screen):
         if button == "import-close":
             self.action_leave()
         elif button == "import-preview":
+            self.busy = True  # from the press: Esc and the other buttons wait until the preview lands
             self.run_worker(self.preview(), exclusive=False)
         elif button == "import-save":
             self.run_worker(self.commit("save"), exclusive=False)
@@ -608,6 +609,7 @@ class TargetImportScreen(Screen):
         elif button == "import-resume-open":
             self._show_resume()
         elif button == "import-resume-go":
+            self.busy = True  # from the press, as for Preview
             if not await keys_handled(self.query(Input)):
                 self._refuse(STILL_BUSY)  # nothing read, nothing sent
                 return

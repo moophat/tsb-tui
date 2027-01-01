@@ -47,6 +47,7 @@ class PassphraseScreen(ModalScreen[None]):
     PassphraseScreen Horizontal { height: auto; margin-top: 1; }
     PassphraseScreen Button { margin-right: 2; }
     """
+    _pending = False  # a Continue pressed, its entry not yet read
     BINDINGS: ClassVar[list[Binding]] = [*TAB_AT_ONCE, Binding("escape", "cancel", "Cancel")]
     TITLE_TEXT = "Unlock your vault"
     CONFIRM = False
@@ -144,16 +145,20 @@ class PassphraseScreen(ModalScreen[None]):
             self._waiter.set_result(result)
 
     async def _submit(self) -> None:
-        if self._waiter is None or self._waiter.done():
+        if self._waiter is None or self._waiter.done() or self._pending:
             return
-        if not await keys_handled(self.query(Input)):
-            self.query_one("#vault-error", Static).update(STILL_BUSY)  # nothing read, nothing sent
-            return
-        if self._waiter is None or self._waiter.done():
-            return  # cancelled, or answered, while the fields caught up
-        typed = self._entry()
-        if typed is not None:
-            self._finish(typed)
+        self._pending = True  # from the press: Esc waits until the entry is read
+        try:
+            if not await keys_handled(self.query(Input)):
+                self.query_one("#vault-error", Static).update(STILL_BUSY)  # nothing read, nothing sent
+                return
+            if self._waiter is None or self._waiter.done():
+                return  # answered while the fields caught up
+            typed = self._entry()
+            if typed is not None:
+                self._finish(typed)
+        finally:
+            self._pending = False
 
     async def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
@@ -168,13 +173,13 @@ class PassphraseScreen(ModalScreen[None]):
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         """Escape is Cancel, and Cancel is off while the prompt works: what is being derived or sent is not taken back."""
-        if action == "cancel" and self._busy:
+        if action == "cancel" and (self._busy or self._pending):
             return False
         return super().check_action(action, parameters)
 
     def action_cancel(self) -> None:
-        if self._busy:
-            return
+        if self._busy or self._pending:
+            return  # a Continue pressed before it completes first
         self._finish(None)
         self.close()
 
