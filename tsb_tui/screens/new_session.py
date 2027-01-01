@@ -23,7 +23,7 @@ both fields whatever the answer. The recording warning and the host-key acknowle
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, ClassVar
 
 from textual.app import ComposeResult
@@ -336,7 +336,7 @@ class NewSessionScreen(Screen):
         elif event.input.id in ("login-user", "login-password"):
             self._show_type()
 
-    async def on_input_submitted(self, event: Input.Submitted) -> None:
+    def on_input_submitted(self, event: Input.Submitted) -> None:
         """`⏎` in the filter is the open press on the highlighted row. In the username it moves to the password; in
         the password it is the Create session press (same path and refusals as the button) once a login is typed,
         which is decided once the fields have handled the keys typed before it."""
@@ -347,10 +347,11 @@ class NewSessionScreen(Screen):
             self.query_one("#login-password", Input).focus()
         elif event.input.id == "login-password":
             event.stop()
-            if not await self._keys_in():
-                return
-            if self._typed_login():
-                self.query_one("#create-button", Button).press()
+            self._settled(self._password_enter)
+
+    def _password_enter(self) -> None:
+        if self._typed_login():
+            self.query_one("#create-button", Button).press()
 
     def _follow_selection(self) -> None:
         """The highlight follows the entity: a filter that leaves rows puts the mark on the first match. The
@@ -459,6 +460,9 @@ class NewSessionScreen(Screen):
     # -- the keys --
 
     def action_row_up(self) -> None:
+        self._settled(self._row_up)
+
+    def _row_up(self) -> None:
         if self._ask:
             self._ask_sel = max(0, self._ask_sel - 1)
             self._paint_rows()
@@ -472,6 +476,9 @@ class NewSessionScreen(Screen):
             self._show_type()
 
     def action_row_down(self) -> None:
+        self._settled(self._row_down)
+
+    def _row_down(self) -> None:
         if self._ask:
             self._ask_sel = min(len(self._ask) - 1, self._ask_sel + 1)
             self._paint_rows()
@@ -542,11 +549,7 @@ class NewSessionScreen(Screen):
         the existing form with the typed text in the address field when it reads as an address; without that permission
         it does nothing (no Add row, no target-create). The typed text is the filter's once it has handled its keys."""
         if self._rights():
-            self.run_worker(self._add_target(), group="new-session-act-row", exclusive=True)
-
-    async def _add_target(self) -> None:
-        if await self._keys_in():
-            self._open_form()
+            self._settled(self._open_form)
 
     async def _keys_in(self) -> bool:
         """The fields have handled every key typed before this submit, and what they hold can be read and decided on:
@@ -572,13 +575,24 @@ class NewSessionScreen(Screen):
         self._paint_rows()
         self._show_type()
 
+    def _settled(self, act: Callable[[], None]) -> None:
+        """The one way an action that reads the selection or a field runs: once every field has handled the keys typed
+        before it and the filter's settled text is applied (`_keys_in`), in the order the actions came (each one's
+        callbacks queue behind the one before on the same fields). Create session, the Device login button, Enter in the
+        password, Enter on a row or an ask option, `a` (Add target), the row moves and Esc all come here."""
+        self.run_worker(self._settle_then(act), group="new-session-settled", exclusive=False)
+
+    async def _settle_then(self, act: Callable[[], None]) -> None:
+        if await self._keys_in():
+            act()
+
     def action_act_row(self) -> None:
         """`⏎` acts on the highlighted row: an ask option, the Add row, or open-direct on a target row, once the fields
         have handled the keys typed before it. A create in flight is not pressed again."""
-        self.run_worker(self._act_row(), group="new-session-act-row", exclusive=True)
+        self._settled(self._act_row)
 
-    async def _act_row(self) -> None:
-        if self._creating or not await self._keys_in() or self._creating:
+    def _act_row(self) -> None:
+        if self._creating:
             return
         if self._ask:
             self._act_ask()
@@ -594,7 +608,11 @@ class NewSessionScreen(Screen):
 
     def action_cancel(self) -> None:
         """Back one level: an ask goes back to the list, a filter clears first, and the query stays when a form
-        is dismissed. Every session open in the workspace is as it was."""
+        is dismissed. Every session open in the workspace is as it was. Whether a filter is typed is the filter's own
+        text once it has handled its keys."""
+        self._settled(self._cancel)
+
+    def _cancel(self) -> None:
         if self._ask:
             self._ask = []
             self._paint_rows()
@@ -855,29 +873,33 @@ class NewSessionScreen(Screen):
             event.stop()
             self._pick_credential(event.radio_set.pressed_index)
 
-    async def on_button_pressed(self, event: Button.Pressed) -> None:
+    def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "create-button":
             # Create session, pressed or from Enter in the password: the fields first take the keys typed before it.
-            if not await self._keys_in():
-                return
-            target_id = self._selected_id()
-            if not target_id:
-                self.query_one("#new-session-error", Static).update(TARGET_REQUIRED)
-                return
-            self._create_from_row(target_id)
+            self._settled(self._create_pressed)
         elif event.button.id == "cancel-button":
             self.action_cancel()
         elif event.button.id == "device-login-start":
-            if not self.me_ready or self.app.screen_lock.locked:
-                return
-            target = self._selected_id() or ""
-            size = self._create_size()
-            if self._type_of(target) != "ssh":
-                self.query_one("#new-session-error", Static).update("Choose an SSH target to answer login prompts.")
-                return
-            self._clear_login()
-            self.app.pop_screen()
-            self.app.workspace().open_device_login(target, TERM, size, recording_login=self._recording_login)
+            self._settled(self._device_login_pressed)
+
+    def _create_pressed(self) -> None:
+        target_id = self._selected_id()
+        if not target_id:
+            self.query_one("#new-session-error", Static).update(TARGET_REQUIRED)
+            return
+        self._create_from_row(target_id)
+
+    def _device_login_pressed(self) -> None:
+        if not self.me_ready or self.app.screen_lock.locked:
+            return
+        target = self._selected_id() or ""
+        size = self._create_size()
+        if self._type_of(target) != "ssh":
+            self.query_one("#new-session-error", Static).update("Choose an SSH target to answer login prompts.")
+            return
+        self._clear_login()
+        self.app.pop_screen()
+        self.app.workspace().open_device_login(target, TERM, size, recording_login=self._recording_login)
 
     def _create_from_row(self, target_id: str, reuse_connection: str | None = None,
                          connection_mode: str | None = None) -> None:

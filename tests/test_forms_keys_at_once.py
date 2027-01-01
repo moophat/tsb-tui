@@ -45,6 +45,7 @@ from tsb_tui.screens.credentials import KeyField, SaveLoginScreen
 from tsb_tui.screens.new_session import HALF_LOGIN, NEW_CONNECTION, NewSessionScreen
 from tsb_tui.screens.replay_view import GoToDialog
 from tsb_tui.screens.target_form import TargetFormScreen
+from tsb_tui.screens.terminal import TerminalScreen
 from tsb_tui.screens.vault_prompts import InitScreen
 
 SIZE = (160, 45)
@@ -432,5 +433,96 @@ def test_create_session_acts_on_the_target_the_filter_typed_before_it_finds(serv
             await wait_until(pilot, lambda: bool(_creates(serve_app)), "the create")
             assert _creates(serve_app)[-1]["target_id"] == "ns-beta", (
                 f"created on {_creates(serve_app)[-1]['target_id']}, the filter `ns-beta` finds ns-beta")
+
+    asyncio.run(check())
+
+
+async def _new_session_filtered(app, pilot, wait_until, seeded: tuple[str, ...], text: str) -> NewSessionScreen:
+    """New session opened as the Menu opens it, with `seeded` listed and the filter at `text`, handled."""
+    await fixture_login(app, pilot)
+    await open_new_session(app, pilot, wait_until)
+    dialog = app.screen
+    await wait_until(pilot, lambda: set(seeded) <= {row.id for row in dialog._matched_rows()}, "the targets listed")
+    await _append(app, pilot, wait_until, dialog.query_one("#new-session-filter", Input), text, "")
+    await wait_until(pilot, lambda: dialog._filter_text == text, f"the filter at {text!r}")
+    return dialog
+
+
+async def _run(action) -> None:
+    result = action()
+    if inspect.isawaitable(result):
+        await result
+
+
+def test_the_device_login_button_opens_the_target_the_filter_typed_before_it_finds(serve, wait_until, monkeypatch):
+    """The filter at `ns-`, `ns-alpha` highlighted, then `beta` typed on and Device login pressed before the filter has
+    the keys: the device login opens for `ns-beta`. Read at once, it opened for `ns-alpha`."""
+    opened: list[str] = []
+    monkeypatch.setattr(TerminalScreen, "open_device_login", lambda self, target, *args, **kwargs: opened.append(target))
+
+    async def check() -> None:
+        _serve_app, url = serve()
+        for name in ("ns-alpha", "ns-beta"):
+            seed_shared(url, name)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            dialog = await _new_session_filtered(app, pilot, wait_until, ("ns-alpha", "ns-beta"), "ns-")
+            await wait_until(pilot, lambda: dialog._selected_id() == "ns-alpha" and dialog.me_ready
+                             and bool(dialog.query("#device-login-start")), "ns-alpha highlighted, the button up")
+            _hold_keys_until(monkeypatch, "new-session-filter", NewSessionScreen, "on_button_pressed")
+            _type_into(dialog.query_one("#new-session-filter", Input), "beta")
+            dialog.query_one("#device-login-start", Button).press()
+            await wait_until(pilot, lambda: bool(opened), "the device login opened")
+            assert opened == ["ns-beta"], f"the device login opened for {opened}, the filter finds ns-beta"
+
+    asyncio.run(check())
+
+
+def test_esc_after_a_filter_typed_clears_it_and_keeps_new_session_open(serve, wait_until, monkeypatch) -> None:
+    """A filter typed into an empty box, and Esc before the filter has the keys: Esc clears the filter, and New
+    session stays. Decided at once, the filter looked empty, and Esc closed New session."""
+
+    async def check() -> None:
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await fixture_login(app, pilot)
+            await open_new_session(app, pilot, wait_until)
+            dialog = app.screen
+            box = dialog.query_one("#new-session-filter", Input)
+            await _append(app, pilot, wait_until, box, "", "")
+            _hold_keys_until(monkeypatch, "new-session-filter", NewSessionScreen, "action_cancel")
+            _type_into(box, "norm")
+            await _run(dialog.action_cancel)
+            await wait_until(pilot, lambda: box.value == "" and dialog._filter_text == "" or app.screen is not dialog,
+                             "Esc handled")
+            assert app.screen is dialog, "Esc closed New session with a filter typed"
+
+    asyncio.run(check())
+
+
+def test_a_row_move_after_a_filter_typed_moves_in_the_rows_the_filter_finds(serve, wait_until, monkeypatch) -> None:
+    """The filter at `qq`, then `-x` typed on and Down pressed before the filter has the keys: the typed filter puts
+    the highlight on its first match, `qq-x1`, and Down moves it to the next row the filter finds, `qqq-x3`. Moved
+    at once, Down went through the rows `qq` found, to `qq-y2`, and the filter then put the highlight back on its
+    first match: Down was lost. (Up from a typed filter's first match goes nowhere either way, so no test tells its
+    two orders apart; it is settled the same way.)"""
+    seeded = ("qq-x1", "qq-y2", "qqq-x3")
+
+    async def check() -> None:
+        _serve_app, url = serve()
+        for name in seeded:
+            seed_shared(url, name)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            dialog = await _new_session_filtered(app, pilot, wait_until, seeded, "qq")
+            assert [row.id for row in dialog._matched_rows()] == list(seeded), "the rows `qq` finds"
+            await wait_until(pilot, lambda: dialog._selected_id() == "qq-x1", "the first row highlighted")
+            _hold_keys_until(monkeypatch, "new-session-filter", NewSessionScreen, "action_row_down")
+            _type_into(dialog.query_one("#new-session-filter", Input), "-x")
+            await _run(dialog.action_row_down)
+            await wait_until(pilot, lambda: dialog._filter_text == "qq-x", "the filter applied")
+            await pilot.pause()
+            assert dialog._selected_id() == "qqq-x3", f"the highlight is on {dialog._selected_id()}: Down was lost"
 
     asyncio.run(check())
