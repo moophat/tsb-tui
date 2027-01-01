@@ -23,7 +23,6 @@ both fields whatever the answer. The recording warning and the host-key acknowle
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import re
 from collections.abc import Callable, Mapping
 from typing import Any, ClassVar
@@ -189,8 +188,18 @@ class NewSessionScreen(Screen):
         Binding("down", "row_down", "Down"),
         Binding("k", "row_up"),
         Binding("j", "row_down"),
+        # Enter in the filter, the user or the password: taken as the app reads the key, so the actions it starts
+        # queue in the order the keys came and a key after it (Esc) is handled after it. An Input's own submit event
+        # is posted behind the keys already handed to it, where Esc's binding would go first. Only in those three
+        # fields (`check_action`); elsewhere Enter stays the focused control's.
+        Binding("enter", "field_enter", show=False, priority=True),
+        # Up, Down and Esc in those same fields, taken the same way: an action they start then queues in key order
+        # with Enter's, where as the ordinary bindings below they would come after an Enter typed behind them.
+        Binding("up", "field_up", show=False, priority=True),
+        Binding("down", "field_down", show=False, priority=True),
+        Binding("escape", "field_escape", show=False, priority=True),
         # Non-priority: Enter on a focused control (Cancel, a device-login button, Remember, the picker, a credential
-        # choice) belongs to that control; `⏎` in the filter is handled by its submit event (`on_input_submitted`).
+        # choice) belongs to that control.
         Binding("enter", "act_row", "Open"),
         Binding("r", "refresh_list", "Refresh list"),
         # `/` enters the filter, `a` adds a target (shown only with a target-write right). Non-priority:
@@ -233,6 +242,7 @@ class NewSessionScreen(Screen):
         self._filter_applied: str | None = None  # the filter value last applied; None until the first
         self._actions: asyncio.Queue = asyncio.Queue()  # the actions, in the order they came (`_settled`)
         self._snap: dict[str, Any] | None = None  # while an action runs: the fields as they stood when it came
+        self._actions_ended = False  # the runner has ended (New session closed): `_settled` queues nothing more
         self._sel = 0
         self._sel_id = self._initial_target or None
         self._ask: list[tuple[str, str]] = []
@@ -337,22 +347,48 @@ class NewSessionScreen(Screen):
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "new-session-filter":
-            if event.input.value != self._filter_applied:
-                self._apply_filter(event.input.value)
+            # In its place among the actions, in the order the keys came: an action queued before this key acts on
+            # the selection the keys before it left, and the runner applies this change's text when its turn comes.
+            self._settled(self._filter_changed)
         elif event.input.id in ("login-user", "login-password"):
             self._show_type()
 
+    FIELD_ENTER = ("new-session-filter", "login-user", "login-password")
+
+    FIELD_KEYS = ("field_enter", "field_up", "field_down", "field_escape")
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action in self.FIELD_KEYS:
+            return isinstance(self.focused, Input) and self.focused.id in self.FIELD_ENTER
+        return super().check_action(action, parameters)
+
+    def action_field_enter(self) -> None:
+        self._field_enter(self.focused.id)
+
+    def action_field_up(self) -> None:
+        self.action_row_up()
+
+    def action_field_down(self) -> None:
+        self.action_row_down()
+
+    def action_field_escape(self) -> None:
+        self.action_cancel()
+
     def on_input_submitted(self, event: Input.Submitted) -> None:
-        """`⏎` in the filter is the open press on the highlighted row. In the username it moves to the password; in
-        the password it is the Create session press (same path and refusals as the button) once a login is typed,
-        which is decided once the fields have handled the keys typed before it."""
-        if event.input.id == "new-session-filter":
+        """A submit that came without the Enter key (the priority binding takes the key itself)."""
+        if event.input.id in self.FIELD_ENTER:
+            event.stop()
+            self._field_enter(event.input.id)
+
+    def _field_enter(self, field_id: str | None) -> None:
+        """`⏎` in the filter is the open press on the highlighted row. In the username it moves to the password at
+        once, so the keys after it land there; in the password it is the create (same path and refusals as the
+        button) once a login is typed, decided on the fields as they stood at the Enter."""
+        if field_id == "new-session-filter":
             self.action_act_row()
-        elif event.input.id == "login-user":
-            event.stop()
-            self.query_one("#login-password", Input).focus()
-        elif event.input.id == "login-password":
-            event.stop()
+        elif field_id == "login-user":
+            self.set_focus(self.query_one("#login-password", Input))
+        elif field_id == "login-password":
             self._settled(self._password_enter)
 
     def _password_enter(self) -> None:
@@ -576,30 +612,41 @@ class NewSessionScreen(Screen):
         read as they stood after the keys typed before it and before any typed after it (`settled_values`, whose
         callbacks are queued now, as it comes), and the actions run one at a time, in the order they came, on this
         screen's one queue: a later one never overtakes an earlier one."""
+        if self._actions_ended:
+            return  # New session has closed: nothing it would do can run, and no snapshot is taken for it
         self._actions.put_nowait((act, settled_values(self.query(Input))))
 
     async def _run_actions(self) -> None:
         """The one queue's runner: each action with the fields as they stood when it came, the filter's text among
         them applied first. On a wait that ran out it reads nothing and sends nothing, and the form says it is still
-        busy. After it, the filter's text is applied as the field now holds it (keys typed after the action)."""
-        while True:
-            act, snapshot = await self._actions.get()
-            values = await snapshot
-            if values is None:
-                self.query_one("#new-session-error", Static).update(STILL_BUSY)
-                continue
-            self._snap = {field.id: value for field, value in values.items() if field.id}
-            try:
-                text = self._snap.get("new-session-filter", self._filter_applied)
-                if text != self._filter_applied:
-                    self._apply_filter(text)
-                act()
-            finally:
-                self._snap = None
-            with contextlib.suppress(NoMatches):  # the action may have closed the screen
-                now = self.query_one("#new-session-filter", Input).value
-                if now != self._filter_applied:
-                    self._apply_filter(now)
+        busy. Filter keys come through the same queue (`on_input_changed`), so nothing applies one ahead of an action
+        queued before it."""
+        try:
+            while True:
+                act, snapshot = await self._actions.get()
+                values = await snapshot
+                if self not in self.app.screen_stack:
+                    return  # New session has closed (an action closed it, or the app is ending): nothing after it runs
+                try:
+                    if values is None:
+                        self.query_one("#new-session-error", Static).update(STILL_BUSY)
+                        continue
+                    self._snap = {field.id: value for field, value in values.items() if field.id}
+                    text = self._snap.get("new-session-filter", self._filter_applied)
+                    if text != self._filter_applied:
+                        self._apply_filter(text)
+                    act()
+                except NoMatches:
+                    return  # its widgets are gone: New session is being torn down, as the app ends
+                finally:
+                    self._snap = None
+        finally:
+            self._actions_ended = True
+            while not self._actions.empty():  # whatever ended the runner, what is still queued is dropped unread
+                self._actions.get_nowait()[1].close()
+
+    def _filter_changed(self) -> None:
+        """A filter key, as an action: the runner has applied the filter's text as the key left it, before this."""
 
     def _value(self, field_id: str) -> str:
         """A field's text: for the action running, as it stood when the action came; otherwise as it is now."""

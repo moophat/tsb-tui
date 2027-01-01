@@ -610,10 +610,15 @@ class TargetImportScreen(Screen):
             self._show_resume()
         elif button == "import-resume-go":
             self.busy = True  # from the press, as for Preview
-            if not await keys_handled(self.query(Input)):
-                self._refuse(STILL_BUSY)  # nothing read, nothing sent
-                return
-            self.run_worker(self.resume(self.query_one("#import-resume-id", Input).value.strip()), exclusive=False)
+            try:
+                if not await keys_handled(self.query(Input)):
+                    self._refuse(STILL_BUSY)  # nothing read, nothing sent
+                    return
+                typed = self.query_one("#import-resume-id", Input).value.strip()
+            except BaseException:
+                self.busy = False  # the wait or the read failed: nothing is handed on, and the screen is free
+                raise
+            self.run_worker(self.resume(typed), exclusive=False)  # `resume` frees it on every exit
 
     def action_leave(self) -> None:
         """Esc and Close. The class question goes back to the preview; otherwise the screen closes at once, and a
@@ -647,6 +652,12 @@ class TargetImportScreen(Screen):
         return self._land(Answer(code="refused_locally", message=text, local=True))
 
     async def preview(self) -> Answer:
+        try:
+            return await self._preview_read()
+        finally:
+            self.busy = False  # on every exit: an answer, a refusal, a timeout, an error or a cancellation
+
+    async def _preview_read(self) -> Answer:
         if not await keys_handled(self.query(Input)):
             return self._refuse(STILL_BUSY)  # nothing read, nothing sent
         fmt = self._format()
@@ -783,6 +794,12 @@ class TargetImportScreen(Screen):
         return self._land(answer)
 
     async def resume(self, import_id: str) -> Answer:
+        try:
+            return await self._resume_read(import_id)
+        finally:
+            self.busy = False  # on every exit, as for the preview
+
+    async def _resume_read(self, import_id: str) -> Answer:
         if not import_id:
             return self._refuse("Type or pick the import ID to resume.")
         client, who = self.app.client, _login(self.app)

@@ -47,14 +47,14 @@ def settled_values(fields: Iterable[Widget]) -> Awaitable[dict[Widget, Any] | No
             done.set()
 
         if field.call_later(take):
-            taken.append(done.wait())
+            taken.append(done)
         else:  # closing since the check: it takes no more keys
             values[field] = getattr(field, "value", None)
 
     async def settled() -> dict[Widget, Any] | None:
         if taken:
             try:
-                await asyncio.wait_for(asyncio.gather(*taken), KEYS_HANDLED_WITHIN_S)
+                await asyncio.wait_for(asyncio.gather(*(done.wait() for done in taken)), KEYS_HANDLED_WITHIN_S)
             except TimeoutError:
                 return None
         return values

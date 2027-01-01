@@ -208,11 +208,21 @@ def test_the_go_to_fields_typed_at_once_each_hold_their_own(serve, monkeypatch, 
 # -- a submit that comes before a field has handled its keys: the three forms where a wrong read is silent --
 
 
+HOLD_AT_MOST_S = 30.0
+
+
+def _release_at_the_latest(gate: asyncio.Event) -> None:
+    """A hold nothing released (the test failed first, or its releasing method is no longer called) is released after
+    `HOLD_AT_MOST_S`: a held field blocks the app's shutdown, and the run would otherwise wait on it for ever."""
+    asyncio.get_running_loop().call_later(HOLD_AT_MOST_S, gate.set)
+
+
 def _hold_keys_until(monkeypatch, field_id: str | tuple[str, ...], form_class, submit: str) -> None:
     """The field `field_id` (or each of several) holds the keys handed to it until the form's `submit` method starts:
     a submit that comes right after the last key, before the field has handled it, every run. A submit that read, or
     decided, at once would see the field as it was."""
     gate = asyncio.Event()
+    _release_at_the_latest(gate)
     held_ids = {field_id} if isinstance(field_id, str) else set(field_id)
     dispatch = Input._dispatch_message
 
@@ -381,7 +391,7 @@ def test_enter_in_the_new_session_password_decides_on_the_login_as_typed(serve, 
             password = dialog.query_one("#login-password", Input)
             password.focus()
             await wait_until(pilot, lambda: app.focused is password, "the password focused")
-            _hold_keys_until(monkeypatch, "login-user", NewSessionScreen, "on_input_submitted")
+            _hold_keys_until(monkeypatch, "login-user", NewSessionScreen, "action_field_enter")  # the Enter key's entry
             _type_into(dialog.query_one("#login-user", Input), "oper")
             app.post_message(events.Key("enter", "\r"))  # through the app, as a typed key: its binding submits
             error = dialog.query_one("#new-session-error")
@@ -577,7 +587,7 @@ def test_enter_in_the_password_then_esc_creates_then_closes(serve, wait_until, m
             password.value = "secret"
             password.focus()
             await wait_until(pilot, lambda: app.focused is password, "the password focused")
-            _hold_keys_until(monkeypatch, "login-user", NewSessionScreen, "action_cancel")
+            _hold_keys_until(monkeypatch, "login-user", NewSessionScreen, "action_field_escape")  # the Esc key's entry
             _type_into(dialog.query_one("#login-user", Input), "oper")
             app.post_message(events.Key("enter", "\r"))
             app.post_message(events.Key("escape", "\x1b"))
@@ -613,6 +623,7 @@ def test_down_then_enter_back_to_back_open_the_row_down_moved_to_once(serve, wai
 def _held(monkeypatch, *field_ids: str) -> asyncio.Event:
     """The fields hold the keys handed to them until the event returned is set."""
     gate = asyncio.Event()
+    _release_at_the_latest(gate)
     dispatch = Input._dispatch_message
 
     async def held(self, message) -> None:
@@ -790,5 +801,148 @@ def test_the_device_login_user_submitted_keeps_its_place_or_sends_nothing_once_e
                 assert pane._login_task is not None, "the user was not sent"
             else:
                 assert pane._login_task is None, "an ended login was sent the user"
+
+    asyncio.run(check())
+
+
+def test_a_filter_key_after_two_queued_actions_waits_its_turn(serve, wait_until, monkeypatch) -> None:
+    """Down and Create queued (the user field still catching up), then a filter key: both act on the selection the keys
+    before them left, so the session is created on `ns-beta`, where Down moved. Applied at once, the later filter key
+    reset the highlight between the two, and Create took `ns-alpha`."""
+    changes: list[str] = []
+    changed = NewSessionScreen.on_input_changed
+
+    def recorded(self, event) -> None:
+        changes.append(event.input.id)
+        changed(self, event)
+
+    monkeypatch.setattr(NewSessionScreen, "on_input_changed", recorded)
+
+    async def check() -> None:
+        serve_app, url = serve()
+        for name in ("ns-alpha", "ns-beta"):
+            seed_shared(url, name)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            dialog = await _new_session_filtered(app, pilot, wait_until, ("ns-alpha", "ns-beta"), "ns-")
+            await wait_until(pilot, lambda: dialog._selected_id() == "ns-alpha", "ns-alpha highlighted")
+            dialog.query_one("#login-password", Input).value = "secret"
+            await pilot.pause()
+            gate = _held(monkeypatch, "login-user")
+            try:
+                _type_into(dialog.query_one("#login-user", Input), "oper")  # held: the actions' snapshots wait
+                dialog.action_row_down()
+                dialog.on_button_pressed(Button.Pressed(dialog.query_one("#create-button", Button)))
+                changes.clear()
+                _type_into(dialog.query_one("#new-session-filter", Input), "x")  # after both actions
+                await _until(lambda: "new-session-filter" in changes, "the filter key's change handled")
+            finally:
+                gate.set()
+            await wait_until(pilot, lambda: bool(_creates(serve_app)), "the create")
+            assert [body["target_id"] for body in _creates(serve_app)] == ["ns-beta"]
+
+    asyncio.run(check())
+
+
+# -- every exit clears the busy flag: an error in the wait, and in the work --
+
+
+def _raising(*args, **kwargs):
+    raise RuntimeError("raised for the test")
+
+
+async def _raising_async(*args, **kwargs):
+    raise RuntimeError("raised for the test")
+
+
+@pytest.mark.parametrize("where", ["wait", "work"])
+def test_import_preview_frees_the_screen_on_an_error(serve, wait_until, monkeypatch, where) -> None:
+    async def body(app, pilot, _workspace) -> None:
+        screen = await open_import(app, pilot, wait_until, login=False)
+        if where == "wait":
+            monkeypatch.setattr(target_import, "keys_handled", _raising_async)
+        else:
+            monkeypatch.setattr(screen, "_format", _raising)
+        screen.busy = True  # as the Preview press sets it
+        with pytest.raises(RuntimeError):
+            await screen.preview()
+        assert screen.busy is False, "the import stayed busy after an error"
+
+    _logged_in(serve, body)
+
+
+@pytest.mark.parametrize("where", ["wait", "work"])
+def test_save_login_frees_the_form_on_an_error(serve, wait_until, monkeypatch, where) -> None:
+    async def body(app, pilot, _workspace) -> None:
+        app.push_screen(SaveLoginScreen(["normal"]))
+        await wait_until(pilot, lambda: isinstance(app.screen, SaveLoginScreen) and bool(app.screen.query("#save-send")),
+                         "the save login form")
+        form = app.screen
+        if where == "wait":
+            monkeypatch.setattr(credentials, "keys_handled", _raising_async)
+        else:
+            monkeypatch.setattr(credentials, "check_login", _raising)
+        form._submitting = True  # as the Save press sets it
+        with pytest.raises(RuntimeError):
+            await form._save()
+        assert form._submitting is False, "Save login stayed busy after an error"
+
+    _logged_in(serve, body)
+
+
+@pytest.mark.parametrize("where", ["wait", "work"])
+def test_the_vault_passphrase_frees_the_prompt_on_an_error(serve, wait_until, monkeypatch, where) -> None:
+    async def body(app, pilot, _workspace) -> None:
+        screen = InitScreen()
+        app.push_screen(screen)
+        await wait_until(pilot, lambda: app.screen is screen and bool(screen.query("#vault-continue")), "the prompt")
+        answer = asyncio.ensure_future(screen.submitted())
+        await pilot.pause()
+        if where == "wait":
+            monkeypatch.setattr(vault_prompts, "keys_handled", _raising_async)
+        else:
+            monkeypatch.setattr(screen, "_entry", _raising)
+        with pytest.raises(RuntimeError):
+            await screen._submit()
+        assert screen._pending is False, "the prompt stayed pending after an error"
+        answer.cancel()
+
+    _logged_in(serve, body)
+
+
+@pytest.mark.parametrize("where", ["wait", "work"])
+def test_go_to_frees_the_dialog_on_an_error(serve, wait_until, monkeypatch, where) -> None:
+    async def body(app, pilot, workspace) -> None:
+        dialog = GoToDialog(workspace, {"start": "2027-01-15T08:00:00Z", "end": "2027-01-15T09:00:00Z"})
+        app.push_screen(dialog)
+        await wait_until(pilot, lambda: app.screen is dialog and bool(dialog.query("#goto-frame")), "Go to…")
+        if where == "wait":
+            monkeypatch.setattr(replay_view, "keys_handled", _raising_async)
+        else:
+            monkeypatch.setattr(replay_view, "parse_goto", _raising)
+        with pytest.raises(RuntimeError):
+            await dialog._go()
+        assert dialog._pending is False, "Go to stayed pending after an error"
+
+    _logged_in(serve, body)
+
+
+@pytest.mark.parametrize("where", ["wait", "work"])
+def test_the_device_login_pane_frees_itself_on_an_error(wait_until, monkeypatch, where) -> None:
+    round_ = next(frame for frame in shape_frames("device_login_prompt", method="keyboard-interactive")
+                  if frame["prompts"])
+
+    async def check() -> None:
+        _use_list_stub(monkeypatch)
+        async with opened(wait_until, rounds=[round_]) as (_app, pilot, _screen, dialog, _stub):
+            pane = await pane_for(dialog, pilot, wait_until)
+            pane.query_one("#device-user", Input).value = "fixture-account"
+            if where == "wait":
+                monkeypatch.setattr(device_login, "keys_handled", _raising_async)
+            else:
+                monkeypatch.setattr(pane, "_submit_user_read", _raising)
+            with pytest.raises(RuntimeError):
+                await pane.submit_user()
+            assert pane._pending is False, "the pane stayed pending after an error"
 
     asyncio.run(check())
