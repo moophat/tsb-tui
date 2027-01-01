@@ -36,7 +36,7 @@ from test_target_form import (
 from textual import events
 from textual.widgets import Button, Input, RadioButton
 from tsb_contract_client import Client
-from workspace_support import fixture_login
+from workspace_support import fixture_login, open_new_session
 
 from tsb_tui.app import TsbTuiApp
 from tsb_tui.screens import credentials
@@ -403,5 +403,34 @@ def test_add_target_from_new_session_prefills_the_address_as_typed(serve, wait_u
             form = app.screen
             await vendor_ready(form, pilot, wait_until)
             assert form.query_one("#target-host", Input).value == "10.0.0.9"
+
+    asyncio.run(check())
+
+
+def test_create_session_acts_on_the_target_the_filter_typed_before_it_finds(serve, wait_until, monkeypatch) -> None:
+    """The filter at `ns-`, with `ns-alpha` highlighted, then `beta` typed on and Create session pressed before the
+    filter has the keys: the session is created on `ns-beta`, the one the filter now finds. After the wait the filter
+    field had the text, but its change event still sat in the screen's queue behind the Create itself, so the create
+    took the row highlighted before, `ns-alpha`."""
+
+    async def check() -> None:
+        serve_app, url = serve()
+        for name in ("ns-alpha", "ns-beta"):
+            seed_shared(url, name)
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await fixture_login(app, pilot)
+            await open_new_session(app, pilot, wait_until)  # the Menu's own New session: it loads the inventory
+            dialog = app.screen
+            await wait_until(pilot, lambda: {"ns-alpha", "ns-beta"} <= {row.id for row in dialog._matched_rows()},
+                             "the targets listed")
+            await _append(app, pilot, wait_until, dialog.query_one("#new-session-filter", Input), "ns-", "")
+            await wait_until(pilot, lambda: dialog._selected_id() == "ns-alpha", "ns-alpha highlighted by the filter")
+            _hold_keys_until(monkeypatch, "new-session-filter", NewSessionScreen, "on_button_pressed")
+            _type_into(dialog.query_one("#new-session-filter", Input), "beta")
+            dialog.query_one("#create-button", Button).press()
+            await wait_until(pilot, lambda: bool(_creates(serve_app)), "the create")
+            assert _creates(serve_app)[-1]["target_id"] == "ns-beta", (
+                f"created on {_creates(serve_app)[-1]['target_id']}, the filter `ns-beta` finds ns-beta")
 
     asyncio.run(check())

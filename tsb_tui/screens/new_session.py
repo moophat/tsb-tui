@@ -227,6 +227,7 @@ class NewSessionScreen(Screen):
         # uses the id the operator sees marked, never whatever row now sits at that index. A prefilled target that is
         # not in the loaded list keeps its own id until the operator moves onto a row.
         self._filter_text = ""
+        self._filter_applied: str | None = None  # the filter value last applied; None until the first
         self._sel = 0
         self._sel_id = self._initial_target or None
         self._ask: list[tuple[str, str]] = []
@@ -330,11 +331,8 @@ class NewSessionScreen(Screen):
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "new-session-filter":
-            self._filter_text = event.input.value
-            self._ask = []
-            self._follow_selection()
-            self._paint_rows()
-            self._show_type()
+            if event.input.value != self._filter_applied:
+                self._apply_filter(event.input.value)
         elif event.input.id in ("login-user", "login-password"):
             self._show_type()
 
@@ -553,11 +551,26 @@ class NewSessionScreen(Screen):
     async def _keys_in(self) -> bool:
         """The fields have handled every key typed before this submit, and what they hold can be read and decided on:
         the filter's picks the row, the login fields choose between the ask and the create and are what it sends. On
-        a wait that ran out nothing is read or sent, and the form says it is still busy."""
-        if await keys_handled(self.query(Input)):
-            return True
-        self.query_one("#new-session-error", Static).update(STILL_BUSY)
-        return False
+        a wait that ran out nothing is read or sent, and the form says it is still busy. The filter's text is applied
+        from the field itself: its change event can still sit in this screen's queue, behind this very submit."""
+        if not await keys_handled(self.query(Input)):
+            self.query_one("#new-session-error", Static).update(STILL_BUSY)
+            return False
+        text = self.query_one("#new-session-filter", Input).value
+        if text != self._filter_applied:
+            self._apply_filter(text)
+        return True
+
+    def _apply_filter(self, text: str) -> None:
+        """The filter's text, applied: the rows it matches, the highlight following them, the target line, and any ask
+        dropped. Once per value: a change event still queued after a submit applied that value changes nothing then,
+        and an ask the submit raised stays."""
+        self._filter_applied = text
+        self._filter_text = text
+        self._ask = []
+        self._follow_selection()
+        self._paint_rows()
+        self._show_type()
 
     def action_act_row(self) -> None:
         """`⏎` acts on the highlighted row: an ask option, the Add row, or open-direct on a target row, once the fields
