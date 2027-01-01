@@ -14,6 +14,7 @@ field holds the keys handed to it until the app has handed on the last one.
 from __future__ import annotations
 
 import asyncio
+import inspect
 
 import pytest
 from device_login_support import opened, shape_frames, start
@@ -21,6 +22,7 @@ from import_support import open_import
 from test_accounts_screen import AccountServe
 from test_device_login_pane import _use_list_stub
 from test_login_keys_at_once import _held_until_typed, _keys, _tab, _typed_at_once
+from test_new_session_login import _creates, _open_dialog
 from test_target_form import (
     back_on,
     last_body,
@@ -40,7 +42,7 @@ from tsb_tui.app import TsbTuiApp
 from tsb_tui.screens import credentials
 from tsb_tui.screens.accounts import AccountFormScreen
 from tsb_tui.screens.credentials import KeyField, SaveLoginScreen
-from tsb_tui.screens.new_session import NewSessionScreen
+from tsb_tui.screens.new_session import HALF_LOGIN, NEW_CONNECTION, NewSessionScreen
 from tsb_tui.screens.replay_view import GoToDialog
 from tsb_tui.screens.target_form import TargetFormScreen
 from tsb_tui.screens.vault_prompts import InitScreen
@@ -199,15 +201,16 @@ def test_the_go_to_fields_typed_at_once_each_hold_their_own(serve, monkeypatch, 
 # -- a submit that comes before a field has handled its keys: the three forms where a wrong read is silent --
 
 
-def _hold_keys_until(monkeypatch, field_id: str, form_class, submit: str) -> None:
-    """The field `field_id` holds the keys handed to it until the form's `submit` method starts: a submit that comes
-    right after the last key, before the field has handled it, every run. A submit that read at once would read the
-    field as it was."""
+def _hold_keys_until(monkeypatch, field_id: str | tuple[str, ...], form_class, submit: str) -> None:
+    """The field `field_id` (or each of several) holds the keys handed to it until the form's `submit` method starts:
+    a submit that comes right after the last key, before the field has handled it, every run. A submit that read, or
+    decided, at once would see the field as it was."""
     gate = asyncio.Event()
+    held_ids = {field_id} if isinstance(field_id, str) else set(field_id)
     dispatch = Input._dispatch_message
 
     async def held(self, message) -> None:
-        if isinstance(message, events.Key) and self.id == field_id:
+        if isinstance(message, events.Key) and self.id in held_ids:
             await gate.wait()
         await dispatch(self, message)
 
@@ -216,7 +219,8 @@ def _hold_keys_until(monkeypatch, field_id: str, form_class, submit: str) -> Non
 
     async def submitting(self, *args, **kwargs):
         gate.set()
-        return await real(self, *args, **kwargs)
+        result = real(self, *args, **kwargs)
+        return await result if inspect.isawaitable(result) else result
 
     monkeypatch.setattr(form_class, submit, submitting)
 
@@ -320,5 +324,84 @@ def test_the_account_form_creates_the_account_with_the_password_as_typed_when_co
                 raise AssertionError(f"the form stayed open: {form.query_one('#account-form-status').render()!r}, "
                                      f"busy={form.busy}") from None
         Client(url).login("typed-late", "correct-horse-battery-staple")  # raises unless created with all of it
+
+    asyncio.run(check())
+
+
+
+def _type_into(field: Input, text: str) -> None:
+    """Keys handed straight to `field`, as the app hands keys to the focused field."""
+    for char in text:
+        field.post_message(events.Key(char, char))
+
+
+@pytest.mark.parametrize("path", ["row", "choice"])
+def test_new_session_opens_with_the_login_as_typed_when_the_open_comes_before_the_fields_have_it(
+        serve, wait_until, monkeypatch, path) -> None:
+    """A login typed into both fields, and the row opened (Enter on it), or the ask's new-connection option chosen,
+    before the fields have the keys: the create carries the typed login. Decided and read at once, the fields were
+    empty, and the session opened with no login: TSB's stored one, not the one typed."""
+
+    async def check() -> None:
+        serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            dialog = await _open_dialog(app, pilot, wait_until, target="normal", target_type="ssh")
+            if path == "choice":  # the ask an open on a target with a live session raises
+                dialog._ask, dialog._ask_sel, dialog._ask_target = [(NEW_CONNECTION, ("new", None))], 0, "normal"
+            _hold_keys_until(monkeypatch, ("login-user", "login-password"), NewSessionScreen, "action_act_row")
+            _type_into(dialog.query_one("#login-user", Input), "oper")
+            _type_into(dialog.query_one("#login-password", Input), "secret")
+            opened = dialog.action_act_row()  # Enter on the row or the option: the action the binding runs
+            if inspect.isawaitable(opened):
+                await opened
+            await wait_until(pilot, lambda: bool(_creates(serve_app)), "the create")
+            body = _creates(serve_app)[-1]
+            assert body.get("login") == {"user": "oper", "auth": {"kind": "password", "password": "secret"}}, body
+
+    asyncio.run(check())
+
+
+def test_enter_in_the_new_session_password_decides_on_the_login_as_typed(serve, wait_until, monkeypatch) -> None:
+    """The user name typed, and Enter in the empty password field before the user field has the keys: the login is
+    half typed, and the form says so. Decided at once, both fields looked empty, and Enter did nothing at all."""
+
+    async def check() -> None:
+        serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            dialog = await _open_dialog(app, pilot, wait_until, target="normal", target_type="ssh")
+            password = dialog.query_one("#login-password", Input)
+            password.focus()
+            await wait_until(pilot, lambda: app.focused is password, "the password focused")
+            _hold_keys_until(monkeypatch, "login-user", NewSessionScreen, "on_input_submitted")
+            _type_into(dialog.query_one("#login-user", Input), "oper")
+            app.post_message(events.Key("enter", "\r"))  # through the app, as a typed key: its binding submits
+            error = dialog.query_one("#new-session-error")
+            await wait_until(pilot, lambda: HALF_LOGIN in str(error.render()), "the half-login refusal")
+            assert not _creates(serve_app), "half a login reached the core"
+
+    asyncio.run(check())
+
+
+def test_add_target_from_new_session_prefills_the_address_as_typed(serve, wait_until, monkeypatch) -> None:
+    """An address typed into the filter, and `a` before the filter has the keys: the target form opens with that
+    address. Decided at once, the filter's text was still empty, and the form opened without it."""
+
+    async def check() -> None:
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            dialog = await _open_dialog(app, pilot, wait_until, target=None, target_type=None)
+            _hold_keys_until(monkeypatch, "new-session-filter", NewSessionScreen, "action_add_target")
+            _type_into(dialog.query_one("#new-session-filter", Input), "10.0.0.9")
+            added = dialog.action_add_target()
+            if inspect.isawaitable(added):
+                await added
+            await wait_until(pilot, lambda: isinstance(app.screen, TargetFormScreen)
+                             and bool(app.screen.query("#target-host")), "the target form")
+            form = app.screen
+            await vendor_ready(form, pilot, wait_until)
+            assert form.query_one("#target-host", Input).value == "10.0.0.9"
 
     asyncio.run(check())

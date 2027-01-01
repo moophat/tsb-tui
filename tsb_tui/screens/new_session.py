@@ -338,9 +338,10 @@ class NewSessionScreen(Screen):
         elif event.input.id in ("login-user", "login-password"):
             self._show_type()
 
-    def on_input_submitted(self, event: Input.Submitted) -> None:
+    async def on_input_submitted(self, event: Input.Submitted) -> None:
         """`⏎` in the filter is the open press on the highlighted row. In the username it moves to the password; in
-        the password it is the Create session press (same path and refusals as the button) once a login is typed."""
+        the password it is the Create session press (same path and refusals as the button) once a login is typed,
+        which is decided once the fields have handled the keys typed before it."""
         if event.input.id == "new-session-filter":
             self.action_act_row()
         elif event.input.id == "login-user":
@@ -348,6 +349,8 @@ class NewSessionScreen(Screen):
             self.query_one("#login-password", Input).focus()
         elif event.input.id == "login-password":
             event.stop()
+            if not await self._keys_in():
+                return
             if self._typed_login():
                 self.query_one("#create-button", Button).press()
 
@@ -539,14 +542,30 @@ class NewSessionScreen(Screen):
     def action_add_target(self) -> None:
         """`a` adds a target, shown only to a login holding `target.edit` or `target.private`. It opens
         the existing form with the typed text in the address field when it reads as an address; without that permission
-        it does nothing (no Add row, no target-create)."""
+        it does nothing (no Add row, no target-create). The typed text is the filter's once it has handled its keys."""
         if self._rights():
+            self.run_worker(self._add_target(), group="new-session-act-row", exclusive=True)
+
+    async def _add_target(self) -> None:
+        if await self._keys_in():
             self._open_form()
 
+    async def _keys_in(self) -> bool:
+        """The fields have handled every key typed before this submit, and what they hold can be read and decided on:
+        the filter's picks the row, the login fields choose between the ask and the create and are what it sends. On
+        a wait that ran out nothing is read or sent, and the form says it is still busy."""
+        if await keys_handled(self.query(Input)):
+            return True
+        self.query_one("#new-session-error", Static).update(STILL_BUSY)
+        return False
+
     def action_act_row(self) -> None:
-        """`⏎` acts on the highlighted row: an ask option, the Add row, or open-direct on a target row. A create in
-        flight is not pressed again."""
-        if self._creating:
+        """`⏎` acts on the highlighted row: an ask option, the Add row, or open-direct on a target row, once the fields
+        have handled the keys typed before it. A create in flight is not pressed again."""
+        self.run_worker(self._act_row(), group="new-session-act-row", exclusive=True)
+
+    async def _act_row(self) -> None:
+        if self._creating or not await self._keys_in() or self._creating:
             return
         if self._ask:
             self._act_ask()
@@ -826,8 +845,7 @@ class NewSessionScreen(Screen):
     async def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "create-button":
             # Create session, pressed or from Enter in the password: the fields first take the keys typed before it.
-            if not await keys_handled(self.query(Input)):
-                self.query_one("#new-session-error", Static).update(STILL_BUSY)  # nothing read, nothing sent
+            if not await self._keys_in():
                 return
             target_id = self._selected_id()
             if not target_id:
