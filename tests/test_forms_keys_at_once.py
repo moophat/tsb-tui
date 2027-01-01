@@ -1204,3 +1204,39 @@ def test_an_edit_back_to_the_same_text_between_two_esc_is_cleared_again(serve, w
             assert box.value == "", "the second Esc did not clear the text typed after the first"
 
     asyncio.run(check())
+
+
+def test_text_typed_after_a_queued_esc_stays_and_applies(serve, wait_until, monkeypatch) -> None:
+    """`xq` typed, Esc queued behind a held field, then the filter edited to `xqz` before the Esc runs: the Esc clears
+    only what it saw, so `xqz` stays in the field and filters the list, and New session stays. Cleared live whatever
+    came after, the later text was wiped."""
+
+    async def check() -> None:
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await fixture_login(app, pilot)
+            await open_new_session(app, pilot, wait_until)
+            dialog = app.screen
+            box = dialog.query_one("#new-session-filter", Input)
+            await _append(app, pilot, wait_until, box, "xq", "")
+            await wait_until(pilot, lambda: dialog._filter_text == "xq", "the filter at xq")
+            cancelled = _record_runs(monkeypatch, NewSessionScreen, "_cancel")
+            gate = _held(monkeypatch, "login-user")
+            try:
+                _type_into(dialog.query_one("#login-user", Input), "o")  # held: the Esc waits for it
+                dialog.action_cancel()  # its snapshot of the filter, `xq`, is read in the filter's order, first
+                box.call_later(setattr, box, "value", "xqz")  # the edit after it, in the filter's own order
+                await _until(lambda: box.value == "xqz", "the edit after the Esc")
+            finally:
+                gate.set()
+            await wait_until(pilot, lambda: len(cancelled) == 1, "the Esc to run")
+            await pilot.pause()  # any change the Esc made to the field is queued behind it by now
+            done = asyncio.Event()
+            dialog._settled(done.set)  # runs after everything queued before it
+            await asyncio.wait_for(done.wait(), 10.0)
+            assert app.screen is dialog, "the Esc closed New session"
+            assert box.value == "xqz", "the Esc wiped the text typed after it"
+            assert dialog._filter_text == "xqz", "the text typed after the Esc was not applied"
+
+    asyncio.run(check())

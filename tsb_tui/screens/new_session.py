@@ -722,7 +722,11 @@ class NewSessionScreen(Screen):
             # The clear is ordered filter state: an Esc queued behind this one sees the filter empty and closes, though
             # its snapshot, taken before this ran, still held the text.
             self._filter_cleared_at = self._snap_filter_edits
-            self.query_one("#new-session-filter", Input).value = ""
+            box = self.query_one("#new-session-filter", FilterInput)
+            if box.edits == self._snap_filter_edits:
+                box.value = ""  # the field still holds what this Esc saw: it clears
+            # Otherwise the field was edited after this Esc was pressed: that text stays, and its own queued change
+            # applies it after this.
             self._apply_filter("")
             return
         self.app.pop_screen()
