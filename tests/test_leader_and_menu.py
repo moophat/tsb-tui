@@ -547,11 +547,12 @@ def _typed_at_once(app: TsbTuiApp, text: str) -> None:
     app.post_message(events.Key("enter", "\r"))
 
 
-def _hold_the_menu_search(monkeypatch, *, first_list_too: bool) -> None:
+def _hold_the_menu_search(monkeypatch, *, first_list_too: bool, until_enter: bool = True) -> tuple[asyncio.Event, list]:
     """A slow search, as on a cold first run: the Menu's search (with `first_list_too`, its first, unfiltered list too)
     answers nothing until the Menu takes the Enter. It is released as the Menu takes it, before it acts on it, so the
-    Menu decides what Enter runs with the search not yet answered, every run."""
-    gate = asyncio.Event()
+    Menu decides what Enter runs with the search not yet answered, every run. Without `until_enter` it is held until the
+    test sets the event returned; the list returned holds the Enter once the Menu has taken it."""
+    gate, taken = asyncio.Event(), []
     for name in ("search", "discover") if first_list_too else ("search",):
         real = getattr(MenuProvider, name)
 
@@ -568,13 +569,16 @@ def _hold_the_menu_search(monkeypatch, *, first_list_too: bool) -> None:
 
     async def releasing(self, message) -> None:
         if isinstance(message, Input.Submitted):
-            gate.set()
+            taken.append(message)
+            if until_enter:
+                gate.set()
         await dispatch(self, message)
 
     monkeypatch.setattr(MenuPalette, "_dispatch_message", releasing)
+    return gate, taken
 
 
-async def _sign_out_typed_at_once(serve, monkeypatch, wait_until, size, *, first_list_too: bool) -> None:
+def _record_actions(monkeypatch) -> list[str]:
     ran: list[str] = []
     run_action_id = TerminalScreen.run_action_id
 
@@ -583,6 +587,11 @@ async def _sign_out_typed_at_once(serve, monkeypatch, wait_until, size, *, first
         return await run_action_id(self, action_id, *args, **kwargs)
 
     monkeypatch.setattr(TerminalScreen, "run_action_id", recorded)
+    return ran
+
+
+async def _sign_out_typed_at_once(serve, monkeypatch, wait_until, size, *, first_list_too: bool) -> None:
+    ran = _record_actions(monkeypatch)
     _serve_app, url = serve()
     app = TsbTuiApp(url)
     async with app.run_test(size=size) as pilot:
@@ -615,3 +624,34 @@ def test_enter_right_after_the_text_never_runs_a_row_from_the_list_before_it(
     (Auto size), not Sign out. Enter runs the row the text finds."""
     _env(monkeypatch)
     asyncio.run(_sign_out_typed_at_once(serve, monkeypatch, wait_until, size, first_list_too=False))
+
+
+
+def test_esc_while_enter_waits_for_the_search_closes_the_menu_and_runs_nothing(serve, monkeypatch, wait_until) -> None:
+    """Enter taken before the search for the text has answered, then Esc: the Menu closes, and nothing runs, not even
+    once the search answers. Esc closes the Menu, whatever it was about to do."""
+    _env(monkeypatch)
+
+    async def _check() -> None:
+        ran = _record_actions(monkeypatch)
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(80, 24)) as pilot:
+            workspace = await fixture_login(app, pilot)
+            gate, taken = _hold_the_menu_search(monkeypatch, first_list_too=False, until_enter=False)
+            await pilot.press("f1")
+            await wait_until(pilot, lambda: isinstance(app.screen, MenuPalette), "the Menu")
+            menu = app.screen
+            await wait_until(pilot, lambda: len(_menu_texts(menu)) > 1, "the Menu's unfiltered list")
+            _typed_at_once(app, "Sign out")
+            await wait_until(pilot, lambda: taken, "the Menu to take the Enter")
+            app.post_message(events.Key("escape", "\x1b"))
+            await wait_until(pilot, lambda: app.screen is workspace, "Esc to close the Menu")
+            gate.set()
+            await wait_until(pilot, lambda: not any(worker.node is menu for worker in app.workers),
+                             "the Menu's search to end")
+            await pilot.pause()
+            assert ran == [], f"Esc closed the Menu, then {ran} ran"
+            assert app.screen is workspace
+
+    asyncio.run(_check())

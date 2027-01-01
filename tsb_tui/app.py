@@ -9,6 +9,7 @@ exception: `Client.async_attach` is already awaitable and runs directly on Textu
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import importlib.metadata
 import signal
 import sys
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import Any, ClassVar, NamedTuple, TypeVar
 
 from rich.text import Text
-from textual import events, work
+from textual import events, on, work
 from textual.app import App
 from textual.binding import Binding
 from textual.command import (
@@ -35,6 +36,7 @@ from textual.geometry import Size
 from textual.markup import escape as markup_escape
 from textual.notifications import Notification
 from textual.widgets import Input, Static
+from textual.worker import WorkerCancelled
 from tsb_contract_client import ApiError, Client
 
 from . import config as config_mod
@@ -320,6 +322,21 @@ class MenuPalette(CommandPalette):
             else:
                 self.query_one("#menu-key-message", Static).update(f"{chord}{letter or event.key} has no shortcut.")
         return True
+
+    @on(Input.Submitted)
+    async def _enter_runs_what_the_text_finds(self, event: Input.Submitted) -> None:
+        """Enter runs what the text typed finds. Typed at once, as a paste or one read of the terminal delivers `Sign
+        out` and Enter, the Enter can come before the search for the text has answered: the list is then still the one
+        from before the text, and Textual's own Enter ran its top row, or there is no list yet and it did nothing
+        (tsb-tui #191). So the search still running for the text is waited for, and then Textual's Enter acts on the
+        list it leaves, picking the row it always picks."""
+        event.stop()
+        event.prevent_default()  # Textual's own handler would act on the list as it stands now
+        for worker in list(self.workers):
+            if worker.node is self and worker.group == self._GATHER_COMMANDS_GROUP and not worker.is_cancelled:
+                with contextlib.suppress(WorkerCancelled):
+                    await worker.wait()
+        self._select_or_command()
 
     def _action_escape(self) -> None:
         if self._calling_screen is not None:
