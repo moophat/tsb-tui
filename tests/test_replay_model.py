@@ -244,13 +244,18 @@ def local_clock(answer: tuple[str, int]) -> str:
 
 def test_go_to_reads_a_one_digit_hour_as_the_web_does() -> None:
     """§3.9, the rule for both surfaces (tsb-web's Go to…): `H:MM`, `H:MM:SS` and a date with `H:MM[:SS]` read as their
-    two-digit forms, a local time and the first such time within the recording."""
+    two-digit forms, a local time and the first such time within the recording. A one-digit hour reads as its
+    zero-padded form everywhere that form reads, and means nothing else."""
     from tsb_tui.screens.replay_view import parse_goto
 
     start_us = R.to_stamp_us(R.parse_timestamp(TWO_DAYS["start"]))
     end_us = R.to_stamp_us(R.parse_timestamp(TWO_DAYS["end"]))
     for one, two in (("9:05", "09:05"), ("9:05:00", "09:05:00"), ("9:05:07", "09:05:07"), ("0:00", "00:00"),
-                     ("2027-01-16 9:05", "2027-01-16 09:05"), ("2027-01-16 9:05:07", "2027-01-16 09:05:07")):
+                     ("2027-01-16 9:05", "2027-01-16 09:05"), ("2027-01-16 9:05:07", "2027-01-16 09:05:07"),
+                     # wherever the `09` form reads today, with what it takes: a fraction, a zone, a `T`
+                     ("9:05:00.5", "09:05:00.5"), ("9:05+07:00", "09:05+07:00"), ("T9:05", "T09:05"),
+                     ("2027-01-16T9:05", "2027-01-16T09:05"), ("2027-01-16 9:05Z", "2027-01-16 09:05Z"),
+                     ("2027-01-16 9:05:00.5", "2027-01-16 09:05:00.5")):
         answer = parse_goto(two, "", TWO_DAYS)
         assert start_us <= answer[1] < end_us, two  # inside the recording: not clamped to either end
         assert parse_goto(one, "", TWO_DAYS) == answer, one
