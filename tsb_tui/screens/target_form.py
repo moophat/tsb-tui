@@ -29,6 +29,7 @@ from tsb_contract_client import ApiError
 from .._transport import HttpError
 from ..drive.prompt_pattern import ParseError, compile_pattern
 from ..model.targets import as_text
+from .field_keys import keys_handled
 
 CREDENTIAL_NOTE = ("After you save the target, press l on the Targets tab to save a login for it; "
                    "otherwise you will be asked at connect.")
@@ -599,18 +600,6 @@ class TargetFormScreen(ModalScreen[dict | None]):
         result.update(self._prompt_fields())
         return result
 
-    async def _fields_settled(self) -> None:
-        """Every field has handled the keys already handed to it. A Save that comes right after the last key, before
-        the field has handled it (keys read together, the Save from a Tab and Enter typed with them), would read the
-        field as it was: an edited pattern then equals the one the form opened with, and the write sends no change
-        (tsb-tui #197). A callback queued on each field runs once what was queued before it has been handled."""
-        settled = []
-        for field in self.query(Input):
-            done = asyncio.Event()
-            if field.call_later(done.set):  # False for a field that is closing: nothing is queued there any more
-                settled.append(done.wait())
-        await asyncio.gather(*settled)
-
     async def save(self) -> dict:
         """Submit once, with every field as typed; a refusal leaves all controls and the core's message on screen."""
         if self.busy:
@@ -619,7 +608,7 @@ class TargetFormScreen(ModalScreen[dict | None]):
         button = self.query_one("#target-save", Button)
         button.disabled = True
         try:
-            await self._fields_settled()
+            await keys_handled(self.query(Input))  # a Save right after the last key reads what was typed
             definition = self.definition()
             self._check_pattern(definition.get("prompt_pattern"))
             client, generation = self.app.client, self.app._login_gen
