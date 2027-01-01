@@ -21,6 +21,9 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Static
 
+from .field_keys import STILL_BUSY, keys_handled
+from .tab_keys import TAB_AT_ONCE
+
 RECORDING_LINE = "Typed keys may be recorded when this TUI runs inside a TSB session."
 # credential-protection §7.4 ("Warn users during initial setup"), in plain words.
 INIT_WARNING = ("A forgotten passphrase cannot be recovered; credentials stored under it are lost; "
@@ -44,7 +47,8 @@ class PassphraseScreen(ModalScreen[None]):
     PassphraseScreen Horizontal { height: auto; margin-top: 1; }
     PassphraseScreen Button { margin-right: 2; }
     """
-    BINDINGS: ClassVar[list[Binding]] = [Binding("escape", "cancel", "Cancel")]
+    _pending = False  # a Continue pressed, its entry not yet read
+    BINDINGS: ClassVar[list[Binding]] = [*TAB_AT_ONCE, Binding("escape", "cancel", "Cancel")]
     TITLE_TEXT = "Unlock your vault"
     CONFIRM = False
 
@@ -140,33 +144,42 @@ class PassphraseScreen(ModalScreen[None]):
         if self._waiter is not None and not self._waiter.done():
             self._waiter.set_result(result)
 
-    def _submit(self) -> None:
-        if self._waiter is None or self._waiter.done():
+    async def _submit(self) -> None:
+        if self._waiter is None or self._waiter.done() or self._pending:
             return
-        typed = self._entry()
-        if typed is not None:
-            self._finish(typed)
+        self._pending = True  # from the press: Esc waits until the entry is read
+        try:
+            if not await keys_handled(self.query(Input)):
+                self.query_one("#vault-error", Static).update(STILL_BUSY)  # nothing read, nothing sent
+                return
+            if self._waiter is None or self._waiter.done():
+                return  # answered while the fields caught up
+            typed = self._entry()
+            if typed is not None:
+                self._finish(typed)
+        finally:
+            self._pending = False
 
-    def on_input_submitted(self, event: Input.Submitted) -> None:
+    async def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
-        self._submit()
+        await self._submit()
 
-    def on_button_pressed(self, event: Button.Pressed) -> None:
+    async def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
         if event.button.id == "vault-continue":
-            self._submit()
+            await self._submit()
         elif event.button.id == "vault-cancel":
             self.action_cancel()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         """Escape is Cancel, and Cancel is off while the prompt works: what is being derived or sent is not taken back."""
-        if action == "cancel" and self._busy:
+        if action == "cancel" and (self._busy or self._pending):
             return False
         return super().check_action(action, parameters)
 
     def action_cancel(self) -> None:
-        if self._busy:
-            return
+        if self._busy or self._pending:
+            return  # a Continue pressed before it completes first
         self._finish(None)
         self.close()
 

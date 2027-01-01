@@ -14,6 +14,8 @@ from tsb_contract_client import ApiError
 from .._transport import HttpError
 from ..model.targets import as_text
 from ..vault_flow import call, failure_message
+from .field_keys import STILL_BUSY, keys_handled
+from .tab_keys import TAB_AT_ONCE
 
 LOGIN_ENDED = "Your login ended by an account change (disabled or a new password). Your sessions keep running."
 
@@ -227,7 +229,7 @@ class AccountFormScreen(ModalScreen[dict | None]):
     AccountFormScreen Button { margin-right: 2; }
     AccountFormScreen Static { height: auto; }
     """
-    BINDINGS: ClassVar[list[Binding]] = [Binding("escape", "back", "Cancel")]
+    BINDINGS: ClassVar[list[Binding]] = [*TAB_AT_ONCE, Binding("escape", "back", "Cancel")]
 
     def __init__(self, operation: str, username: str = ""):
         super().__init__()
@@ -290,6 +292,10 @@ class AccountFormScreen(ModalScreen[dict | None]):
             self.clear_passwords()
             return
         self.busy = True
+        if not await keys_handled(self.query(Input)):
+            self.busy = False
+            self.query_one("#account-form-status", Static).update(STILL_BUSY)  # nothing read, nothing sent
+            return
         password = self.query_one("#account-password", Input).value if self.operation != "disable" else ""
         current = self.query_one("#account-current-password", Input).value if self.operation == "own" else ""
         username = self.query_one("#account-username", Input).value if self.operation == "new" else self.username

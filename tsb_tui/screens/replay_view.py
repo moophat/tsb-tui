@@ -46,7 +46,9 @@ from ..widgets.transport_row import (
     withheld_words,
 )
 from .chrome_dialogs import _Dialog
+from .field_keys import STILL_BUSY, keys_handled
 from .prompts import Choice
+from .tab_keys import TAB_AT_ONCE
 
 REPLAY_HINT = "replay:"
 # P27: a TSB line at open for two accounting states; `unknown_suffix` worded as the 19:35 ruling says.
@@ -662,7 +664,8 @@ class GoToDialog(_Dialog):
     GoToDialog .label { width: 8; }
     GoToDialog .note { width: 40; margin-left: 1; }
     """
-    BINDINGS: ClassVar[list[Binding]] = [Binding("escape", "close", "Close")]
+    _pending = False  # a Go pressed, its fields not yet read
+    BINDINGS: ClassVar[list[Binding]] = [*TAB_AT_ONCE, Binding("escape", "close", "Close")]
     KEYS_NAME = "go to"
 
     def __init__(self, terminal: Any, record: Mapping[str, Any]) -> None:
@@ -699,18 +702,34 @@ class GoToDialog(_Dialog):
     def status_target(self) -> KeysTarget:
         return KeysTarget(self.KEYS_NAME, (Hint("Tab", "Next field"), Hint("⏎", "Go"), Hint("Esc", "Cancel")))
 
-    def on_input_submitted(self, event: Input.Submitted) -> None:
+    async def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
-        self._go()
+        await self._go()
 
-    def on_choice_pressed(self, message: Choice.Pressed) -> None:
+    async def on_choice_pressed(self, message: Choice.Pressed) -> None:
         message.stop()
         if message.choice.key == "go":
-            self._go()
+            await self._go()
         else:
+            self.action_close()
+
+    def action_close(self) -> None:
+        if not self._pending:  # a Go pressed before it completes first
             self.dismiss(None)
 
-    def _go(self) -> None:
+    async def _go(self) -> None:
+        if self._pending:
+            return
+        self._pending = True  # from the press: Esc and Cancel wait until it has read the fields
+        try:
+            await self._go_read()
+        finally:
+            self._pending = False
+
+    async def _go_read(self) -> None:
+        if not await keys_handled(self.query(Input)):
+            self.query_one("#goto-error", Static).update(STILL_BUSY)  # nothing read, nothing sent
+            return
         time_text = self.query_one("#goto-time", Input).value.strip()
         frame_text = self.query_one("#goto-frame", Input).value.strip()
         try:

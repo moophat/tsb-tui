@@ -7,11 +7,12 @@ import functools
 import logging
 import re
 import traceback
-from typing import Any
+from typing import Any, ClassVar
 
 from rich.cells import cell_len
 from textual import events
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Button, Checkbox, Input, Static
 from tsb_contract_client import ApiError, AsyncDeviceLogin, AttachRefused
@@ -19,6 +20,8 @@ from tsb_contract_client import ApiError, AsyncDeviceLogin, AttachRefused
 from .. import vault_flow
 from .._transport import ConnectionClosed, HandshakeError, HttpError, ProtocolError
 from .attach_confirm import AttachConfirmScreen
+from .field_keys import STILL_BUSY, keys_handled
+from .tab_keys import TAB_AT_ONCE
 
 LOG = logging.getLogger("tsb_tui.device_login")
 
@@ -77,6 +80,9 @@ def save_message(outcome: vault_flow.SaveOutcome, target: str) -> str:
 
 
 class DeviceLoginPane(VerticalScroll):
+    _pending = False  # a user or answers submitted, the fields not yet read
+    # A priority binding of a widget holds while the focus is inside it: here, the answer boxes.
+    BINDINGS: ClassVar[list[Binding]] = [*TAB_AT_ONCE]
     DEFAULT_CSS = """
     DeviceLoginPane { layer: overlay; background: $background; width: 100%; height: 100%; padding: 1 2; }
     DeviceLoginPane Vertical { height: auto; }
@@ -171,11 +177,25 @@ class DeviceLoginPane(VerticalScroll):
             self.query_one("#device-status", Static).update(text)
         self.terminal.refresh_status()
 
+    def _can_submit_user(self) -> bool:
+        return not (self.app.screen_lock.locked or not self._live() or self._login_task is not None
+                    or (self.recording_login and not self.acknowledged))
+
     async def submit_user(self) -> None:
-        if self.app.screen_lock.locked or not self._live() or self._login_task is not None:
+        if not self._can_submit_user() or self._pending:
             return
-        if self.recording_login and not self.acknowledged:
-            return
+        self._pending = True  # from the press: Esc waits until the user is read
+        try:
+            if not await keys_handled(self.query(Input)):
+                self.status(STILL_BUSY)  # nothing read, nothing sent
+                return
+            if not self._can_submit_user():
+                return  # the login ended, or the lock came, while the field caught up: nothing sent
+            self._submit_user_read()
+        finally:
+            self._pending = False
+
+    def _submit_user_read(self) -> None:
         user = self.query_one("#device-user", Input).value
         if not 1 <= len(user) <= 256:
             self.status("Type a user name of 1 to 256 characters.")
@@ -382,13 +402,27 @@ class DeviceLoginPane(VerticalScroll):
             self.query_one(selector).display = False
         await self.login.answer_hostkey(accept)
 
+    def _can_answer(self, prompt_id: int | None) -> bool:
+        return not ((self.app.screen_lock.locked and not self.app.under_drive)
+                    or not self._live() or self.prompt is None or ("prompt_id" not in self.prompt and prompt_id is None)
+                    or self.ended or self.connected)
+
     async def send_answers(self, answers: list[str] | None = None, prompt_id: int | None = None) -> None:
-        if ((self.app.screen_lock.locked and not self.app.under_drive)
-                or not self._live() or self.prompt is None or ("prompt_id" not in self.prompt and prompt_id is None)
-                or self.ended or self.connected):
+        if not self._can_answer(prompt_id):
             return
         if answers is None:
-            answers = [box.value for box in self.query(".device-answer")]
+            if self._pending:
+                return
+            self._pending = True  # from the press: Esc waits until the answers are read
+            try:
+                if not await keys_handled(self.query(Input)):
+                    self.status(STILL_BUSY)  # nothing read, nothing sent
+                    return
+                if not self._can_answer(prompt_id):
+                    return  # the core ended the login, or the lock came, while the boxes caught up: nothing sent
+                answers = [box.value for box in self.query(".device-answer")]
+            finally:
+                self._pending = False
         for box in self.query(".device-answer"):
             box.value = ""
         if (self.prompt["method"] == "password" and self.remember_allowed and not self.app.under_drive
@@ -525,6 +559,8 @@ class DeviceLoginPane(VerticalScroll):
         if event.key == "escape":
             event.prevent_default()
             event.stop()
+            if self._pending:
+                return  # a user or answers pressed before it are still being read: they complete first
             await self.cancel()
 
     async def on_input_submitted(self, event: Input.Submitted) -> None:
