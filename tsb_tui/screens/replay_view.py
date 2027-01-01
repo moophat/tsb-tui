@@ -719,10 +719,15 @@ class GoToDialog(_Dialog):
             self.query_one("#goto-error", Static).update(str(exc))
 
 
+# A one-digit hour at the start of a clock, or after a date, as in `9:05` or `2026-12-10 9:05`: padded to two digits
+# before it is read, so it reads wherever its `09` form does and means nothing else (the rule both surfaces follow).
+ONE_DIGIT_HOUR = re.compile(r"^((?:[0-9]{4}-[0-9]{2}-[0-9]{2})?[Tt ]?)([0-9]):")
+
+
 def parse_goto(time_text: str, frame_text: str, record: Mapping[str, Any]) -> tuple[str, int]:
-    """Go to…'s fields (§3.9): a frame number, or a time as local `HH:MM:SS` (the first such time within the recording),
-    `+M:SS` or `+H:MM:SS` from the start, or a full local date and time. A time outside the recording goes to its start
-    or its end."""
+    """Go to…'s fields (§3.9): a frame number, or a time as local `HH:MM:SS` or `H:MM:SS` (the first such time within
+    the recording), `+M:SS` or `+H:MM:SS` from the start, or a full local date and time. A time outside the recording
+    goes to its start or its end."""
     if frame_text:
         if not frame_text.isdecimal() or not frame_text.isascii() or not R.u64(int(frame_text)):
             raise ValueError("a frame is a whole number, 0 or more")
@@ -741,6 +746,7 @@ def parse_goto(time_text: str, frame_text: str, record: Mapping[str, Any]) -> tu
         seconds = min(seconds, math.ceil((end - start).total_seconds()) + 1)
         moment = start + datetime.timedelta(seconds=seconds)
     else:
+        time_text = ONE_DIGIT_HOUR.sub(r"\g<1>0\g<2>:", time_text, count=1)
         moment = None
         local_start = start.astimezone()
         if ":" in time_text and "-" not in time_text:

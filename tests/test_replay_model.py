@@ -227,3 +227,57 @@ def test_go_to_a_relative_time_far_past_the_end_goes_to_the_end() -> None:
     end_us = R.to_stamp_us(R.parse_timestamp(record["end"]))
     assert parse_goto("+999999999999:00", "", record) == ("time", end_us)
     assert parse_goto("+0:02", "", record) == ("time", end_us - 2_000_000)
+
+
+# Two days long, so that any local clock time, and any local time on 2027-01-16, falls inside it in every time zone.
+TWO_DAYS = {"start": "2027-01-15T00:00:00Z", "end": "2027-01-17T00:00:00Z"}
+GOTO_REFUSED = "a time: 14:20:00, +12:31, or 2026-12-10 14:20:00"
+
+
+def local_clock(answer: tuple[str, int]) -> str:
+    import datetime
+
+    kind, stamp_us = answer
+    assert kind == "time"
+    return datetime.datetime.fromtimestamp(stamp_us / 1_000_000, tz=datetime.UTC).astimezone().strftime("%H:%M:%S")
+
+
+def test_go_to_reads_a_one_digit_hour_as_the_web_does() -> None:
+    """§3.9, the rule for both surfaces (tsb-web's Go to…): `H:MM`, `H:MM:SS` and a date with `H:MM[:SS]` read as their
+    two-digit forms, a local time and the first such time within the recording. A one-digit hour reads as its
+    zero-padded form everywhere that form reads, and means nothing else."""
+    from tsb_tui.screens.replay_view import parse_goto
+
+    start_us = R.to_stamp_us(R.parse_timestamp(TWO_DAYS["start"]))
+    end_us = R.to_stamp_us(R.parse_timestamp(TWO_DAYS["end"]))
+    for one, two in (("9:05", "09:05"), ("9:05:00", "09:05:00"), ("9:05:07", "09:05:07"), ("0:00", "00:00"),
+                     ("2027-01-16 9:05", "2027-01-16 09:05"), ("2027-01-16 9:05:07", "2027-01-16 09:05:07"),
+                     # wherever the `09` form reads today, with what it takes: a fraction, a zone, a `T`
+                     ("9:05:00.5", "09:05:00.5"), ("9:05+07:00", "09:05+07:00"), ("T9:05", "T09:05"),
+                     ("2027-01-16T9:05", "2027-01-16T09:05"), ("2027-01-16 9:05Z", "2027-01-16 09:05Z"),
+                     ("2027-01-16 9:05:00.5", "2027-01-16 09:05:00.5")):
+        answer = parse_goto(two, "", TWO_DAYS)
+        assert start_us <= answer[1] < end_us, two  # inside the recording: not clamped to either end
+        assert parse_goto(one, "", TWO_DAYS) == answer, one
+    assert local_clock(parse_goto("9:05:07", "", TWO_DAYS)) == "09:05:07"
+
+
+def test_go_to_keeps_the_two_digit_and_relative_forms() -> None:
+    """`09:05` is still the first local 09:05 at or after the start, and `+12:31` still counts from the start."""
+    from tsb_tui.screens.replay_view import parse_goto
+
+    start_us = R.to_stamp_us(R.parse_timestamp(TWO_DAYS["start"]))
+    answer = parse_goto("09:05", "", TWO_DAYS)
+    assert local_clock(answer) == "09:05:00"
+    assert start_us <= answer[1] < start_us + 86_400_000_000  # the first 09:05 within the recording
+    assert parse_goto("+12:31", "", TWO_DAYS) == ("time", start_us + 751_000_000)
+
+
+@pytest.mark.parametrize("text", ["24:00", "24:00:00", "9:5", "9:05:7", "9:60", "123:05", "2027-01-16 24:00",
+                                  "2027-01-16 9:5", "nonsense"])
+def test_go_to_refuses_an_hour_past_23_and_a_one_digit_minute_or_second_in_the_same_words(text: str) -> None:
+    from tsb_tui.screens.replay_view import parse_goto
+
+    with pytest.raises(ValueError) as refused:
+        parse_goto(text, "", TWO_DAYS)
+    assert str(refused.value) == GOTO_REFUSED
