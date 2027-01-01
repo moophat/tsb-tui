@@ -98,3 +98,30 @@ def test_a_running_field_is_waited_for_until_it_has_handled_what_came_before(mon
             assert handled == ["earlier"]
 
     asyncio.run(asyncio.wait_for(check(), GUARD_S))
+
+
+class TwoFields(App):
+    def compose(self) -> ComposeResult:
+        yield Input(id="first")
+        yield Input(id="second")
+
+
+def test_the_wait_is_for_every_field_given(monkeypatch) -> None:
+    """Two fields, each still handling what came before the wait: it returns only once both have."""
+    monkeypatch.setattr(field_keys, "KEYS_HANDLED_WITHIN_S", 3.0)
+
+    async def check() -> None:
+        app = TwoFields()
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            handled: list[str] = []
+            for name, delay in (("first", 0.1), ("second", 0.3)):
+                async def earlier(name=name, delay=delay) -> None:
+                    await asyncio.sleep(delay)
+                    handled.append(name)
+
+                app.query_one(f"#{name}", Input).call_later(earlier)
+            assert await keys_handled(app.query(Input)) is True
+            assert sorted(handled) == ["first", "second"]
+
+    asyncio.run(asyncio.wait_for(check(), GUARD_S))

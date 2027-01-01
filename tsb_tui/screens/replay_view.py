@@ -46,6 +46,7 @@ from ..widgets.transport_row import (
     withheld_words,
 )
 from .chrome_dialogs import _Dialog
+from .field_keys import STILL_BUSY, keys_handled
 from .prompts import Choice
 from .tab_keys import TAB_AT_ONCE
 
@@ -700,18 +701,21 @@ class GoToDialog(_Dialog):
     def status_target(self) -> KeysTarget:
         return KeysTarget(self.KEYS_NAME, (Hint("Tab", "Next field"), Hint("⏎", "Go"), Hint("Esc", "Cancel")))
 
-    def on_input_submitted(self, event: Input.Submitted) -> None:
+    async def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
-        self._go()
+        await self._go()
 
-    def on_choice_pressed(self, message: Choice.Pressed) -> None:
+    async def on_choice_pressed(self, message: Choice.Pressed) -> None:
         message.stop()
         if message.choice.key == "go":
-            self._go()
+            await self._go()
         else:
             self.dismiss(None)
 
-    def _go(self) -> None:
+    async def _go(self) -> None:
+        if not await keys_handled(self.query(Input)):
+            self.query_one("#goto-error", Static).update(STILL_BUSY)  # nothing read, nothing sent
+            return
         time_text = self.query_one("#goto-time", Input).value.strip()
         frame_text = self.query_one("#goto-frame", Input).value.strip()
         try:

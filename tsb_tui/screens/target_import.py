@@ -36,6 +36,7 @@ from tsb_contract_client import ApiError
 from .. import saved_theme, vault_flow
 from .._transport import HttpError
 from ..model.targets import as_text
+from .field_keys import STILL_BUSY, keys_handled
 from .tab_keys import TAB_AT_ONCE
 from .target_form import KIND_OWN, KIND_SHARED, kind_text
 
@@ -607,6 +608,9 @@ class TargetImportScreen(Screen):
         elif button == "import-resume-open":
             self._show_resume()
         elif button == "import-resume-go":
+            if not await keys_handled(self.query(Input)):
+                self._refuse(STILL_BUSY)  # nothing read, nothing sent
+                return
             self.run_worker(self.resume(self.query_one("#import-resume-id", Input).value.strip()), exclusive=False)
 
     def action_leave(self) -> None:
@@ -641,6 +645,8 @@ class TargetImportScreen(Screen):
         return self._land(Answer(code="refused_locally", message=text, local=True))
 
     async def preview(self) -> Answer:
+        if not await keys_handled(self.query(Input)):
+            return self._refuse(STILL_BUSY)  # nothing read, nothing sent
         fmt = self._format()
         if fmt is None:
             return self._refuse("Choose the file's format: it is declared, never guessed.")

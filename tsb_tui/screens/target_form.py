@@ -29,10 +29,9 @@ from tsb_contract_client import ApiError
 from .._transport import HttpError
 from ..drive.prompt_pattern import ParseError, compile_pattern
 from ..model.targets import as_text
-from .field_keys import keys_handled
+from .field_keys import STILL_BUSY, keys_handled
 from .tab_keys import TAB_AT_ONCE
 
-STILL_BUSY = "The form is still busy; press Save again."
 CREDENTIAL_NOTE = ("After you save the target, press l on the Targets tab to save a login for it; "
                    "otherwise you will be asked at connect.")
 FIELDS = ("id", "type", "name", "group", "tags", "host", "port", "user")

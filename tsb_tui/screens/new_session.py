@@ -48,6 +48,7 @@ from tsb_contract_client import ApiError
 from .._transport import HttpError
 from ..model.targets import as_text
 from ..widgets.sidebar import _target_facts, _target_label, target_title
+from .field_keys import STILL_BUSY, keys_handled
 from .tab_keys import TAB_AT_ONCE
 
 TERM = "xterm-256color"
@@ -822,8 +823,12 @@ class NewSessionScreen(Screen):
             event.stop()
             self._pick_credential(event.radio_set.pressed_index)
 
-    def on_button_pressed(self, event: Button.Pressed) -> None:
+    async def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "create-button":
+            # Create session, pressed or from Enter in the password: the fields first take the keys typed before it.
+            if not await keys_handled(self.query(Input)):
+                self.query_one("#new-session-error", Static).update(STILL_BUSY)  # nothing read, nothing sent
+                return
             target_id = self._selected_id()
             if not target_id:
                 self.query_one("#new-session-error", Static).update(TARGET_REQUIRED)

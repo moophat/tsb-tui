@@ -21,6 +21,7 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Static
 
+from .field_keys import STILL_BUSY, keys_handled
 from .tab_keys import TAB_AT_ONCE
 
 RECORDING_LINE = "Typed keys may be recorded when this TUI runs inside a TSB session."
@@ -142,21 +143,26 @@ class PassphraseScreen(ModalScreen[None]):
         if self._waiter is not None and not self._waiter.done():
             self._waiter.set_result(result)
 
-    def _submit(self) -> None:
+    async def _submit(self) -> None:
         if self._waiter is None or self._waiter.done():
             return
+        if not await keys_handled(self.query(Input)):
+            self.query_one("#vault-error", Static).update(STILL_BUSY)  # nothing read, nothing sent
+            return
+        if self._waiter is None or self._waiter.done():
+            return  # cancelled, or answered, while the fields caught up
         typed = self._entry()
         if typed is not None:
             self._finish(typed)
 
-    def on_input_submitted(self, event: Input.Submitted) -> None:
+    async def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
-        self._submit()
+        await self._submit()
 
-    def on_button_pressed(self, event: Button.Pressed) -> None:
+    async def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
         if event.button.id == "vault-continue":
-            self._submit()
+            await self._submit()
         elif event.button.id == "vault-cancel":
             self.action_cancel()
 

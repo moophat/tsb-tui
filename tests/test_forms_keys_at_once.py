@@ -18,12 +18,26 @@ import asyncio
 import pytest
 from device_login_support import opened, shape_frames, start
 from import_support import open_import
+from test_accounts_screen import AccountServe
 from test_device_login_pane import _use_list_stub
 from test_login_keys_at_once import _held_until_typed, _keys, _tab, _typed_at_once
-from textual.widgets import Input, RadioButton
+from test_target_form import (
+    back_on,
+    last_body,
+    open_editor,
+    open_targets,
+    posted,
+    seed_shared,
+    serve_one_vendor,
+    vendor_ready,
+)
+from textual import events
+from textual.widgets import Button, Input, RadioButton
+from tsb_contract_client import Client
 from workspace_support import fixture_login
 
 from tsb_tui.app import TsbTuiApp
+from tsb_tui.screens import credentials
 from tsb_tui.screens.accounts import AccountFormScreen
 from tsb_tui.screens.credentials import KeyField, SaveLoginScreen
 from tsb_tui.screens.new_session import NewSessionScreen
@@ -179,3 +193,132 @@ def test_the_go_to_fields_typed_at_once_each_hold_their_own(serve, monkeypatch, 
         await _fill_through_tab(app, pilot, monkeypatch, wait_until, app.screen.query_one("#goto-time", Input))
 
     _logged_in(serve, body)
+
+
+
+# -- a submit that comes before a field has handled its keys: the three forms where a wrong read is silent --
+
+
+def _hold_keys_until(monkeypatch, field_id: str, form_class, submit: str) -> None:
+    """The field `field_id` holds the keys handed to it until the form's `submit` method starts: a submit that comes
+    right after the last key, before the field has handled it, every run. A submit that read at once would read the
+    field as it was."""
+    gate = asyncio.Event()
+    dispatch = Input._dispatch_message
+
+    async def held(self, message) -> None:
+        if isinstance(message, events.Key) and self.id == field_id:
+            await gate.wait()
+        await dispatch(self, message)
+
+    monkeypatch.setattr(Input, "_dispatch_message", held)
+    real = getattr(form_class, submit)
+
+    async def submitting(self, *args, **kwargs):
+        gate.set()
+        return await real(self, *args, **kwargs)
+
+    monkeypatch.setattr(form_class, submit, submitting)
+
+
+async def _append(app, pilot, wait_until, field: Input, before: str, typed: str) -> None:
+    """The field holds `before` with the cursor at its end, focused, then `typed` is typed on after it."""
+    field.focus()
+    await wait_until(pilot, lambda: app.focused is field, f"{field.id} focused")
+    field.value = before
+    field.cursor_position = len(before)
+    await pilot.pause()
+    for char in typed:
+        app.post_message(events.Key(char, char))
+
+
+def test_the_target_form_tab_and_enter_typed_with_the_pattern_save_the_typed_pattern(serve, wait_until, monkeypatch):
+    """The pattern edited to `^lab#$`, then Tab to Save and Enter, in one burst with the field late: the write carries
+    `^lab#$`. With Tab moving the focus at once, Enter reached Save before the field had the text, and the write
+    read `old#`, the pattern the form opened with, and sent no change (issue 197, item 1)."""
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        server, url = serve()
+        seed_shared(url, "t", vendor="fixture-vendor", prompt_pattern="old#")
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, view = await open_targets(app, pilot, wait_until)
+            form = await open_editor(app, pilot, wait_until, view, "t")
+            await vendor_ready(form, pilot, wait_until)
+            field = form.query_one("#target-prompt-pattern", Input)
+            field.focus()
+            await wait_until(pilot, lambda: form.focused is field, "the pattern field focused")
+            chain = form.focus_chain
+            tabs = chain.index(form.query_one("#target-save", Button)) - chain.index(field)
+            _hold_keys_until(monkeypatch, "target-prompt-pattern", TargetFormScreen, "save")
+            for key in [*_keys("^lab#$"), *[_tab() for _ in range(tabs)], events.Key("enter", "\r")]:
+                app.post_message(key)
+            await back_on(app, pilot, wait_until, screen, form, "the save from Tab and Enter")
+            body = last_body(server, "PUT", "/targets/t")
+            assert body.get("prompt_pattern") == "^lab#$", f"the write sent {body}"
+            assert len(posted(server, "PUT", "/targets/t")) == 1
+
+    asyncio.run(check())
+
+
+def test_save_login_saves_the_password_as_typed_when_save_comes_before_the_field_has_it(serve, wait_until,
+                                                                                         monkeypatch) -> None:
+    """The password typed on after `pass`, and Save pressed before the field has the rest: the login saved carries
+    `password`. Read at once, it carried `pass`."""
+    sent: list[dict] = []
+
+    def recording(app, targets, username, **kwargs):
+        sent.append({"targets": targets, "username": username, "password": kwargs.get("password")})
+
+        async def saving():
+            await asyncio.Event().wait()  # what is saved is what was handed here; the rest is not this test's
+
+        return saving()
+
+    monkeypatch.setattr(credentials, "save_login", recording)
+
+    async def body(app, pilot, _workspace) -> None:
+        app.push_screen(SaveLoginScreen(["normal"]))
+        await wait_until(pilot, lambda: isinstance(app.screen, SaveLoginScreen) and bool(app.screen.query("#save-send")),
+                         "the save login form")
+        form = app.screen
+        form.query_one("#save-username", Input).value = "oper"
+        form.query_one("#save-reference", Input).value = "mine"
+        _hold_keys_until(monkeypatch, "save-password", SaveLoginScreen, "_save")
+        await _append(app, pilot, wait_until, form.query_one("#save-password", Input), "pass", "word")
+        form.query_one("#save-send", Button).press()
+        await wait_until(pilot, lambda: bool(sent), "the login handed to save")
+        assert sent == [{"targets": ["normal"], "username": "oper", "password": "password"}], sent
+
+    _logged_in(serve, body)
+
+
+def test_the_account_form_creates_the_account_with_the_password_as_typed_when_confirm_comes_first(serve, wait_until,
+                                                                                                   monkeypatch) -> None:
+    """The new account's password typed on after `correct-horse-battery-`, and Confirm pressed before the field has the
+    rest: the account is created with `correct-horse-battery-staple`, and logs in with it. Read at once, it was
+    created with the first part alone, long enough for the core to take."""
+
+    async def check() -> None:
+        _server, url = serve(AccountServe())
+        app = TsbTuiApp(url)
+        async with app.run_test(size=SIZE) as pilot:
+            await fixture_login(app, pilot)
+            app.push_screen(AccountFormScreen("new", ""))
+            await wait_until(pilot, lambda: isinstance(app.screen, AccountFormScreen)
+                             and bool(app.screen.query("#account-confirm")), "the new account form")
+            form = app.screen
+            form.query_one("#account-username", Input).value = "typed-late"
+            _hold_keys_until(monkeypatch, "account-password", AccountFormScreen, "submit")
+            await _append(app, pilot, wait_until, form.query_one("#account-password", Input), "correct-horse-battery-",
+                          "staple")
+            form.query_one("#account-confirm", Button).press()
+            try:
+                await wait_until(pilot, lambda: app.screen is not form, "the account created and the form closed")
+            except AssertionError:
+                raise AssertionError(f"the form stayed open: {form.query_one('#account-form-status').render()!r}, "
+                                     f"busy={form.busy}") from None
+        Client(url).login("typed-late", "correct-horse-battery-staple")  # raises unless created with all of it
+
+    asyncio.run(check())

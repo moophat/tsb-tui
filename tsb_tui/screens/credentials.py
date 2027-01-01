@@ -52,6 +52,7 @@ from ..vault_flow import (
     save_login,
     with_unlock,
 )
+from .field_keys import STILL_BUSY, keys_handled
 from .tab_keys import TAB_AT_ONCE
 
 KEY_MAX_BYTES = 16 * 1024      # OPEN-12.2 (b): the largest key file read; also the core's bound on a secret
@@ -412,6 +413,9 @@ class SaveLoginScreen(Screen):
     async def _save(self) -> None:
         if self._stored:
             self._say("This login is already stored; map it or delete it from the credentials list.")
+            return
+        if not await keys_handled([*self.query(Input), *self.query(KeyField)]):
+            self._say(STILL_BUSY)  # nothing read, nothing saved
             return
         targets = self.query_one("#save-targets", Input).value.replace(",", " ").split()
         username = self.query_one("#save-username", Input).value

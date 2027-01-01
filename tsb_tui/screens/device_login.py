@@ -20,6 +20,7 @@ from tsb_contract_client import ApiError, AsyncDeviceLogin, AttachRefused
 from .. import vault_flow
 from .._transport import ConnectionClosed, HandshakeError, HttpError, ProtocolError
 from .attach_confirm import AttachConfirmScreen
+from .field_keys import STILL_BUSY, keys_handled
 from .tab_keys import TAB_AT_ONCE
 
 LOG = logging.getLogger("tsb_tui.device_login")
@@ -179,6 +180,9 @@ class DeviceLoginPane(VerticalScroll):
         if self.app.screen_lock.locked or not self._live() or self._login_task is not None:
             return
         if self.recording_login and not self.acknowledged:
+            return
+        if not await keys_handled(self.query(Input)):
+            self.status(STILL_BUSY)  # nothing read, nothing sent
             return
         user = self.query_one("#device-user", Input).value
         if not 1 <= len(user) <= 256:
@@ -392,6 +396,9 @@ class DeviceLoginPane(VerticalScroll):
                 or self.ended or self.connected):
             return
         if answers is None:
+            if not await keys_handled(self.query(Input)):
+                self.status(STILL_BUSY)  # nothing read, nothing sent
+                return
             answers = [box.value for box in self.query(".device-answer")]
         for box in self.query(".device-answer"):
             box.value = ""

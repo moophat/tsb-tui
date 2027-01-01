@@ -19,6 +19,9 @@ from collections.abc import Iterable
 
 from textual.widget import Widget
 
+STILL_BUSY = "The form is still busy; try again."
+"""What a form says, in its own error or status line, when its submit's wait ran out and nothing was read or sent."""
+
 KEYS_HANDLED_WITHIN_S = 10.0
 """How long a submit waits for its fields. Past it the submit reads nothing (its caller says the form is still busy)."""
 
