@@ -1866,9 +1866,12 @@ def test_a_save_whose_wait_for_the_fields_runs_out_reads_nothing_and_sends_nothi
     """The pattern field takes the wait's callback and never runs it (torn down after taking it, or its loop ended):
     the wait runs out at its bound, the save reads nothing and sends nothing, and the form says it is still busy. Save
     pressed again, with the field running again, sends the pattern. The form dismissed, or the app exiting, while the
-    save waits: nothing hangs and nothing is sent. Each check is bounded well under the run's own limit."""
+    save waits with the callback taken: the pending save is cancelled, long before its bound, and nothing is sent.
+    Each check is bounded well under the run's own limit."""
     serve_one_vendor(monkeypatch)
-    monkeypatch.setattr(field_keys, "KEYS_HANDLED_WITHIN_S", 0.3)
+    # Save again: the bound runs out. Dismissed or exiting: a bound far past the check, so only the cancel can end it.
+    bound = 0.3 if then == "save_again" else 20.0
+    monkeypatch.setattr(field_keys, "KEYS_HANDLED_WITHIN_S", bound)
 
     async def check():
         server, url = serve()
@@ -1881,11 +1884,13 @@ def test_a_save_whose_wait_for_the_fields_runs_out_reads_nothing_and_sends_nothi
             field = form.query_one("#target-prompt-pattern", Input)
             field.value = "^lab#$"
             real_call_later = field.call_later
+            taken: list[object] = []
 
             def takes_and_drops_the_wait(callback, *args, **kwargs) -> bool:
                 """The wait's callback (an event's `set`) is taken and never queued; any other, the pilot's own,
                 runs as ever."""
                 if isinstance(getattr(callback, "__self__", None), asyncio.Event):
+                    taken.append(callback)
                     return True
                 return real_call_later(callback, *args, **kwargs)
 
@@ -1899,12 +1904,22 @@ def test_a_save_whose_wait_for_the_fields_runs_out_reads_nothing_and_sends_nothi
                 del field.call_later
                 await press_save(app, pilot, wait_until, screen, form, "Save pressed again")
                 assert last_body(server, "PUT", f"/targets/{target}")["prompt_pattern"] == "^lab#$"
-            elif then == "form_dismissed":
-                form.dismiss(None)
-                await wait_until(pilot, lambda: app.screen is screen, "the form dismissed")
-                await wait_for_target_workers(app, pilot, "the save after the form was dismissed")
-                assert not posted(server, "PUT", f"/targets/{target}"), "a save that ran out sent a write"
             else:
-                app.exit()
-        assert not posted(server, "PUT", f"/targets/{target}") or then == "save_again"
+                await wait_until(pilot, lambda: bool(taken) and form.busy,
+                                 "the save waiting in keys_handled, the field holding its callback")
+                saves = [worker for worker in app.workers if worker.node is form and not worker.is_finished]
+                assert saves, "no save in flight"
+                stopped = asyncio.get_running_loop().time()
+                if then == "form_dismissed":
+                    form.dismiss(None)
+                    await wait_until(pilot, lambda: app.screen is screen, "the form dismissed")
+                    await wait_until(pilot, lambda: all(worker.is_finished for worker in saves), "the pending save ended")
+                    assert asyncio.get_running_loop().time() - stopped < bound / 2, "the save ended only at its bound"
+                    assert not posted(server, "PUT", f"/targets/{target}"), "a save dismissed while it waited sent a write"
+                else:
+                    app.exit()
+        if then == "app_exits":
+            assert asyncio.get_running_loop().time() - stopped < bound / 2, "the app exited only at the save's bound"
+            assert all(worker.is_finished for worker in saves), "the pending save outlived the app"
+            assert not posted(server, "PUT", f"/targets/{target}"), "a save pending at exit sent a write"
     asyncio.run(asyncio.wait_for(check(), 45.0))
