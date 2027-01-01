@@ -6,6 +6,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from textual import events
 from textual.widgets import Button, Input, RadioButton, Select, Static
 from tsb_contract_client import ApiError, Client
 from tsbc import _serve
@@ -1802,4 +1803,58 @@ def test_enter_in_the_last_field_presses_save(serve, wait_until, monkeypatch):
             await pilot.press("enter")  # a shared target's pattern is the last field before the buttons
             await back_on(app, pilot, wait_until, screen, form, "enter in the last field")
             assert last_body(server, "PUT", "/targets/t")["prompt_pattern"] == "^lab#$"
+    asyncio.run(check())
+
+
+def _hold_the_pattern_until_save(monkeypatch) -> None:
+    """The pattern field holds the keys handed to it until the form's save starts: a Save that comes right after the
+    last key, before the field has handled it, every run (keys read together; a Save from a Tab and Enter typed with
+    them). Whatever the save reads before the field has handled them is the field as it was."""
+    gate = asyncio.Event()
+    dispatch = Input._dispatch_message
+
+    async def held(self, message) -> None:
+        if isinstance(message, events.Key) and self.id == "target-prompt-pattern":
+            await gate.wait()
+        await dispatch(self, message)
+
+    monkeypatch.setattr(Input, "_dispatch_message", held)
+    save = TargetFormScreen.save
+
+    async def saving(self) -> dict:
+        gate.set()
+        return await save(self)
+
+    monkeypatch.setattr(TargetFormScreen, "save", saving)
+
+
+@pytest.mark.parametrize("kind", ["shared", "own"])
+def test_a_save_right_after_the_pattern_is_typed_sends_the_typed_pattern(serve, wait_until, monkeypatch, kind):
+    """The pattern edited to `^lab#$` and Save pressed right after the last key, before the field has handled the
+    keys: the write carries `^lab#$`. It read the field as it was, `old#`, the pattern the form opened with, so the
+    write sent no `prompt_pattern` and the form closed as if saved (issue 197, item 1)."""
+    serve_one_vendor(monkeypatch)
+
+    async def check():
+        server, url = serve()
+        if kind == "shared":
+            target = seed_shared(url, "t", vendor="fixture-vendor", prompt_pattern="old#")["id"]
+        else:
+            target = seed_target(url, _serve.USER, {"type": "ssh", "host": "mine.example", "share": [_serve.USER],
+                                                    "prompt_pattern": "old#"})["id"]
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen, view = await open_targets(app, pilot, wait_until)
+            form = await open_editor(app, pilot, wait_until, view, target)
+            await vendor_ready(form, pilot, wait_until)
+            field = form.query_one("#target-prompt-pattern", Input)
+            field.focus()
+            await wait_until(pilot, lambda: form.focused is field, "the pattern field focused")
+            _hold_the_pattern_until_save(monkeypatch)
+            for char in "^lab#$":  # the field selects `old#` as it takes the focus: typing replaces it
+                app.post_message(events.Key(char, char))
+            form.query_one("#target-save", Button).press()
+            await back_on(app, pilot, wait_until, screen, form, "the save right after the typing")
+            body = last_body(server, "PUT", f"/targets/{target}")
+            assert body.get("prompt_pattern") == "^lab#$", f"the write sent {body}"
     asyncio.run(check())
