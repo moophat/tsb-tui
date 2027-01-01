@@ -3,7 +3,10 @@ cookie held in the client's memory only, nothing written to disk."""
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Vertical
 from textual.css.query import NoMatches
 from textual.screen import Screen
@@ -16,6 +19,14 @@ from ..file_login import login_from_file
 
 class LoginScreen(Screen):
     """The one screen that does not yet have a logged-in client behind it."""
+
+    # Tab and Shift+Tab move the focus as the app reads them. The screen's own, not priority, moved it only once the
+    # key had gone through the focused field, and the app had by then handed the keys typed after it to that same
+    # field: typed at once, the password went into the username field (tsb-tui #218).
+    BINDINGS: ClassVar[list[Binding]] = [
+        Binding("tab", "app.focus_next", "Focus Next", show=False, priority=True),
+        Binding("shift+tab", "app.focus_previous", "Focus Previous", show=False, priority=True),
+    ]
 
     _login_in_flight = False
 
