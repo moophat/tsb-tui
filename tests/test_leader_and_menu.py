@@ -16,15 +16,17 @@ import asyncio
 import pytest
 from input_server import InputRecordingApp, attached, flushed
 from stub_server import create_owner_session
+from textual import events
 from textual.command import CommandList, CommandPalette, SearchIcon
 from textual.content import Content
 from textual.css.query import NoMatches
-from textual.widgets import OptionList
+from textual.widgets import Input, OptionList
 from tsbc import _serve
-from workspace_support import rail_row
+from workspace_support import fixture_login, rail_row
 
-from tsb_tui.app import MenuProvider, TsbTuiApp
+from tsb_tui.app import MenuPalette, MenuProvider, TsbTuiApp
 from tsb_tui.model import actions as A
+from tsb_tui.screens.login import LoginScreen
 from tsb_tui.screens.size_dialog import SizeDialog
 from tsb_tui.screens.terminal import TerminalScreen
 from tsb_tui.screens.whos_here import WhosHereScreen
@@ -531,3 +533,85 @@ def test_every_menu_action_is_reachable_by_a_click_alone(
             assert serve_app.received(client_id) == [], "a click reached the session"
 
     asyncio.run(_check())
+
+
+# -- Enter right after the text: it runs what the text finds --
+
+
+def _typed_at_once(app: TsbTuiApp, text: str) -> None:
+    """`text` then Enter as one read of the terminal delivers them (a paste, or a script's `send-keys`): every key
+    posted at once, none awaited. Pilot's `press` waits for the app to go idle after each key, so the Menu's search
+    has always answered before the Enter, and the race never shows."""
+    for char in text:
+        app.post_message(events.Key("space" if char == " " else char, char))
+    app.post_message(events.Key("enter", "\r"))
+
+
+def _hold_the_menu_search(monkeypatch, *, first_list_too: bool) -> None:
+    """A slow search, as on a cold first run: the Menu's search (with `first_list_too`, its first, unfiltered list too)
+    answers nothing until the Menu takes the Enter. It is released as the Menu takes it, before it acts on it, so the
+    Menu decides what Enter runs with the search not yet answered, every run."""
+    gate = asyncio.Event()
+    for name in ("search", "discover") if first_list_too else ("search",):
+        real = getattr(MenuProvider, name)
+
+        def held(real=real):
+            async def method(self, *args):
+                await gate.wait()
+                async for hit in real(self, *args):
+                    yield hit
+
+            return method
+
+        monkeypatch.setattr(MenuProvider, name, held())
+    dispatch = MenuPalette._dispatch_message
+
+    async def releasing(self, message) -> None:
+        if isinstance(message, Input.Submitted):
+            gate.set()
+        await dispatch(self, message)
+
+    monkeypatch.setattr(MenuPalette, "_dispatch_message", releasing)
+
+
+async def _sign_out_typed_at_once(serve, monkeypatch, wait_until, size, *, first_list_too: bool) -> None:
+    ran: list[str] = []
+    run_action_id = TerminalScreen.run_action_id
+
+    async def recorded(self, action_id, *args, **kwargs):
+        ran.append(action_id)
+        return await run_action_id(self, action_id, *args, **kwargs)
+
+    monkeypatch.setattr(TerminalScreen, "run_action_id", recorded)
+    _serve_app, url = serve()
+    app = TsbTuiApp(url)
+    async with app.run_test(size=size) as pilot:
+        await fixture_login(app, pilot)
+        _hold_the_menu_search(monkeypatch, first_list_too=first_list_too)
+        await pilot.press("f1")
+        await wait_until(pilot, lambda: isinstance(app.screen, MenuPalette), "the Menu")
+        if not first_list_too:
+            await wait_until(pilot, lambda: len(_menu_texts(app.screen)) > 1, "the Menu's unfiltered list")
+        _typed_at_once(app, "Sign out")
+        await wait_until(pilot, lambda: ran, "Enter to run an action")  # the Menu closes just before it runs it
+        assert ran == ["sign_out"], f"Enter ran {ran}, not Sign out"
+        await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen), "Login after Sign out")
+
+
+@pytest.mark.parametrize("size", [(80, 24), (160, 45)])
+def test_enter_right_after_the_text_runs_it_before_the_menu_has_listed_anything(
+        serve, monkeypatch, wait_until, size) -> None:
+    """tsb-tui #191, as staging showed it at 80x24 on a day's first run: F1, then `Sign out` and Enter at once, with
+    the Menu's first list and its search both unanswered. Enter ran nothing, and the Menu stayed open on its one row,
+    Sign out. Enter runs what the text finds once its search answers, at any size."""
+    _env(monkeypatch)
+    asyncio.run(_sign_out_typed_at_once(serve, monkeypatch, wait_until, size, first_list_too=True))
+
+
+@pytest.mark.parametrize("size", [(80, 24), (160, 45)])
+def test_enter_right_after_the_text_never_runs_a_row_from_the_list_before_it(
+        serve, monkeypatch, wait_until, size) -> None:
+    """With the Menu's unfiltered list up and the search for the text not yet answered, Enter ran that list's top row
+    (Auto size), not Sign out. Enter runs the row the text finds."""
+    _env(monkeypatch)
+    asyncio.run(_sign_out_typed_at_once(serve, monkeypatch, wait_until, size, first_list_too=False))
