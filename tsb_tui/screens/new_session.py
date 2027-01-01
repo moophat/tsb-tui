@@ -163,6 +163,9 @@ def create_size(app: Any) -> tuple[int, int]:
     return app.workspace().fit_size()
 
 
+SNAPSHOT_CHOICES = "#conn-reuse, #conn-new, #login-remember"  # the choices an action reads, in its snapshot
+
+
 class NewSessionScreen(Screen):
     DEFAULT_CSS = """
     NewSessionScreen #new-session-panel { height: auto; max-height: 100%; }
@@ -242,7 +245,8 @@ class NewSessionScreen(Screen):
         self._filter_applied: str | None = None  # the filter value last applied; None until the first
         self._actions: asyncio.Queue = asyncio.Queue()  # the actions, in the order they came (`_settled`)
         self._snap: dict[str, Any] | None = None  # while an action runs: the fields as they stood when it came
-        self._actions_ended = False  # the runner has ended (New session closed): `_settled` queues nothing more
+        self._actions_ended = False
+        self._filter_cleared_from: str | None = None  # the text an Esc cleared, until typing replaces it  # the runner has ended (New session closed): `_settled` queues nothing more
         self._sel = 0
         self._sel_id = self._initial_target or None
         self._ask: list[tuple[str, str]] = []
@@ -614,7 +618,7 @@ class NewSessionScreen(Screen):
         screen's one queue: a later one never overtakes an earlier one."""
         if self._actions_ended:
             return  # New session has closed: nothing it would do can run, and no snapshot is taken for it
-        self._actions.put_nowait((act, settled_values(self.query(Input))))
+        self._actions.put_nowait((act, settled_values([*self.query(Input), *self.query(SNAPSHOT_CHOICES)])))
 
     async def _run_actions(self) -> None:
         """The one queue's runner: each action with the fields as they stood when it came, the filter's text among
@@ -625,6 +629,7 @@ class NewSessionScreen(Screen):
             while True:
                 act, snapshot = await self._actions.get()
                 values = await snapshot
+                snapshot = None
                 if self not in self.app.screen_stack:
                     return  # New session has closed (an action closed it, or the app is ending): nothing after it runs
                 try:
@@ -633,13 +638,19 @@ class NewSessionScreen(Screen):
                         continue
                     self._snap = {field.id: value for field, value in values.items() if field.id}
                     text = self._snap.get("new-session-filter", self._filter_applied)
+                    if self._filter_cleared_from is not None:
+                        if text == self._filter_cleared_from:
+                            text = ""  # taken before an earlier Esc's clear ran, with no typing since: the clear stands
+                        else:
+                            self._filter_cleared_from = None
                     if text != self._filter_applied:
                         self._apply_filter(text)
                     act()
                 except NoMatches:
                     return  # its widgets are gone: New session is being torn down, as the app ends
                 finally:
-                    self._snap = None
+                    # Nothing of the action's snapshot outlives it: a typed password is not kept between actions.
+                    self._snap = values = act = None
         finally:
             self._actions_ended = True
             while not self._actions.empty():  # whatever ended the runner, what is still queued is dropped unread
@@ -647,6 +658,14 @@ class NewSessionScreen(Screen):
 
     def _filter_changed(self) -> None:
         """A filter key, as an action: the runner has applied the filter's text as the key left it, before this."""
+
+    def _choice(self, widget_id: str) -> bool:
+        """A choice (the connection radio, Remember): for the action running, as it stood when the action came, so a
+        mode later typing implies (the radio switched to New once a login is typed) applies only to actions queued after
+        that typing; otherwise as it is now."""
+        if self._snap is not None and widget_id in self._snap:
+            return bool(self._snap[widget_id])
+        return bool(self.query_one(f"#{widget_id}").value)
 
     def _value(self, field_id: str) -> str:
         """A field's text: for the action running, as it stood when the action came; otherwise as it is now."""
@@ -686,7 +705,11 @@ class NewSessionScreen(Screen):
             self._paint_rows()
             return
         if self._filter_text:
+            # The clear is ordered filter state: an Esc queued behind this one sees the filter empty and closes, though
+            # its snapshot, taken before this ran, still held the text.
+            self._filter_cleared_from = self._filter_text
             self.query_one("#new-session-filter", Input).value = ""
+            self._apply_filter("")
             return
         self.app.pop_screen()
 
@@ -1019,7 +1042,7 @@ class NewSessionScreen(Screen):
             connection = connection_mode
             connection_id = reuse_connection if connection_mode == "reuse" else None
         else:
-            connection = "reuse" if self.query_one("#conn-reuse", RadioButton).value else "new"
+            connection = "reuse" if self._choice("conn-reuse") else "new"
             connection_id = self._value("connection-id").strip() or None
         if self._is_telnet(target_id):
             connection, connection_id = "new", None  # a telnet connection carries one session (DEFAULT 22)
@@ -1038,7 +1061,7 @@ class NewSessionScreen(Screen):
         cols, rows = self._create_size()
         self._creating = True  # a create is in flight; the guard refuses a second press until it resolves
         self._last_create = (target_id, connection, connection_id, credential) if login is None else None
-        remember = self.query_one("#login-remember", Checkbox).value
+        remember = self._choice("login-remember")
         self.app.call_api(
             self.app.client.create_session, target_id, connection, TERM, cols, rows, connection_id, login, credential,
             on_done=lambda created: self._on_create_done(created, login if remember else None),

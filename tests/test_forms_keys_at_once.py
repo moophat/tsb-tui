@@ -34,7 +34,7 @@ from test_target_form import (
     vendor_ready,
 )
 from textual import events
-from textual.widgets import Button, Input, RadioButton
+from textual.widgets import Button, Checkbox, Input, RadioButton
 from tsb_contract_client import Client
 from workspace_support import fixture_login, open_new_session
 
@@ -42,12 +42,14 @@ from tsb_tui.app import TsbTuiApp
 from tsb_tui.screens import (
     credentials,
     device_login,
+    field_keys,
     replay_view,
     target_import,
     vault_prompts,
 )
 from tsb_tui.screens.accounts import AccountFormScreen
 from tsb_tui.screens.credentials import KeyField, SaveLoginScreen
+from tsb_tui.screens.field_keys import STILL_BUSY
 from tsb_tui.screens.new_session import HALF_LOGIN, NEW_CONNECTION, NewSessionScreen
 from tsb_tui.screens.replay_view import GoToDialog
 from tsb_tui.screens.target_form import TargetFormScreen
@@ -515,12 +517,14 @@ def test_esc_after_a_filter_typed_clears_it_and_keeps_new_session_open(serve, wa
             dialog = app.screen
             box = dialog.query_one("#new-session-filter", Input)
             await _append(app, pilot, wait_until, box, "", "")
+            cancelled = _record_runs(monkeypatch, NewSessionScreen, "_cancel")
             _hold_keys_until(monkeypatch, "new-session-filter", NewSessionScreen, "action_cancel")
             _type_into(box, "norm")
             await _run(dialog.action_cancel)
-            await wait_until(pilot, lambda: box.value == "" and dialog._filter_text == "" or app.screen is not dialog,
-                             "Esc handled")
+            await wait_until(pilot, lambda: bool(cancelled), "the queued Esc to run")  # not only queued
+            await pilot.pause()
             assert app.screen is dialog, "Esc closed New session with a filter typed"
+            assert box.value == "" and dialog._filter_text == "", "Esc did not clear the filter"
 
     asyncio.run(check())
 
@@ -952,5 +956,185 @@ def test_the_device_login_pane_frees_itself_on_an_error(wait_until, monkeypatch,
             with pytest.raises(RuntimeError):
                 await pane.submit_user()
             assert pane._pending is False, "the pane stayed pending after an error"
+
+    asyncio.run(check())
+
+
+# -- New session's queue: choices at the press, nothing kept, the bound from the queueing, Esc's clear in order --
+
+
+def _record_runs(monkeypatch, cls, name: str) -> list:
+    """Filled each time `cls.name` has run to its end."""
+    ran: list = []
+    real = getattr(cls, name)
+
+    def recorded(self, *args, **kwargs):
+        result = real(self, *args, **kwargs)
+        ran.append(True)
+        return result
+
+    monkeypatch.setattr(cls, name, recorded)
+    return ran
+
+
+async def _queue_behind_a_held_filter(monkeypatch, dialog) -> asyncio.Event:
+    """The filter holds `normal` typed into it (it still finds the prefilled target), so the actions queued next wait
+    for it; set the event returned to let it go."""
+    gate = _held(monkeypatch, "new-session-filter")
+    _type_into(dialog.query_one("#new-session-filter", Input), "normal")
+    return gate
+
+
+def _create_pressed(dialog) -> None:
+    dialog.on_button_pressed(Button.Pressed(dialog.query_one("#create-button", Button)))
+
+
+def test_a_create_queued_on_reuse_reuses_though_a_login_typed_after_it_switches_the_radio(serve, wait_until,
+                                                                                          monkeypatch) -> None:
+    """Reuse chosen and no login, Create queued, then a login typed, which switches the radio to New: the create
+    reuses, as chosen when it came. Read live, the radio said New, and the create opened a new connection."""
+
+    async def check() -> None:
+        serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            dialog = await _open_dialog(app, pilot, wait_until, target="normal", target_type="ssh")
+            dialog.query_one("#conn-new", RadioButton).value = False
+            dialog.query_one("#conn-reuse", RadioButton).value = True
+            await pilot.pause()
+            gate = await _queue_behind_a_held_filter(monkeypatch, dialog)
+            try:
+                _create_pressed(dialog)
+                _type_into(dialog.query_one("#login-user", Input), "oper")
+                _type_into(dialog.query_one("#login-password", Input), "secret")
+                await _until(lambda: dialog.query_one("#conn-new", RadioButton).value, "the radio switched to New")
+            finally:
+                gate.set()
+            await wait_until(pilot, lambda: bool(_creates(serve_app)), "the create")
+            body = _creates(serve_app)[-1]
+            assert body["connection"] == "reuse" and "login" not in body, body
+
+    asyncio.run(check())
+
+
+def test_remember_ticked_after_create_changes_nothing_for_it(serve, wait_until, monkeypatch) -> None:
+    """The login typed, Create queued, then Remember ticked: the create does not remember the login. Read live, the
+    later tick made it remember."""
+    remembered: list = []
+    done = NewSessionScreen._on_create_done
+
+    def recording(self, created, login=None):
+        remembered.append(login)
+        return done(self, created, login)
+
+    monkeypatch.setattr(NewSessionScreen, "_on_create_done", recording)
+
+    async def check() -> None:
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            dialog = await _open_dialog(app, pilot, wait_until, target="normal", target_type="ssh")
+            dialog.query_one("#login-user", Input).value = "oper"
+            dialog.query_one("#login-password", Input).value = "secret"
+            await pilot.pause()
+            gate = await _queue_behind_a_held_filter(monkeypatch, dialog)
+            try:
+                _create_pressed(dialog)
+                await asyncio.sleep(0)
+                dialog.query_one("#login-remember", Checkbox).value = True  # after the press
+            finally:
+                gate.set()
+            await wait_until(pilot, lambda: bool(remembered), "the create answered")
+            assert remembered == [None], "a Remember ticked after Create was taken for it"
+
+    asyncio.run(check())
+
+
+def test_the_runner_keeps_no_snapshot_once_its_action_is_done(serve, wait_until) -> None:
+    """A password typed, then an action: once it is done the runner holds nothing of the fields as they stood, the
+    password among them, until the next action."""
+
+    async def check() -> None:
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            dialog = await _open_dialog(app, pilot, wait_until, target="normal", target_type="ssh")
+            dialog.query_one("#login-password", Input).value = "a-secret-typed"
+            await pilot.pause()
+            moved: list = []
+            row_down = dialog._row_down
+            dialog._row_down = lambda: (row_down(), moved.append(True))
+            dialog.action_row_down()
+            await wait_until(pilot, lambda: bool(moved), "the action done")
+            await pilot.pause()
+            runner = next(worker for worker in app.workers if worker.group == "new-session-actions")
+            held = _frame_locals(runner, "_run_actions")
+            assert dialog._snap is None
+            assert "a-secret-typed" not in repr(held), f"the runner still holds the snapshot: {held}"
+
+    asyncio.run(check())
+
+
+def _frame_locals(worker, function: str) -> dict:
+    """The locals of `function`'s frame in the worker's coroutine chain."""
+    coro = worker._task.get_coro()
+    while coro is not None:
+        frame = getattr(coro, "cr_frame", None)
+        if frame is not None and frame.f_code.co_name == function:
+            return dict(frame.f_locals)
+        coro = getattr(coro, "cr_await", None)
+    raise AssertionError(f"no {function} frame in the worker")
+
+
+def test_actions_queued_behind_a_late_field_read_nothing_past_the_bound_from_their_queueing(serve, wait_until,
+                                                                                            monkeypatch) -> None:
+    """Down and Create queued behind a held field, which resumes after the bound: neither acts and nothing is sent,
+    each past its bound counted from when it was queued. Counted from the await, Create behind the timed-out Down got
+    a bound of its own, and sent once the field resumed."""
+    monkeypatch.setattr(field_keys, "KEYS_HANDLED_WITHIN_S", 0.5)
+
+    async def check() -> None:
+        serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            dialog = await _open_dialog(app, pilot, wait_until, target="normal", target_type="ssh")
+            gate = await _queue_behind_a_held_filter(monkeypatch, dialog)
+            try:
+                dialog.action_row_down()
+                _create_pressed(dialog)
+                await asyncio.sleep(0.75)  # past both bounds from the queueing, inside the second counted from its await
+            finally:
+                gate.set()
+            await _until(lambda: dialog._actions.empty(), "the queue worked through")
+            await pilot.pause()
+            await asyncio.sleep(0.3)
+            assert not _creates(serve_app), "a Create past its bound sent"
+            assert STILL_BUSY in str(dialog.query_one("#new-session-error").render())
+
+    asyncio.run(check())
+
+
+def test_a_second_queued_esc_closes_new_session(serve, wait_until, monkeypatch) -> None:
+    """A filter typed, then Esc twice, both queued: the first clears the filter, the second closes New session. The
+    second saw the text its snapshot held and cleared it again."""
+
+    async def check() -> None:
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await fixture_login(app, pilot)
+            workspace = app.screen
+            await open_new_session(app, pilot, wait_until)
+            dialog = app.screen
+            await _append(app, pilot, wait_until, dialog.query_one("#new-session-filter", Input), "xq", "")
+            await wait_until(pilot, lambda: dialog._filter_text == "xq", "the filter at xq")
+            gate = _held(monkeypatch, "login-user")
+            try:
+                _type_into(dialog.query_one("#login-user", Input), "o")  # held: both Esc wait for it
+                dialog.action_cancel()
+                dialog.action_cancel()
+            finally:
+                gate.set()
+            await wait_until(pilot, lambda: app.screen is workspace, "the second Esc to close New session")
 
     asyncio.run(check())

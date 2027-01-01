@@ -30,12 +30,13 @@ KEYS_HANDLED_WITHIN_S = 10.0
 def settled_values(fields: Iterable[Widget]) -> Awaitable[dict[Widget, Any] | None]:
     """Each field's value as it stood once it had handled the keys handed to it before this call, read in that
     field's own callback, so a key handed to it after this call is not in it. The callbacks are queued now, at the
-    call; await the result for the values, or None if a field did not get there within `KEYS_HANDLED_WITHIN_S` (the
-    caller then reads nothing and sends nothing). A field that runs no callbacks takes no keys either, and is read as
+    call; await the result for the values, or None if a field did not get there within `KEYS_HANDLED_WITHIN_S` of the
+    call, however late it is awaited (the caller then reads nothing and sends nothing). A field that runs no callbacks takes no keys either, and is read as
     it is: in Textual 8.2.8 one whose pump is not running (`is_running`, true only while its `_process_messages`
     runs), or is closing or closed (`_closing`, set by `_close_messages`; `_closed`, set once its queue is done)."""
     values: dict[Widget, Any] = {}
     taken = []
+    deadline = asyncio.get_running_loop().time() + KEYS_HANDLED_WITHIN_S  # from the call, not from the await
     for field in fields:
         if _runs_no_callbacks(field):
             values[field] = getattr(field, "value", None)
@@ -52,9 +53,13 @@ def settled_values(fields: Iterable[Widget]) -> Awaitable[dict[Widget, Any] | No
             values[field] = getattr(field, "value", None)
 
     async def settled() -> dict[Widget, Any] | None:
-        if taken:
+        waiting = [done for done in taken if not done.is_set()]
+        if waiting:
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                return None  # awaited after its bound had run out (behind other work): nothing is read
             try:
-                await asyncio.wait_for(asyncio.gather(*(done.wait() for done in taken)), KEYS_HANDLED_WITHIN_S)
+                await asyncio.wait_for(asyncio.gather(*(done.wait() for done in waiting)), remaining)
             except TimeoutError:
                 return None
         return values
