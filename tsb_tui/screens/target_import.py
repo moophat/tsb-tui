@@ -36,6 +36,7 @@ from tsb_contract_client import ApiError
 from .. import saved_theme, vault_flow
 from .._transport import HttpError
 from ..model.targets import as_text
+from .tab_keys import TAB_AT_ONCE
 from .target_form import KIND_OWN, KIND_SHARED, kind_text
 
 FORMAT_NAMES = {"tabby": "Tabby", "securecrt": "SecureCRT", "mobaxterm": "MobaXterm", "yaml": "YAML inventory"}
@@ -377,7 +378,7 @@ class TargetImportScreen(Screen):
     TargetImportScreen #import-share-you { width: auto; }
     TargetImportScreen #import-share { width: 1fr; }
     """
-    BINDINGS: ClassVar[list[Binding]] = [Binding("escape", "leave", "Back")]
+    BINDINGS: ClassVar[list[Binding]] = [*TAB_AT_ONCE, Binding("escape", "leave", "Back")]
 
     def __init__(self, *, resume: bool = False) -> None:
         super().__init__()

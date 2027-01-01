@@ -48,6 +48,7 @@ from tsb_contract_client import ApiError
 from .._transport import HttpError
 from ..model.targets import as_text
 from ..widgets.sidebar import _target_facts, _target_label, target_title
+from .tab_keys import TAB_AT_ONCE
 
 TERM = "xterm-256color"
 
@@ -178,6 +179,7 @@ class NewSessionScreen(Screen):
     NewSessionScreen #login-row > Input { height: 1; border: none; }
     """
     BINDINGS: ClassVar[list[Binding]] = [
+        *TAB_AT_ONCE,
         Binding("escape", "cancel", "Cancel"),
         Binding("up", "row_up", "Up"),
         Binding("down", "row_down", "Down"),

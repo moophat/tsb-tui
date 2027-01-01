@@ -14,6 +14,7 @@ from tsb_contract_client import ApiError
 from .._transport import HttpError
 from ..model.targets import as_text
 from ..vault_flow import call, failure_message
+from .tab_keys import TAB_AT_ONCE
 
 LOGIN_ENDED = "Your login ended by an account change (disabled or a new password). Your sessions keep running."
 
@@ -227,7 +228,7 @@ class AccountFormScreen(ModalScreen[dict | None]):
     AccountFormScreen Button { margin-right: 2; }
     AccountFormScreen Static { height: auto; }
     """
-    BINDINGS: ClassVar[list[Binding]] = [Binding("escape", "back", "Cancel")]
+    BINDINGS: ClassVar[list[Binding]] = [*TAB_AT_ONCE, Binding("escape", "back", "Cancel")]
 
     def __init__(self, operation: str, username: str = ""):
         super().__init__()

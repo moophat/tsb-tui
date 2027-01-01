@@ -47,6 +47,7 @@ from ..widgets.transport_row import (
 )
 from .chrome_dialogs import _Dialog
 from .prompts import Choice
+from .tab_keys import TAB_AT_ONCE
 
 REPLAY_HINT = "replay:"
 # P27: a TSB line at open for two accounting states; `unknown_suffix` worded as the 19:35 ruling says.
@@ -662,7 +663,7 @@ class GoToDialog(_Dialog):
     GoToDialog .label { width: 8; }
     GoToDialog .note { width: 40; margin-left: 1; }
     """
-    BINDINGS: ClassVar[list[Binding]] = [Binding("escape", "close", "Close")]
+    BINDINGS: ClassVar[list[Binding]] = [*TAB_AT_ONCE, Binding("escape", "close", "Close")]
     KEYS_NAME = "go to"
 
     def __init__(self, terminal: Any, record: Mapping[str, Any]) -> None:

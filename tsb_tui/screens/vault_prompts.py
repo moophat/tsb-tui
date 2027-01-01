@@ -21,6 +21,8 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Static
 
+from .tab_keys import TAB_AT_ONCE
+
 RECORDING_LINE = "Typed keys may be recorded when this TUI runs inside a TSB session."
 # credential-protection §7.4 ("Warn users during initial setup"), in plain words.
 INIT_WARNING = ("A forgotten passphrase cannot be recovered; credentials stored under it are lost; "
@@ -44,7 +46,7 @@ class PassphraseScreen(ModalScreen[None]):
     PassphraseScreen Horizontal { height: auto; margin-top: 1; }
     PassphraseScreen Button { margin-right: 2; }
     """
-    BINDINGS: ClassVar[list[Binding]] = [Binding("escape", "cancel", "Cancel")]
+    BINDINGS: ClassVar[list[Binding]] = [*TAB_AT_ONCE, Binding("escape", "cancel", "Cancel")]
     TITLE_TEXT = "Unlock your vault"
     CONFIRM = False
 

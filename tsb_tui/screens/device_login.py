@@ -7,11 +7,12 @@ import functools
 import logging
 import re
 import traceback
-from typing import Any
+from typing import Any, ClassVar
 
 from rich.cells import cell_len
 from textual import events
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Button, Checkbox, Input, Static
 from tsb_contract_client import ApiError, AsyncDeviceLogin, AttachRefused
@@ -19,6 +20,7 @@ from tsb_contract_client import ApiError, AsyncDeviceLogin, AttachRefused
 from .. import vault_flow
 from .._transport import ConnectionClosed, HandshakeError, HttpError, ProtocolError
 from .attach_confirm import AttachConfirmScreen
+from .tab_keys import TAB_AT_ONCE
 
 LOG = logging.getLogger("tsb_tui.device_login")
 
@@ -77,6 +79,8 @@ def save_message(outcome: vault_flow.SaveOutcome, target: str) -> str:
 
 
 class DeviceLoginPane(VerticalScroll):
+    # A priority binding of a widget holds while the focus is inside it: here, the answer boxes.
+    BINDINGS: ClassVar[list[Binding]] = [*TAB_AT_ONCE]
     DEFAULT_CSS = """
     DeviceLoginPane { layer: overlay; background: $background; width: 100%; height: 100%; padding: 1 2; }
     DeviceLoginPane Vertical { height: auto; }

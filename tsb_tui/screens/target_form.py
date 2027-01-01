@@ -30,6 +30,7 @@ from .._transport import HttpError
 from ..drive.prompt_pattern import ParseError, compile_pattern
 from ..model.targets import as_text
 from .field_keys import keys_handled
+from .tab_keys import TAB_AT_ONCE
 
 STILL_BUSY = "The form is still busy; press Save again."
 CREDENTIAL_NOTE = ("After you save the target, press l on the Targets tab to save a login for it; "
@@ -110,7 +111,7 @@ class TargetFormScreen(ModalScreen[dict | None]):
     TargetFormScreen #target-share { width: 1fr; }
     TargetFormScreen Select { height: auto; }
     """
-    BINDINGS: ClassVar[list[Binding]] = [Binding("escape", "cancel", "Cancel")]
+    BINDINGS: ClassVar[list[Binding]] = [*TAB_AT_ONCE, Binding("escape", "cancel", "Cancel")]
 
     def __init__(self, definition: dict | None = None, *, record: dict | None = None) -> None:
         """`record` is the target's record, read after `definition` for an edit. Its `effective_prompt_pattern` (None

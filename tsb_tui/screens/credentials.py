@@ -52,6 +52,7 @@ from ..vault_flow import (
     save_login,
     with_unlock,
 )
+from .tab_keys import TAB_AT_ONCE
 
 KEY_MAX_BYTES = 16 * 1024      # OPEN-12.2 (b): the largest key file read; also the core's bound on a secret
 MASK = "•"
@@ -332,7 +333,7 @@ class SaveLoginScreen(Screen):
     SaveLoginScreen Button { margin-right: 2; }
     SaveLoginScreen RadioSet { height: auto; }
     """
-    BINDINGS: ClassVar[list[Binding]] = [Binding("escape", "back", "Back")]
+    BINDINGS: ClassVar[list[Binding]] = [*TAB_AT_ONCE, Binding("escape", "back", "Back")]
 
     def __init__(self, targets: Sequence[str]) -> None:
         super().__init__()
