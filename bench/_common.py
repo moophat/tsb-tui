@@ -146,17 +146,24 @@ def _send_frame(ws: Any, opcode: int, payload: bytes, *, fin: bool = True) -> No
             raise TimeoutError("socket already closed")
         if ws.close_sent and opcode not in wf.CONTROL_OPCODES:
             raise TimeoutError("close already sent")  # no data frame follows a close (RFC 6455 §5.5.1)
+        fd = sock.fileno()
+        if fd < 0:  # closed meanwhile: `poll` would refuse it with a ValueError, which no caller here catches
+            raise ConnectionAbortedError("the socket is closed")
         deadline = time.monotonic() + _serve.SEND_TIMEOUT
         room = select.poll()
-        room.register(sock.fileno(), select.POLLOUT)
+        room.register(fd, select.POLLOUT)
         while data:
             try:
-                data = data[sock.send(data, MSG_DONTWAIT):]
+                sent = sock.send(data, MSG_DONTWAIT)
             except BlockingIOError:
                 left = deadline - time.monotonic()
                 if left <= 0 or not room.poll(left * 1000):
                     ws.closed = True
                     raise TimeoutError("send timed out: client is not reading") from None
+                continue
+            if sent == 0:  # took nothing of a non-empty frame: the peer is gone, and the loop would never end
+                raise ConnectionResetError("the client is gone: a send took nothing")
+            data = data[sent:]
 
 
 def _is_marker(data: bytes) -> bool:
