@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
 from stub_server import HOSTKEY, RECORDING, SlowChunkedApp, StubServer
 from workspace_support import login, open_new_session, pick_in_sidebar
 
@@ -187,3 +188,152 @@ def test_no_resolving_credential_reads_as_a_state_not_an_error() -> None:
                 assert not any("HTTP" in m for m in messages)
 
     asyncio.run(_check())
+
+
+# -- The host-key tick is Space alone; Enter answers before it and attaches after it (tsb-tui #135) --
+
+GATE_SESSION = {"id": "session-1", "target_id": TARGET_ID, "state": "running",
+                "recording": {"active": True, "warning_text": RECORDING["warning_text"]}}
+FIRST_USE = {"fingerprint": HOSTKEY["fingerprint"], "first_use": True}
+
+
+async def _gate(app: TsbTuiApp, pilot, wait_until, hostkey: dict | None) -> tuple[AttachConfirmScreen, list]:
+    answers: list = []
+    gate = AttachConfirmScreen(GATE_SESSION, hostkey)
+    # The gate's own first focus comes after its first refresh, later than the screen's auto focus on the same widget:
+    # until it has run, a focus the test moves elsewhere is taken back.
+    focused_first: list = []
+    own_first_focus = gate._focus_initial
+
+    def first_focus() -> None:
+        own_first_focus()
+        focused_first.append(True)
+
+    gate._focus_initial = first_focus
+    app.push_screen(gate, answers.append)
+    first = "hostkey-ack" if hostkey is not None else "attach-button"
+    await wait_until(pilot, lambda: bool(focused_first) and app.focused is not None and app.focused.id == first,
+                     "the gate up and focused")
+    return gate, answers
+
+
+def _keys_line(gate: AttachConfirmScreen) -> str:
+    return str(gate.query_one("#attach-confirm-keys").render())
+
+
+def test_enter_before_the_host_key_tick_shows_the_hint_and_ticks_nothing(serve, wait_until) -> None:
+    """Enter on the unticked box says what to do beside it and leaves it unticked, twice over: the tick is Space
+    alone, and a second Enter does not undo anything. Space then ticks it and the hint goes. Before, Enter toggled
+    the box, so Enter twice left it unticked with nothing said."""
+
+    async def check() -> None:
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test() as pilot:
+            gate, answers = await _gate(app, pilot, wait_until, FIRST_USE)
+            box = gate.query_one("#hostkey-ack")
+            for press in ("the first", "a second"):
+                await pilot.press("enter")
+                await pilot.pause()
+                assert not box.value, f"{press} Enter ticked the host key: the tick is Space alone"
+                assert app.screen is gate and answers == [], f"{press} Enter went past the gate unticked"
+                hints = gate.query("#attach-hostkey-hint")
+                assert hints and hints.first().display, f"{press} Enter on the unticked box said nothing"
+                assert str(hints.first().render()) == "Tick “I checked the host key” with Space first."
+            await pilot.press("space")
+            await pilot.pause()
+            assert box.value and not gate.query_one("#attach-button").disabled
+            assert not gate.query_one("#attach-hostkey-hint").display, "the hint stays once the box is ticked"
+
+    asyncio.run(check())
+
+
+def test_enter_on_the_ticked_host_key_box_attaches(serve, wait_until) -> None:
+    """Space ticks, and Enter on the box then attaches, as the keys line says. Before, that Enter unticked it."""
+
+    async def check() -> None:
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test() as pilot:
+            gate, answers = await _gate(app, pilot, wait_until, FIRST_USE)
+            await pilot.press("space")
+            await pilot.pause()
+            assert app.focused is gate.query_one("#hostkey-ack")
+            await pilot.press("enter")
+            await wait_until(pilot, lambda: answers == [True], "Enter on the ticked box to attach")
+            assert "session-1" in app.gated_sessions
+
+    asyncio.run(check())
+
+
+# Each state and focus the gate can be in, with the keys line it must show there: no key named that would not do what
+# the line says (Space unticks once ticked; Enter on Back is Back).
+GATE_STATES = [
+    (True, False, "hostkey-ack", "keys → the gate   Space tick the host key   Esc Back"),
+    (True, False, "back-button", "keys → the gate   Space tick the host key   Esc Back"),
+    (True, True, "hostkey-ack", "keys → the gate   ⏎ Attach   Esc Back"),
+    (True, True, "attach-button", "keys → the gate   ⏎ Attach   Esc Back"),
+    (True, True, "back-button", "keys → the gate   Esc Back"),
+    (False, True, "attach-button", "keys → the gate   ⏎ Attach   Esc Back"),
+    (False, True, "back-button", "keys → the gate   Esc Back"),
+]
+GATE_STATE_IDS = ["unticked-on-box", "unticked-on-back", "ticked-on-box", "ticked-on-attach", "ticked-on-back",
+                  "no-host-key-on-attach", "no-host-key-on-back"]
+NAMED_KEYS = {"Space tick the host key": "space", "⏎ Attach": "enter", "Esc Back": "escape"}
+
+
+async def _gate_in(app: TsbTuiApp, pilot, wait_until, hostkey: bool, ticked: bool,
+                   focus: str) -> tuple[AttachConfirmScreen, list]:
+    gate, answers = await _gate(app, pilot, wait_until, FIRST_USE if hostkey else None)
+    if hostkey and ticked:
+        await pilot.press("space")
+        await wait_until(pilot, lambda: gate.query_one("#hostkey-ack").value, "the host key ticked")
+    gate.query_one(f"#{focus}").focus()
+    await wait_until(pilot, lambda: app.focused is gate.query_one(f"#{focus}"), f"the focus on {focus}")
+    return gate, answers
+
+
+@pytest.mark.parametrize(("hostkey", "ticked", "focus", "line"), GATE_STATES, ids=GATE_STATE_IDS)
+def test_each_key_the_gate_keys_line_names_does_what_it_says(serve, wait_until, hostkey, ticked, focus, line) -> None:
+    """In each state and focus the keys line is the ruled one, and each key it names, pressed there in a fresh gate,
+    does what the line says: Space ticks the host key and the gate stays, Enter attaches, Esc goes back. Before, the
+    line was the same in every state: it named Space tick once ticked, where Space unticks, and Enter Attach on Back."""
+    _serve_app, url = serve()
+
+    async def press(named: str) -> None:
+        app = TsbTuiApp(url)
+        async with app.run_test() as pilot:
+            gate, answers = await _gate_in(app, pilot, wait_until, hostkey, ticked, focus)
+            assert _keys_line(gate) == line
+            await pilot.press(NAMED_KEYS[named])
+            if named == "Space tick the host key":
+                await wait_until(pilot, lambda: gate.query_one("#hostkey-ack").value, f"Space on {focus} to tick")
+                assert app.screen is gate and answers == [], "Space went past the gate"
+            elif named == "⏎ Attach":
+                await wait_until(pilot, lambda: answers == [True], f"Enter on {focus} to attach")
+            else:
+                await wait_until(pilot, lambda: answers == [False], f"Esc on {focus} to go back")
+
+    names = line.split("   ")[1:]
+    assert names and all(name in NAMED_KEYS for name in names), f"a key this test cannot press: {names}"
+    for named in names:
+        asyncio.run(press(named))
+
+
+def test_enter_on_attach_once_the_host_key_is_ticked_attaches(serve, wait_until) -> None:
+    """Space ticks, Tab moves on to Attach, and Enter there attaches."""
+
+    async def check() -> None:
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test() as pilot:
+            gate, answers = await _gate(app, pilot, wait_until, FIRST_USE)
+            await pilot.press("space")
+            await wait_until(pilot, lambda: not gate.query_one("#attach-button").disabled, "Attach enabled")
+            await pilot.press("tab")
+            await wait_until(pilot, lambda: app.focused is gate.query_one("#attach-button"), "the focus on Attach")
+            await pilot.press("enter")
+            await wait_until(pilot, lambda: answers == [True], "Enter on Attach to attach")
+            assert "session-1" in app.gated_sessions
+
+    asyncio.run(check())
