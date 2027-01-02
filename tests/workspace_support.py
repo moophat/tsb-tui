@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from textual.errors import NoWidget
+
 from tsb_tui.app import TsbTuiApp
 from tsb_tui.screens.fleet_view import FleetView
 from tsb_tui.screens.new_session import NewSessionScreen
@@ -19,6 +21,13 @@ async def login(app: TsbTuiApp, pilot, user: str = "fixture-user", password: str
     screen = app.screen
     screen.query_one("#username").value = user
     screen.query_one("#password").value = password
+    # A Login screen shown again after a sign-out can be mounted before it is laid out: its Log in button has no
+    # region yet, and a click aimed then lands on the screen (tsb-tui #187). Click once the button is under the point.
+    button = screen.query_one("#login-button")
+    for _ in range(300):
+        if button.region.area and _under(app, button.region.offset) is button:
+            break
+        await pilot.pause(0.01)
     clicked = await pilot.click("#login-button")
     for _ in range(300):
         if isinstance(app.screen, TerminalScreen) and app.screen.is_mounted and app.screen.sidebar is not None:
@@ -26,6 +35,14 @@ async def login(app: TsbTuiApp, pilot, user: str = "fixture-user", password: str
             return app.screen
         await pilot.pause(0.01)
     raise AssertionError(f"login did not reach the workspace: {app.screen!r}; {login_form_state(app, clicked)}")
+
+
+def _under(app: TsbTuiApp, point) -> object:
+    """The widget under `point`, or None while nothing is composed there yet."""
+    try:
+        return app.get_widget_at(*point)[0]
+    except NoWidget:
+        return None
 
 
 def login_form_state(app: TsbTuiApp, clicked: bool) -> str:
