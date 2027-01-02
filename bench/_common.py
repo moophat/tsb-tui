@@ -17,6 +17,7 @@ import multiprocessing
 import os
 import queue
 import random
+import select
 import statistics
 import sys
 import threading
@@ -124,6 +125,47 @@ QUEUE_LIMIT_BYTES = 8 * 1024 * 1024
 CLOSE_TOO_SLOW = 4011
 
 
+# Linux's value, written out because the benches import no socket module (DT8), as the TCP_NODELAY constants are.
+MSG_DONTWAIT = 0x40
+
+
+def _send_frame(ws: Any, opcode: int, payload: bytes, *, fin: bool = True) -> None:
+    """One frame on `ws`, under its write lock and bounded by the fixture's own `SEND_TIMEOUT`, as `ServerWS.send`
+    writes it, but without touching the socket's timeout or blocking mode. `ServerWS.send_raw` switches the shared
+    socket's timeout for each write, which makes the descriptor non-blocking for the handler's thread too: a read it
+    starts meanwhile meets would-block, reads empty, and `recv` takes that for the client's end, so the attachment
+    drops (tsb-tui #5). Each `send` here is non-blocking on its own (`MSG_DONTWAIT`) and waits for room with `poll`.
+    This goes when tsb-tui takes the contract release whose `send_raw` bounds a write without switching the socket."""
+    sock = ws._socket()
+    if sock is None:
+        _serve.ServerWS.send(ws, opcode, payload, fin=fin)
+        return
+    data = memoryview(wf.encode_frame(opcode, payload, fin=fin, mask=False))
+    with ws._write_lock:
+        if ws.closed:
+            raise TimeoutError("socket already closed")
+        if ws.close_sent and opcode not in wf.CONTROL_OPCODES:
+            raise TimeoutError("close already sent")  # no data frame follows a close (RFC 6455 §5.5.1)
+        fd = sock.fileno()
+        if fd < 0:  # closed meanwhile: `poll` would refuse it with a ValueError, which no caller here catches
+            raise ConnectionAbortedError("the socket is closed")
+        deadline = time.monotonic() + _serve.SEND_TIMEOUT
+        room = select.poll()
+        room.register(fd, select.POLLOUT)
+        while data:
+            try:
+                sent = sock.send(data, MSG_DONTWAIT)
+            except BlockingIOError:
+                left = deadline - time.monotonic()
+                if left <= 0 or not room.poll(left * 1000):
+                    ws.closed = True
+                    raise TimeoutError("send timed out: client is not reading") from None
+                continue
+            if sent == 0:  # took nothing of a non-empty frame: the peer is gone, and the loop would never end
+                raise ConnectionResetError("the client is gone: a send took nothing")
+            data = data[sent:]
+
+
 def _is_marker(data: bytes) -> bool:
     """A keystroke's letter, or its echo: one uppercase byte (the streams never contain one)."""
     return len(data) == 1 and data.isupper()
@@ -154,7 +196,7 @@ class Outbox:
         self.items.put(None)
 
     def _write(self) -> None:
-        send = _serve.ServerWS.send
+        send = _send_frame
         while (item := self.items.get()) is not None:
             opcode, payload, fin = item
             if self.closed:
