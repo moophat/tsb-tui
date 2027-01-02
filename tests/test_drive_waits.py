@@ -315,9 +315,11 @@ def test_the_owner_taking_the_keyboard_fails_the_agents_wait_and_its_next_comman
     """Design §3.4 test 7, typing-ownership steps 8-10: the owner types while not the holder, the token moves in the
     same trip, and the agent's pending wait fails with `takeover` once the `token` frame reaches it, so its next command
     is never typed after the owner's Ctrl-C. That order is what must hold (tsb-tui #279): in the agent's process the
-    wait fails after the frame's arrival, not at its own timeout, and the server records nothing from the agent after
-    the Ctrl-C. The design's 100 ms target is measured there, from the frame's arrival to the wait's failure, and
-    reported; a wall-clock bound on it fails at random on a loaded runner, so the assertion is a backstop."""
+    wait fails after the frame's arrival, not at its own timeout; and keys the agent sends after it (this agent's guard
+    is off, so drive sends them) are refused by the core as `not_typist`, never reach the session, and are the only
+    input of the agent's the server receives after the Ctrl-C. The design's 100 ms target is measured in the agent's
+    process, from the frame's arrival to the wait's failure, and reported; a wall-clock bound on it fails at random on
+    a loaded runner, so the assertion is a backstop."""
 
     # In the agent's process: when its attachment reads the takeover `token` frame, and when its wait fails on it. The
     # read is timed from the start, as a read already waiting when the test reaches the takeover is the one that gets it.
@@ -374,8 +376,22 @@ def test_the_owner_taking_the_keyboard_fails_the_agents_wait_and_its_next_comman
             assert token["holder"]["user"] == _serve.USER and token["you"] == "view_only"
             assert token["your_input"] == "refused from now"
 
-            # Nothing of the agent's lands after the owner's Ctrl-C. A marker frame the agent sends afterwards settles
-            # the server's record: frames from one client arrive in the order it sent them.
+            # The agent types after its failed wait, without waiting on the screen: the core refuses it, and nothing
+            # of it reaches the session.
+            output = serve_app.sessions[sid]["output"]
+            output_before = len(output)
+            sent = await agent.cmd("keys", keys=["x"], look=await agent.look(), timeout_ms=300)
+            assert sent["ok"] and sent["sent"], sent
+            for _ in range(250):
+                if agent.events("input_refused"):
+                    break
+                await asyncio.sleep(0.02)
+            assert [e.get("reason") for e in agent.events("input_refused")] == ["not_typist"], (
+                "the core did not refuse the agent's keys as not_typist")
+            assert not [data for _seq, data in list(output)[output_before:] if b"x" in data], (
+                "the agent's keys reached the session")
+            # A marker frame the agent sends afterwards settles the server's record: one client's frames arrive in the
+            # order it sent them.
             markers = len(resize_requests(serve_app))
             await agent_pump.resize(*MARKER_SIZE, timeout=0)
             for _ in range(500):
@@ -385,8 +401,8 @@ def test_the_owner_taking_the_keyboard_fails_the_agents_wait_and_its_next_comman
             assert len(resize_requests(serve_app)) > markers, "the agent's marker frame never reached the server"
             inputs = list(serve_app._inputs)
             ctrl_c = next(i for i, (who, data) in enumerate(inputs) if who == owner_client and data == b"\x03")
-            assert not [data for who, data in inputs[ctrl_c + 1:] if who == agent_client], (
-                "the agent typed after the owner's Ctrl-C")
+            assert [data for who, data in inputs[ctrl_c + 1:] if who == agent_client] == [b"x"], (
+                "the server received from the agent, after the owner's Ctrl-C, more than the keys it refused")
 
     _run(check())
 
