@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 
 import pytest
 from textual.pilot import Pilot
 from tsbc import _serve
-from workspace_support import login
+from workspace_support import fixture_login, login
 
 from tsb_tui.app import TsbTuiApp
+from tsb_tui.screens.login import LoginScreen
+from tsb_tui.screens.terminal import TerminalScreen
 
 
 class HeldLogin(_serve.ServeApp):
@@ -60,5 +63,55 @@ def test_a_login_that_does_not_land_says_whether_the_click_landed_a_login_is_in_
                 if isinstance(server, HeldLogin):
                     server.release.set()
             assert str(failed.value) == f"login did not reach the workspace: LoginScreen(); {facts}"
+
+    asyncio.run(check())
+
+
+HOLD_S = 0.5
+
+
+def test_a_second_sign_in_waits_until_log_in_is_laid_out_under_the_click(serve, wait_until, monkeypatch) -> None:
+    """A Login screen shown again after a sign-out can be mounted before it is laid out, as under load (#187). Its
+    first layout is held back here for HOLD_S: the helper, called while the Log in button has no region yet, waits
+    until the button is under its click point, clicks only then, and the sign-in lands. Without the wait the click is
+    aimed at the empty region and the sign-in never happens."""
+    real_layout = LoginScreen._refresh_layout
+    hold: dict = {}  # the held screen: when its first layout was asked for, the size it asked with, when it ran
+
+    def held_layout(self, size=None, scroll=False):
+        if "asked" not in hold:
+            hold["asked"] = time.monotonic()
+            self.set_timer(HOLD_S, lambda: released(self))
+        if "ran" not in hold:
+            if size is not None:
+                hold["size"] = size
+            return None
+        return real_layout(self, size, scroll)
+
+    def released(screen) -> None:
+        hold["ran"] = time.monotonic()
+        real_layout(screen, hold.get("size"), False)
+
+    clicks: list[float] = []
+    real_click = Pilot.click
+
+    async def timed_click(self, *args, **kwargs):
+        clicks.append(time.monotonic())
+        return await real_click(self, *args, **kwargs)
+
+    async def check() -> None:
+        _, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await fixture_login(app, pilot)
+            monkeypatch.setattr(LoginScreen, "_refresh_layout", held_layout)
+            monkeypatch.setattr(Pilot, "click", timed_click)
+            await app.sign_out()
+            await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen) and app.screen.is_mounted,
+                             "the Login screen shown again")
+            assert not app.screen.query_one("#login-button").region.area, "the layout was not held back"
+            await login(app, pilot, _serve.USER, _serve.PASSWORD)
+            assert isinstance(app.screen, TerminalScreen), "the second sign-in did not land"
+            assert clicks and clicks[0] >= hold["ran"], "Log in was clicked before the Login screen was laid out"
 
     asyncio.run(check())
