@@ -165,7 +165,15 @@ def test_the_device_login_answers_typed_at_once_each_hold_their_own(monkeypatch,
         _use_list_stub(monkeypatch)
         async with opened(wait_until, rounds=[round_]) as (app, pilot, _screen, dialog, _stub):
             pane = await start(dialog, pilot, wait_until)
-            await wait_until(pilot, lambda: len(pane.query(".device-answer")) == len(round_["prompts"]), "the boxes")
+
+            def boxes_in_the_focus_chain() -> bool:
+                # A box just mounted is in the focus chain before it is laid out, sorted by an empty region ahead of
+                # the first box, so the chain read from the first box would miss it (tsb-tui #275).
+                boxes = list(pane.query(".device-answer").results(Input))
+                in_chain = [widget for widget in app.screen.focus_chain if widget in boxes]
+                return len(boxes) == len(round_["prompts"]) and in_chain == boxes
+
+            await wait_until(pilot, boxes_in_the_focus_chain, "every answer box in the focus chain, in its order")
             first = next(iter(pane.query(".device-answer").results(Input)))
             await _fill_through_tab(app, pilot, monkeypatch, wait_until, first, scope=pane)
 
