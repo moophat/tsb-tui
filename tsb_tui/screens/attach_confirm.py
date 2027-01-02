@@ -4,7 +4,9 @@ LOCKED), and a first-use host key with its tick (session-open step 22). Only the
 key, so a re-attach never shows one.
 
 The recording text is a warning, not a question: it is shown and nothing has to be ticked for it. Only a host
-key needs a tick, and Attach stays greyed until it is given. Later attaches to the same session in this run
+key needs a tick, and Attach stays greyed until it is given. The tick is Space alone: Enter before it says so
+beside the box and ticks nothing, and Enter after it attaches. The keys line names only keys that do what it says
+in the state the gate is in (tsb-tui #135). Later attaches to the same session in this run
 skip the gate and show the text in the status row for `gates.recording_bar_s` instead; with
 `gates.recording = "every-attach"` the gate shows every time. `open_attach` is the one place that decides.
 """
@@ -22,7 +24,8 @@ from textual.widgets import Button, Checkbox, Static
 from ..model.fleet import display_id
 
 HOSTKEY_TICK = "I checked the host key"
-GATE_KEYS = "keys → the gate   Space tick   ⏎ Attach   Esc Back"
+HOSTKEY_HINT = "Tick “I checked the host key” with Space first."
+GATE_KEYS_HEAD = "keys → the gate"
 
 
 def open_attach(app: Any, session: dict, hostkey: dict | None = None) -> None:
@@ -30,6 +33,26 @@ def open_attach(app: Any, session: dict, hostkey: dict | None = None) -> None:
     attach to this session in this run, a first-use host key, or every attach when `gates.recording` says so
     (D24); `TerminalScreen.open_session` is the one place that decides."""
     app.workspace().open_session(session, hostkey)
+
+
+def gate_keys(*, hostkey: bool, ticked: bool, on_back: bool) -> str:
+    """The gate's keys as they act in this state: Space ticks from anywhere in the gate when there is a host key, and
+    Enter attaches once nothing is left to tick, except on Back, where Enter is Back. No key is named that would not
+    do what the line says."""
+    parts = [GATE_KEYS_HEAD]
+    if hostkey:
+        parts.append("Space tick" if ticked else "Space tick the host key")
+    if ticked and not on_back:
+        parts.append("⏎ Attach")
+    parts.append("Esc Back")
+    return "   ".join(parts)
+
+
+class HostKeyTick(Checkbox):
+    """The host-key tick. Space ticks it; Enter is the gate's own (the hint before the tick, Attach after it), never a
+    second toggle that would untick it."""
+
+    BINDINGS: ClassVar[list[Binding]] = [Binding("enter", "screen.attach", show=False)]
 
 
 class AttachConfirmScreen(ModalScreen[bool]):
@@ -75,10 +98,15 @@ class AttachConfirmScreen(ModalScreen[bool]):
                 yield Static("● REC\n" + self._session["recording"]["warning_text"],
                              id="attach-recording-warning", markup=False)
             if self._hostkey is not None:
-                yield Checkbox(HOSTKEY_TICK, id="hostkey-ack")
+                yield HostKeyTick(HOSTKEY_TICK, id="hostkey-ack")
+                hint = Static(HOSTKEY_HINT, id="attach-hostkey-hint", markup=False)
+                hint.display = False  # shown by Enter before the tick
+                yield hint
             yield Button("Attach", id="attach-button", variant="primary", disabled=self._hostkey is not None)
             yield Button("Back", id="back-button")
-        yield Static(GATE_KEYS, id="attach-confirm-keys", markup=False)
+        # As the gate opens: the focus on the host-key tick when there is one, unticked; on Attach otherwise.
+        yield Static(gate_keys(hostkey=self._hostkey is not None, ticked=self._hostkey is None, on_back=False),
+                     id="attach-confirm-keys", markup=False)
 
     def on_mount(self) -> None:
         self.call_after_refresh(self._focus_initial)
@@ -88,18 +116,40 @@ class AttachConfirmScreen(ModalScreen[bool]):
         if target:
             target.first().focus()
 
+    def _ticked(self) -> bool:
+        return self._hostkey is None or self.query_one("#hostkey-ack", Checkbox).value
+
+    def _show_keys(self) -> None:
+        keys, back = self.query("#attach-confirm-keys"), self.query("#back-button")
+        if not (keys and back):
+            return  # the gate is closing: a blur can come after its widgets are gone
+        keys.first(Static).update(
+            gate_keys(hostkey=self._hostkey is not None, ticked=self._ticked(), on_back=self.focused is back.first()))
+
+    def on_descendant_focus(self, _event) -> None:
+        self._show_keys()
+
+    def on_descendant_blur(self, _event) -> None:
+        self._show_keys()
+
     def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
         # Attach stays greyed until the host key is ticked: the one acknowledgement the gate asks for.
         self.query_one("#attach-button", Button).disabled = not event.value
+        if event.value:
+            self.query_one("#attach-hostkey-hint", Static).display = False
+        self._show_keys()
 
     def action_tick(self) -> None:
         if self._hostkey is not None:
             self.query_one("#hostkey-ack", Checkbox).toggle()
 
     def action_attach(self) -> None:
-        if not self.query_one("#attach-button", Button).disabled:
-            self.app.gated_sessions.add(self.session_id)
-            self.dismiss(True)
+        if self.query_one("#attach-button", Button).disabled:
+            # Enter before the tick answers with what to do, and ticks nothing: the tick stays Space alone.
+            self.query_one("#attach-hostkey-hint", Static).display = True
+            return
+        self.app.gated_sessions.add(self.session_id)
+        self.dismiss(True)
 
     def action_back(self) -> None:
         self.dismiss(False)

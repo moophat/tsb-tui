@@ -187,3 +187,95 @@ def test_no_resolving_credential_reads_as_a_state_not_an_error() -> None:
                 assert not any("HTTP" in m for m in messages)
 
     asyncio.run(_check())
+
+
+# -- The host-key tick is Space alone; Enter answers before it and attaches after it (tsb-tui #135) --
+
+GATE_SESSION = {"id": "session-1", "target_id": TARGET_ID, "state": "running",
+                "recording": {"active": True, "warning_text": RECORDING["warning_text"]}}
+FIRST_USE = {"fingerprint": HOSTKEY["fingerprint"], "first_use": True}
+
+
+async def _gate(app: TsbTuiApp, pilot, wait_until, hostkey: dict | None) -> tuple[AttachConfirmScreen, list]:
+    answers: list = []
+    gate = AttachConfirmScreen(GATE_SESSION, hostkey)
+    app.push_screen(gate, answers.append)
+    first = "hostkey-ack" if hostkey is not None else "attach-button"
+    await wait_until(pilot, lambda: app.focused is not None and app.focused.id == first, "the gate up and focused")
+    return gate, answers
+
+
+def _keys_line(gate: AttachConfirmScreen) -> str:
+    return str(gate.query_one("#attach-confirm-keys").render())
+
+
+def test_enter_before_the_host_key_tick_shows_the_hint_and_ticks_nothing(serve, wait_until) -> None:
+    """Enter on the unticked box says what to do beside it and leaves it unticked, twice over: the tick is Space
+    alone, and a second Enter does not undo anything. Space then ticks it and the hint goes. Before, Enter toggled
+    the box, so Enter twice left it unticked with nothing said."""
+
+    async def check() -> None:
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test() as pilot:
+            gate, answers = await _gate(app, pilot, wait_until, FIRST_USE)
+            box = gate.query_one("#hostkey-ack")
+            for press in ("the first", "a second"):
+                await pilot.press("enter")
+                await pilot.pause()
+                assert not box.value, f"{press} Enter ticked the host key: the tick is Space alone"
+                assert app.screen is gate and answers == [], f"{press} Enter went past the gate unticked"
+                hints = gate.query("#attach-hostkey-hint")
+                assert hints and hints.first().display, f"{press} Enter on the unticked box said nothing"
+                assert str(hints.first().render()) == "Tick “I checked the host key” with Space first."
+            await pilot.press("space")
+            await pilot.pause()
+            assert box.value and not gate.query_one("#attach-button").disabled
+            assert not gate.query_one("#attach-hostkey-hint").display, "the hint stays once the box is ticked"
+
+    asyncio.run(check())
+
+
+def test_enter_on_the_ticked_host_key_box_attaches(serve, wait_until) -> None:
+    """Space ticks, and Enter on the box then attaches, as the keys line says. Before, that Enter unticked it."""
+
+    async def check() -> None:
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test() as pilot:
+            gate, answers = await _gate(app, pilot, wait_until, FIRST_USE)
+            await pilot.press("space")
+            await pilot.pause()
+            assert app.focused is gate.query_one("#hostkey-ack")
+            await pilot.press("enter")
+            await wait_until(pilot, lambda: answers == [True], "Enter on the ticked box to attach")
+            assert "session-1" in app.gated_sessions
+
+    asyncio.run(check())
+
+
+def test_the_gate_keys_line_names_only_what_the_keys_do(serve, wait_until) -> None:
+    """In each state the keys line names only keys that do what it says: no `⏎ Attach` before the tick or on Back
+    (Enter there is Back), and no `Space tick` with no host key to tick. Before, the line was the same in every state."""
+
+    async def check() -> None:
+        _serve_app, url = serve()
+        app = TsbTuiApp(url)
+        async with app.run_test() as pilot:
+            gate, answers = await _gate(app, pilot, wait_until, FIRST_USE)
+            assert _keys_line(gate) == "keys → the gate   Space tick the host key   Esc Back"
+            await pilot.press("space")
+            await pilot.pause()
+            assert _keys_line(gate) == "keys → the gate   Space tick   ⏎ Attach   Esc Back"
+            gate.query_one("#back-button").focus()
+            await pilot.pause()
+            assert _keys_line(gate) == "keys → the gate   Space tick   Esc Back"
+            await pilot.press("enter")  # on Back, Enter is Back, as the line no longer says ⏎ Attach
+            await wait_until(pilot, lambda: answers == [False], "Enter on Back to go back")
+
+            gate, answers = await _gate(app, pilot, wait_until, None)
+            assert _keys_line(gate) == "keys → the gate   ⏎ Attach   Esc Back"
+            await pilot.press("enter")
+            await wait_until(pilot, lambda: answers == [True], "Enter on Attach with nothing to tick")
+
+    asyncio.run(check())
