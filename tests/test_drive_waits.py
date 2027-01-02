@@ -16,7 +16,9 @@ from dataclasses import dataclass, field
 
 import pytest
 from drive_support import Rig
-from input_server import InputRecordingApp, make_session
+from input_server import MARKER_SIZE, InputRecordingApp, make_session
+from stub_server import resize_requests
+from tsb_contract_client import AsyncAttachment
 from tsbc import _serve
 
 from tsb_tui.drive import waits
@@ -305,13 +307,33 @@ def test_settled_never_answers_before_the_period_and_a_late_byte_pushes_it_out(s
     _run(check())
 
 
-def test_the_owner_taking_the_keyboard_fails_the_agents_wait_within_100_ms(serve, tmp_path) -> None:
+TAKEOVER_BACKSTOP_S = 5.0
+
+
+def test_the_owner_taking_the_keyboard_fails_the_agents_wait_and_its_next_command_never_lands(
+        serve, tmp_path, monkeypatch) -> None:
     """Design §3.4 test 7, typing-ownership steps 8-10: the owner types while not the holder, the token moves in the
-    same trip, and the agent's pending wait fails with `takeover` within 100 ms of the `token` frame reaching it, so its
-    next command is never typed after the owner's Ctrl-C."""
+    same trip, and the agent's pending wait fails with `takeover` once the `token` frame reaches it, so its next command
+    is never typed after the owner's Ctrl-C. That order is what must hold (tsb-tui #279): in the agent's process the
+    wait fails after the frame's arrival, not at its own timeout, and the server records nothing from the agent after
+    the Ctrl-C. The design's 100 ms target is measured there, from the frame's arrival to the wait's failure, and
+    reported; a wall-clock bound on it fails at random on a loaded runner, so the assertion is a backstop."""
+
+    # In the agent's process: when its attachment reads the takeover `token` frame, and when its wait fails on it. The
+    # read is timed from the start, as a read already waiting when the test reaches the takeover is the one that gets it.
+    takeover_reads: list[tuple[object, float]] = []
+    real_read = AsyncAttachment.recv_message
+
+    async def timed_read(self, *args, **kwargs):
+        message = await real_read(self, *args, **kwargs)
+        if isinstance(message, dict) and message.get("t") == "token" and message.get("reason") == "takeover":
+            takeover_reads.append((self, time.monotonic()))
+        return message
+
+    monkeypatch.setattr(AsyncAttachment, "recv_message", timed_read)
 
     async def check() -> None:
-        _app, url = serve(InputRecordingApp())
+        serve_app, url = serve(InputRecordingApp())
         sid = make_session(url, _serve.USER)
         async with Rig(url, tmp_path=tmp_path) as owner, Rig(url, tmp_path=tmp_path, profile="harness",
                                                              overrides=("input.guard=false",)) as agent:
@@ -319,13 +341,21 @@ def test_the_owner_taking_the_keyboard_fails_the_agents_wait_within_100_ms(serve
             await owner.attach(sid)
             await agent.login(_serve.PEER)
             await agent.attach(sid)
-            agent_client = agent.app.workspace().slot_for(sid).pump.state.client_id
+            agent_pump = agent.app.workspace().slot_for(sid).pump
+            agent_client = agent_pump.state.client_id
+            owner_client = owner.app.workspace().slot_for(sid).pump.state.client_id
             assert (await owner.cmd("hand", to=agent_client))["ok"]
             assert (await agent.cmd("wait", until={"holder": "me"}))["ok"]
-            seen: dict[str, float] = {}
-            agent.on_line = lambda line: seen.setdefault(
-                "token" if line.get("ev") == "token" and line["reason"] == "takeover" else
-                "answer" if line.get("error") == "takeover" else "-", time.monotonic())
+            failed: list[float] = []
+            real_failure = waits._event_failure
+
+            def timed_failure(event, until):
+                done = real_failure(event, until)
+                if done is not None and done.error == "takeover":
+                    failed.append(time.monotonic())
+                return done
+
+            monkeypatch.setattr(waits, "_event_failure", timed_failure)
             pending = agent.send("wait", until={"reply": "never printed"}, timeout_ms=20000)
             await _pending(agent)
             assert (await owner.cmd("keys", keys=["ctrl+c"], look=await owner.look()))["ok"], "the owner types and takes the keyboard"
@@ -333,10 +363,30 @@ def test_the_owner_taking_the_keyboard_fails_the_agents_wait_within_100_ms(serve
             assert answer["ok"] is False and answer["error"] == "takeover", answer
             assert answer["why"] == f"{_serve.USER}, the owner, took the keyboard"
             assert "tail" in answer
-            assert seen["answer"] - seen["token"] < 0.1, f"the wait failed {seen['answer'] - seen['token']:.3f} s later"
+            arrived = [at for attachment, at in takeover_reads if attachment is agent_pump._att]
+            assert arrived and failed, "the token frame's arrival or the wait's failure was not seen in the agent's process"
+            latency = failed[0] - arrived[0]
+            print(f"\nthe agent's wait failed {latency * 1000:.1f} ms after the token frame reached it "
+                  f"(the design's target: 100 ms)")
+            assert latency >= 0, "the wait failed before the token frame reached the agent"
+            assert latency < TAKEOVER_BACKSTOP_S, f"the wait failed {latency:.3f} s after the token frame reached it"
             token = next(e for e in agent.events("token") if e["reason"] == "takeover")
             assert token["holder"]["user"] == _serve.USER and token["you"] == "view_only"
             assert token["your_input"] == "refused from now"
+
+            # Nothing of the agent's lands after the owner's Ctrl-C. A marker frame the agent sends afterwards settles
+            # the server's record: frames from one client arrive in the order it sent them.
+            markers = len(resize_requests(serve_app))
+            await agent_pump.resize(*MARKER_SIZE, timeout=0)
+            for _ in range(500):
+                if len(resize_requests(serve_app)) > markers:
+                    break
+                await asyncio.sleep(0.02)
+            assert len(resize_requests(serve_app)) > markers, "the agent's marker frame never reached the server"
+            inputs = list(serve_app._inputs)
+            ctrl_c = next(i for i, (who, data) in enumerate(inputs) if who == owner_client and data == b"\x03")
+            assert not [data for who, data in inputs[ctrl_c + 1:] if who == agent_client], (
+                "the agent typed after the owner's Ctrl-C")
 
     _run(check())
 
