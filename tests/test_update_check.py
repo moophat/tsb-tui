@@ -172,6 +172,14 @@ def test_notice_command(platform, command, monkeypatch):
 
 def test_slow_request_does_not_block_login_and_worker_is_bounded(tmp_path, monkeypatch):
     monkeypatch.setattr(importlib.metadata, "version", lambda _name: "0.4.3")
+    fetch_started: list[float] = []
+    real_fetch = update.fetch_latest
+
+    def timed_fetch(*args, **kwargs):
+        fetch_started.append(time.monotonic())
+        return real_fetch(*args, **kwargs)
+
+    monkeypatch.setattr(update, "fetch_latest", timed_fetch)
 
     async def check(broker, requests):
         app = TsbTuiApp(broker, cfg=cfg(tmp_path, environ=dict(os.environ)))
@@ -183,10 +191,16 @@ def test_slow_request_does_not_block_login_and_worker_is_bounded(tmp_path, monke
             await pilot.press("a")
             assert app.screen.query_one("#username").value == "a"
             assert app._update_worker.is_running
-            while app._update_worker.is_running and time.monotonic() - started < 2.5:
+            # The request is bounded from when it starts (`TIMEOUT_S`), not from the test's start: a slow start under
+            # load is not the worker's (tsb-tui #148). The wait's own bound is only a backstop; the check is below.
+            while app._update_worker.is_running and time.monotonic() - started < 30:
                 await asyncio.sleep(0.02)
+            ended = time.monotonic()
             assert not app._update_worker.is_running
-            assert time.monotonic() - started < 2.5
+            assert len(fetch_started) == 1
+            # `TIMEOUT_S` (1.5 s) and a second for the worker to end: well before the server's 5 s answer.
+            assert ended - fetch_started[0] < 2.5, (
+                f"the worker ended {ended - fetch_started[0]:.2f} s after its request started")
             assert app.update_notice is None
             assert len(requests) == 1
 
