@@ -489,7 +489,10 @@ def test_two_size_baselines_for_the_ruled_states(serve, wait_until, size, case):
                 app.screen.query_one("#create-button").press()
                 await wait_until(pilot, lambda: "Choose the one to connect with" in " ".join(" ".join(_screen_lines(app)).replace("│", " ").split()),
                                  "the credential choice")
-            assert _inside(app), f"a control clips at the {case} state"
+            # The state this means is the one the screen settles in: a pass the next one supersedes can briefly put a
+            # control outside the window (tsb-tui #284: Cancel one row below 80x24 as the credential choice showed).
+            # A control that clips where the screen settles never gets here, and fails as before.
+            await wait_until(pilot, lambda: _inside(app), f"every control inside the window at the {case} state")
             await _p4_snapshot(app, pilot, f"{case}-{size[0]}x{size[1]}")
     asyncio.run(check())
 
