@@ -72,16 +72,13 @@ HOLD_S = 0.5
 
 def test_a_second_sign_in_waits_until_log_in_is_laid_out_under_the_click(serve, wait_until, monkeypatch) -> None:
     """A Login screen shown again after a sign-out can be mounted before it is laid out, as under load (#187). Its
-    first layout is held back here for HOLD_S: the helper, called while the Log in button has no region yet, waits
-    until the button is under its click point, clicks only then, and the sign-in lands. Without the wait the click is
-    aimed at the empty region and the sign-in never happens."""
+    layout is held back here until HOLD_S after the test has seen the Log in button without a region: the helper,
+    called then, waits until the button is under its click point, clicks only then, and the sign-in lands. Without the
+    wait the click is aimed at the empty region and the sign-in never happens."""
     real_layout = LoginScreen._refresh_layout
-    hold: dict = {}  # the held screen: when its first layout was asked for, the size it asked with, when it ran
+    hold: dict = {}  # the held screen's layout: the size it asked with, and when it ran
 
     def held_layout(self, size=None, scroll=False):
-        if "asked" not in hold:
-            hold["asked"] = time.monotonic()
-            self.set_timer(HOLD_S, lambda: released(self))
         if "ran" not in hold:
             if size is not None:
                 hold["size"] = size
@@ -110,6 +107,10 @@ def test_a_second_sign_in_waits_until_log_in_is_laid_out_under_the_click(serve, 
             await wait_until(pilot, lambda: isinstance(app.screen, LoginScreen) and app.screen.is_mounted,
                              "the Login screen shown again")
             assert not app.screen.query_one("#login-button").region.area, "the layout was not held back"
+            # The hold ends HOLD_S from here, not from the layout's first ask inside `sign_out`: the logout's answer can
+            # take longer than HOLD_S under load, and the hold would end before this check (tsb-tui #280).
+            screen = app.screen
+            screen.set_timer(HOLD_S, lambda: released(screen))
             await login(app, pilot, _serve.USER, _serve.PASSWORD)
             assert isinstance(app.screen, TerminalScreen), "the second sign-in did not land"
             assert clicks and clicks[0] >= hold["ran"], "Log in was clicked before the Login screen was laid out"
