@@ -163,6 +163,19 @@ def create_size(app: Any) -> tuple[int, int]:
     return app.workspace().fit_size()
 
 
+class FilterInput(Input):
+    """The filter, counting its edits in its own task, in the order its keys and the queue's snapshot callbacks run:
+    a snapshot tells an edit back to the same text from no edit at all."""
+
+    edits = 0
+
+    def watch_value(self, value: str) -> None:
+        self.edits += 1
+
+
+SNAPSHOT_CHOICES = "#conn-reuse, #conn-new, #login-remember"  # the choices an action reads, in its snapshot
+
+
 class NewSessionScreen(Screen):
     DEFAULT_CSS = """
     NewSessionScreen #new-session-panel { height: auto; max-height: 100%; }
@@ -242,7 +255,9 @@ class NewSessionScreen(Screen):
         self._filter_applied: str | None = None  # the filter value last applied; None until the first
         self._actions: asyncio.Queue = asyncio.Queue()  # the actions, in the order they came (`_settled`)
         self._snap: dict[str, Any] | None = None  # while an action runs: the fields as they stood when it came
-        self._actions_ended = False  # the runner has ended (New session closed): `_settled` queues nothing more
+        self._actions_ended = False
+        self._filter_cleared_at: int | None = None  # the filter's edit count an Esc cleared at, until an edit follows
+        self._snap_filter_edits: int | None = None  # while an action runs: the filter's edit count in its snapshot  # the runner has ended (New session closed): `_settled` queues nothing more
         self._sel = 0
         self._sel_id = self._initial_target or None
         self._ask: list[tuple[str, str]] = []
@@ -270,7 +285,7 @@ class NewSessionScreen(Screen):
     def compose(self) -> ComposeResult:
         with Vertical(id="new-session-panel"):
             yield Static("New session", id="new-session-title")
-            yield Input(placeholder="filter targets", id="new-session-filter")
+            yield FilterInput(placeholder="filter targets", id="new-session-filter")
             yield Static("", id="new-session-position", markup=False)
             yield Static("", id="target-rows", markup=False)
             yield Static("", id="no-match", markup=False)
@@ -614,7 +629,8 @@ class NewSessionScreen(Screen):
         screen's one queue: a later one never overtakes an earlier one."""
         if self._actions_ended:
             return  # New session has closed: nothing it would do can run, and no snapshot is taken for it
-        self._actions.put_nowait((act, settled_values(self.query(Input))))
+        self._actions.put_nowait((act, settled_values([*self.query(Input), *self.query(SNAPSHOT_CHOICES)],
+                                                      stamp=lambda field: getattr(field, "edits", None))))
 
     async def _run_actions(self) -> None:
         """The one queue's runner: each action with the fields as they stood when it came, the filter's text among
@@ -625,21 +641,30 @@ class NewSessionScreen(Screen):
             while True:
                 act, snapshot = await self._actions.get()
                 values = await snapshot
+                snapshot = None
                 if self not in self.app.screen_stack:
                     return  # New session has closed (an action closed it, or the app is ending): nothing after it runs
                 try:
                     if values is None:
                         self.query_one("#new-session-error", Static).update(STILL_BUSY)
                         continue
-                    self._snap = {field.id: value for field, value in values.items() if field.id}
+                    self._snap = {field.id: value for field, (value, _edits) in values.items() if field.id}
+                    self._snap_filter_edits = next((edits for field, (_value, edits) in values.items()
+                                                    if field.id == "new-session-filter"), None)
                     text = self._snap.get("new-session-filter", self._filter_applied)
+                    if self._filter_cleared_at is not None:
+                        if self._snap_filter_edits is not None and self._snap_filter_edits <= self._filter_cleared_at:
+                            text = ""  # no edit since the text an earlier Esc cleared: the clear stands
+                        else:
+                            self._filter_cleared_at = None  # edited since, even back to the same text: it is new
                     if text != self._filter_applied:
                         self._apply_filter(text)
                     act()
                 except NoMatches:
                     return  # its widgets are gone: New session is being torn down, as the app ends
                 finally:
-                    self._snap = None
+                    # Nothing of the action's snapshot outlives it: a typed password is not kept between actions.
+                    self._snap = self._snap_filter_edits = values = act = None
         finally:
             self._actions_ended = True
             while not self._actions.empty():  # whatever ended the runner, what is still queued is dropped unread
@@ -647,6 +672,14 @@ class NewSessionScreen(Screen):
 
     def _filter_changed(self) -> None:
         """A filter key, as an action: the runner has applied the filter's text as the key left it, before this."""
+
+    def _choice(self, widget_id: str) -> bool:
+        """A choice (the connection radio, Remember): for the action running, as it stood when the action came, so a
+        mode later typing implies (the radio switched to New once a login is typed) applies only to actions queued after
+        that typing; otherwise as it is now."""
+        if self._snap is not None and widget_id in self._snap:
+            return bool(self._snap[widget_id])
+        return bool(self.query_one(f"#{widget_id}").value)
 
     def _value(self, field_id: str) -> str:
         """A field's text: for the action running, as it stood when the action came; otherwise as it is now."""
@@ -686,7 +719,15 @@ class NewSessionScreen(Screen):
             self._paint_rows()
             return
         if self._filter_text:
-            self.query_one("#new-session-filter", Input).value = ""
+            # The clear is ordered filter state: an Esc queued behind this one sees the filter empty and closes, though
+            # its snapshot, taken before this ran, still held the text.
+            self._filter_cleared_at = self._snap_filter_edits
+            box = self.query_one("#new-session-filter", FilterInput)
+            if box.edits == self._snap_filter_edits:
+                box.value = ""  # the field still holds what this Esc saw: it clears
+            # Otherwise the field was edited after this Esc was pressed: that text stays, and its own queued change
+            # applies it after this.
+            self._apply_filter("")
             return
         self.app.pop_screen()
 
@@ -1019,7 +1060,7 @@ class NewSessionScreen(Screen):
             connection = connection_mode
             connection_id = reuse_connection if connection_mode == "reuse" else None
         else:
-            connection = "reuse" if self.query_one("#conn-reuse", RadioButton).value else "new"
+            connection = "reuse" if self._choice("conn-reuse") else "new"
             connection_id = self._value("connection-id").strip() or None
         if self._is_telnet(target_id):
             connection, connection_id = "new", None  # a telnet connection carries one session (DEFAULT 22)
@@ -1038,7 +1079,7 @@ class NewSessionScreen(Screen):
         cols, rows = self._create_size()
         self._creating = True  # a create is in flight; the guard refuses a second press until it resolves
         self._last_create = (target_id, connection, connection_id, credential) if login is None else None
-        remember = self.query_one("#login-remember", Checkbox).value
+        remember = self._choice("login-remember")
         self.app.call_api(
             self.app.client.create_session, target_id, connection, TERM, cols, rows, connection_id, login, credential,
             on_done=lambda created: self._on_create_done(created, login if remember else None),
