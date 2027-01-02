@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
 from stub_server import HOSTKEY, RECORDING, SlowChunkedApp, StubServer
 from workspace_support import login, open_new_session, pick_in_sidebar
 
@@ -199,9 +200,20 @@ FIRST_USE = {"fingerprint": HOSTKEY["fingerprint"], "first_use": True}
 async def _gate(app: TsbTuiApp, pilot, wait_until, hostkey: dict | None) -> tuple[AttachConfirmScreen, list]:
     answers: list = []
     gate = AttachConfirmScreen(GATE_SESSION, hostkey)
+    # The gate's own first focus comes after its first refresh, later than the screen's auto focus on the same widget:
+    # until it has run, a focus the test moves elsewhere is taken back.
+    focused_first: list = []
+    own_first_focus = gate._focus_initial
+
+    def first_focus() -> None:
+        own_first_focus()
+        focused_first.append(True)
+
+    gate._focus_initial = first_focus
     app.push_screen(gate, answers.append)
     first = "hostkey-ack" if hostkey is not None else "attach-button"
-    await wait_until(pilot, lambda: app.focused is not None and app.focused.id == first, "the gate up and focused")
+    await wait_until(pilot, lambda: bool(focused_first) and app.focused is not None and app.focused.id == first,
+                     "the gate up and focused")
     return gate, answers
 
 
@@ -254,28 +266,74 @@ def test_enter_on_the_ticked_host_key_box_attaches(serve, wait_until) -> None:
     asyncio.run(check())
 
 
-def test_the_gate_keys_line_names_only_what_the_keys_do(serve, wait_until) -> None:
-    """In each state the keys line names only keys that do what it says: no `⏎ Attach` before the tick or on Back
-    (Enter there is Back), and no `Space tick` with no host key to tick. Before, the line was the same in every state."""
+# Each state and focus the gate can be in, with the keys line it must show there: no key named that would not do what
+# the line says (Space unticks once ticked; Enter on Back is Back).
+GATE_STATES = [
+    (True, False, "hostkey-ack", "keys → the gate   Space tick the host key   Esc Back"),
+    (True, False, "back-button", "keys → the gate   Space tick the host key   Esc Back"),
+    (True, True, "hostkey-ack", "keys → the gate   ⏎ Attach   Esc Back"),
+    (True, True, "attach-button", "keys → the gate   ⏎ Attach   Esc Back"),
+    (True, True, "back-button", "keys → the gate   Esc Back"),
+    (False, True, "attach-button", "keys → the gate   ⏎ Attach   Esc Back"),
+    (False, True, "back-button", "keys → the gate   Esc Back"),
+]
+GATE_STATE_IDS = ["unticked-on-box", "unticked-on-back", "ticked-on-box", "ticked-on-attach", "ticked-on-back",
+                  "no-host-key-on-attach", "no-host-key-on-back"]
+NAMED_KEYS = {"Space tick the host key": "space", "⏎ Attach": "enter", "Esc Back": "escape"}
+
+
+async def _gate_in(app: TsbTuiApp, pilot, wait_until, hostkey: bool, ticked: bool,
+                   focus: str) -> tuple[AttachConfirmScreen, list]:
+    gate, answers = await _gate(app, pilot, wait_until, FIRST_USE if hostkey else None)
+    if hostkey and ticked:
+        await pilot.press("space")
+        await wait_until(pilot, lambda: gate.query_one("#hostkey-ack").value, "the host key ticked")
+    gate.query_one(f"#{focus}").focus()
+    await wait_until(pilot, lambda: app.focused is gate.query_one(f"#{focus}"), f"the focus on {focus}")
+    return gate, answers
+
+
+@pytest.mark.parametrize(("hostkey", "ticked", "focus", "line"), GATE_STATES, ids=GATE_STATE_IDS)
+def test_each_key_the_gate_keys_line_names_does_what_it_says(serve, wait_until, hostkey, ticked, focus, line) -> None:
+    """In each state and focus the keys line is the ruled one, and each key it names, pressed there in a fresh gate,
+    does what the line says: Space ticks the host key and the gate stays, Enter attaches, Esc goes back. Before, the
+    line was the same in every state: it named Space tick once ticked, where Space unticks, and Enter Attach on Back."""
+    _serve_app, url = serve()
+
+    async def press(named: str) -> None:
+        app = TsbTuiApp(url)
+        async with app.run_test() as pilot:
+            gate, answers = await _gate_in(app, pilot, wait_until, hostkey, ticked, focus)
+            assert _keys_line(gate) == line
+            await pilot.press(NAMED_KEYS[named])
+            if named == "Space tick the host key":
+                await wait_until(pilot, lambda: gate.query_one("#hostkey-ack").value, f"Space on {focus} to tick")
+                assert app.screen is gate and answers == [], "Space went past the gate"
+            elif named == "⏎ Attach":
+                await wait_until(pilot, lambda: answers == [True], f"Enter on {focus} to attach")
+            else:
+                await wait_until(pilot, lambda: answers == [False], f"Esc on {focus} to go back")
+
+    names = line.split("   ")[1:]
+    assert names and all(name in NAMED_KEYS for name in names), f"a key this test cannot press: {names}"
+    for named in names:
+        asyncio.run(press(named))
+
+
+def test_enter_on_attach_once_the_host_key_is_ticked_attaches(serve, wait_until) -> None:
+    """Space ticks, Tab moves on to Attach, and Enter there attaches."""
 
     async def check() -> None:
         _serve_app, url = serve()
         app = TsbTuiApp(url)
         async with app.run_test() as pilot:
             gate, answers = await _gate(app, pilot, wait_until, FIRST_USE)
-            assert _keys_line(gate) == "keys → the gate   Space tick the host key   Esc Back"
             await pilot.press("space")
-            await pilot.pause()
-            assert _keys_line(gate) == "keys → the gate   Space tick   ⏎ Attach   Esc Back"
-            gate.query_one("#back-button").focus()
-            await pilot.pause()
-            assert _keys_line(gate) == "keys → the gate   Space tick   Esc Back"
-            await pilot.press("enter")  # on Back, Enter is Back, as the line no longer says ⏎ Attach
-            await wait_until(pilot, lambda: answers == [False], "Enter on Back to go back")
-
-            gate, answers = await _gate(app, pilot, wait_until, None)
-            assert _keys_line(gate) == "keys → the gate   ⏎ Attach   Esc Back"
+            await wait_until(pilot, lambda: not gate.query_one("#attach-button").disabled, "Attach enabled")
+            await pilot.press("tab")
+            await wait_until(pilot, lambda: app.focused is gate.query_one("#attach-button"), "the focus on Attach")
             await pilot.press("enter")
-            await wait_until(pilot, lambda: answers == [True], "Enter on Attach with nothing to tick")
+            await wait_until(pilot, lambda: answers == [True], "Enter on Attach to attach")
+            assert "session-1" in app.gated_sessions
 
     asyncio.run(check())

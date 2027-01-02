@@ -36,12 +36,13 @@ def open_attach(app: Any, session: dict, hostkey: dict | None = None) -> None:
 
 
 def gate_keys(*, hostkey: bool, ticked: bool, on_back: bool) -> str:
-    """The gate's keys as they act in this state: Space ticks from anywhere in the gate when there is a host key, and
-    Enter attaches once nothing is left to tick, except on Back, where Enter is Back. No key is named that would not
-    do what the line says."""
+    """The gate's keys as they act in this state; no key is named that would not do what the line says. Space is
+    named only while the host key is unticked: it ticks then from any focus (a button binds only Enter, so Space
+    reaches the gate's own tick), and once ticked it would untick. Enter attaches once nothing is left to tick, except
+    on Back, where Enter is Back."""
     parts = [GATE_KEYS_HEAD]
-    if hostkey:
-        parts.append("Space tick" if ticked else "Space tick the host key")
+    if hostkey and not ticked:
+        parts.append("Space tick the host key")
     if ticked and not on_back:
         parts.append("⏎ Attach")
     parts.append("Esc Back")
